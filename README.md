@@ -54,6 +54,8 @@ browser and the CLIs you already use.
    - macOS / Linux: `./start.sh`;
    - anywhere: `python run.py --open`.
 3. The page opens at `http://127.0.0.1:8765/`. Add a project folder, write a topic, choose the mode, press **Start**.
+   Open it from the launcher (or the link `python run.py` prints): each run has its own key, and the page does
+   not open by typing the address.
 
 Want to look around without spending quota? Start with `--demo` (`Start-Tablerond.cmd -Demo`, `./start.sh --demo`):
 participants are stand-ins that answer instantly.
@@ -141,9 +143,16 @@ in `.tablerond/`; add it to the project's `.gitignore` if you do not want it com
   gets `Edit Write MultiEdit` there but still no shell beyond `git` reads; Codex runs with
   `--sandbox workspace-write` (writes in that folder only, no network). Neither commits or pushes; applying to
   your working folder uses `git apply`, which changes nothing if any part does not fit.
-- Web pages are fetched only from public addresses, also after redirects; attachments are size-checked; project
-  files must lie inside the project. Git runs read-only commands; revisions are checked so they cannot pass as
-  options. `PLAN.md` and GitHub issues are written only when you press the button and confirm.
+- Web pages are fetched only from public addresses — the address actually connected to is checked, also after
+  redirects; attachments are size-checked; project files must lie inside the project and outside `.git`.
+- On Windows, arguments to a CLI installed as a `.cmd`/`.bat` file are refused if `cmd.exe` could read part of
+  them as another command; send prompts of such CLIs through stdin.
+- Each run makes a random key. The launcher opens the page through a small file in the data folder, which hands
+  the key to the browser; the browser keeps it in a cookie (HttpOnly, SameSite=Strict) and the key leaves the
+  address bar. Every request without it is refused, so other users of the same computer, who can also reach
+  `127.0.0.1`, cannot use your Tablerond. After a restart, open the page from the launcher again. On a shared
+  computer keep the program's folder (with `data/`) where only you can read it.
+- Git runs read-only commands; revisions are checked so they cannot pass as options. `PLAN.md` and GitHub issues are written only when you press the button and confirm.
 
 ## Documentation
 

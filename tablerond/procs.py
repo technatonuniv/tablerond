@@ -4,6 +4,7 @@ process tree killed on Stop or timeout. Also the "current seat" of the calling t
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -45,10 +46,34 @@ def kill_tree(proc: subprocess.Popen) -> None:
             proc.kill()
 
 
+# Windows starts a .cmd/.bat file through cmd.exe, which parses the whole command line again: `&`, `|`, `%VAR%`
+# or an unbalanced quote inside one argument runs other commands, and Python does not escape for cmd.exe. npm
+# installs CLIs as .cmd shims, and arguments can carry text from models or web pages, so arguments to a batch
+# file must be plain. (Prompts go through stdin and are not affected.)
+BATCH_UNSAFE = re.compile(r'[%!^&|<>"\r\n]')
+BATCH_KEY_VALUE = re.compile(r'^[\w.-]+="[\w.-]*"$')  # e.g. sandbox_mode="read-only": balanced, nothing to expand
+
+
+def is_batch(exe: str) -> bool:
+    return IS_WIN and str(exe).lower().endswith((".cmd", ".bat"))
+
+
+def check_args(cmd: list[str]) -> None:
+    """Refuse a command line that cmd.exe could split into other commands."""
+    if not is_batch(cmd[0]):
+        return
+    for arg in cmd[1:]:
+        if BATCH_UNSAFE.search(arg) and not BATCH_KEY_VALUE.match(arg):
+            raise RuntimeError(f"{Path(cmd[0]).name} is a batch file and this argument would let Windows run other "
+                               f"commands, so it is not passed: {arg[:60]!r}. Send the prompt through stdin, or "
+                               f"use the CLI's .exe if it has one.")
+
+
 def run(chat: Chat, cmd: list[str], prompt: str, who: str | None = None, on_line=None,
         cwd: Path | None = None) -> subprocess.CompletedProcess:
     """Run one CLI call: prompt on stdin, stdout read line by line (for live activity), killed on stop or timeout."""
     key = who or current_member("") or f"p{id(cmd)}"
+    check_args(cmd)
     proc = subprocess.Popen(cmd, cwd=cwd or chat.project, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
                             creationflags=NO_WINDOW, start_new_session=not IS_WIN)

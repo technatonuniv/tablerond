@@ -2,6 +2,7 @@
 
 Run: python -m unittest discover -s tests -v   (from the project folder)
 """
+import http.client
 import json
 import subprocess
 import sys
@@ -13,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tablerond import attachments, clis, config, i18n, outputs, procs, registry, repo, room, runners, server, usage, work  # noqa: E402
+from tablerond import access, attachments, clis, config, i18n, outputs, procs, registry, repo, room, runners, server, usage, work  # noqa: E402
 from tablerond import chat as chat_mod  # noqa: E402  (a local name "chat" is used everywhere)
 
 
@@ -571,6 +572,40 @@ class WorkModeTest(Base):
         self.assertTrue(work.can_work("claude~2"))
 
 
+class SecurityTest(unittest.TestCase):
+    """Fixes from the security review: batch-file arguments, DNS rebinding, .git files."""
+
+    def test_arguments_to_a_batch_file_must_be_plain(self):
+        saved = procs.IS_WIN
+        procs.IS_WIN = True  # the rule is about Windows; check it on every system
+        try:
+            for bad in ("x&calc", 'a" & calc & "', "%PATH%", "a|b", "line\nnext"):
+                with self.assertRaises(RuntimeError):
+                    procs.check_args(["C:/npm/gemini.cmd", "-p", bad])
+            procs.check_args(["C:/npm/codex.CMD", "exec", "-c", 'sandbox_mode="read-only"', "--model", "gpt-5.2"])
+            procs.check_args(["C:/bin/codex.exe", "x&calc"])  # an .exe gets its arguments as they are
+        finally:
+            procs.IS_WIN = saved
+
+    def test_page_fetch_checks_the_address_it_connects_to(self):
+        real = attachments.socket.getaddrinfo
+        answers = iter([[(2, 1, 6, "", ("93.184.215.14", 0))], [(2, 1, 6, "", ("127.0.0.1", 80))]])
+        attachments.socket.getaddrinfo = lambda *a, **k: next(answers)  # public for the check, local afterwards
+        try:
+            with self.assertRaisesRegex(ValueError, "only public"):  # refused before connecting, not "refused by 127.0.0.1"
+                attachments.fetch_page("http://rebind.example/")
+        finally:
+            attachments.socket.getaddrinfo = real
+
+    def test_git_files_cannot_be_attached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            (project / ".git").mkdir()
+            (project / ".git" / "config").write_text("[remote]\nurl = https://token@example.com\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                repo.read_project_file(project, ".git/config")
+
+
 class HttpTest(Base):
     def setUp(self):
         super().setUp()
@@ -582,11 +617,12 @@ class HttpTest(Base):
         self.server.server_close()
         super().tearDown()
 
-    def request(self, path, body=None, headers=None):
+    def request(self, path, body=None, headers=None, key=True):
         url = f"http://127.0.0.1:{self.port}{path}"
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        cookie = {"Cookie": f"{access.cookie_name(self.port)}={self.server.key}"} if key else {}
         req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
-                                     headers={"Content-Type": "application/json", **(headers or {})})
+                                     headers={"Content-Type": "application/json", **cookie, **(headers or {})})
         try:
             with urllib.request.urlopen(req) as r:
                 return r.status, json.loads(r.read() or b"{}") if "json" in r.headers.get("Content-Type", "") else r.read()
@@ -600,6 +636,29 @@ class HttpTest(Base):
         status, _ = self.request("/api/meta", headers={"Host": f"evil.example:{self.port}"})
         self.assertEqual(status, 403)  # DNS rebinding
         self.assertEqual(self.room.chats, {})
+
+    def test_the_run_key_is_required(self):
+        for path in ("/", "/api/meta", "/app.js"):
+            self.assertEqual(self.request(path, key=False)[0], 403, path)
+        self.assertEqual(self.request("/api/chats/new", {"project": self.pid, "topic": "x"}, key=False)[0], 403)
+        self.assertEqual(self.request("/api/meta", headers={"Cookie": f"{access.cookie_name(self.port)}=wrong"},
+                                      key=False)[0], 403)
+        self.assertEqual(self.room.chats, {})
+        self.assertEqual(self.request("/api/hello", key=False), (200, {"app": "tablerond"}))  # nothing else told
+        conn = http.client.HTTPConnection("127.0.0.1", self.port)
+        try:
+            conn.request("GET", "/?k=wrong")
+            self.assertEqual(conn.getresponse().status, 403)
+            conn.close()
+            conn.request("GET", f"/?k={self.server.key}")
+            r = conn.getresponse()
+            cookie = r.getheader("Set-Cookie")
+            self.assertEqual((r.status, r.getheader("Location")), (303, "/"))  # the key leaves the address bar
+            self.assertIn("HttpOnly", cookie)
+            self.assertIn("SameSite=Strict", cookie)
+        finally:
+            conn.close()
+        self.assertEqual(self.request("/api/meta", headers={"Cookie": cookie.split(";")[0]}, key=False)[0], 200)
 
     def test_full_flow_over_http(self):
         status, page = self.request("/")

@@ -1,7 +1,8 @@
 """The local HTTP server: the page, a polling API and the owner's actions.
 
 Security model (see AGENTS.md): listen on 127.0.0.1 only; accept only our own Host header (defeats DNS
-rebinding); refuse POST from another Origin; the page gets a strict Content-Security-Policy. Routes are plain
+rebinding); refuse POST from another Origin; require this run's key (access.py) — other users of the computer
+can reach 127.0.0.1 too; the page gets a strict Content-Security-Policy. Routes are plain
 tables below: GET handlers take the query, POST handlers take the JSON body; both return JSON-able data.
 """
 from __future__ import annotations
@@ -15,6 +16,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
+from . import access
 from .chat import clean_agents, clean_members
 from .clis import (AGENT_INFO, AGENTS_REV, DETECTED, STATE_LOCK, cancel_login, detect_all, login_input, login_view,
                    refresh_auth, start_login)
@@ -201,8 +203,10 @@ def routes(room: Room) -> tuple[dict, dict]:
     return get, post
 
 
-def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer:
+def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None) -> ThreadingHTTPServer:
+    """Start the server in a thread. `server.key` is the key the page must present (see access.py)."""
     get_routes, post_routes = routes(room)
+    key = key or access.new_key()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -224,6 +228,9 @@ def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer
 
         def send_json(self, data, code: int = 200) -> None:
             self.reply(code, json.dumps(data if data is not None else {}, ensure_ascii=False).encode("utf-8"))
+
+        def allowed(self) -> bool:
+            return access.has_key(self.headers.get("Cookie"), self.server.server_address[1], key)
 
         def own_origins(self) -> tuple[str, ...]:
             port_now = self.server.server_address[1]
@@ -258,6 +265,19 @@ def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer
                 return self.reply(403, b"", "text/plain")
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            port_now = self.server.server_address[1]
+            if url.path == "/api/hello":  # lets a second launcher see that Tablerond runs here; tells nothing else
+                return self.send_json({"app": "tablerond"})
+            if url.path == "/icon.svg":
+                return self.reply(200, (WEB / "icon.svg").read_bytes(), "image/svg+xml")
+            if url.path == "/" and "k" in q:  # the launcher's link: key → cookie, then a clean address
+                if not access.matches(q["k"], key):
+                    return self.reply(403, access.LOCKED_PAGE, "text/html; charset=utf-8")
+                return self.reply(303, b"", "text/plain", {"Location": "/", "Set-Cookie": access.set_cookie(port_now, key)})
+            if not self.allowed():
+                if url.path == "/":
+                    return self.reply(403, access.LOCKED_PAGE, "text/html; charset=utf-8")
+                return self.send_json({"error": "locked"}, 403)
             try:
                 if url.path in STATIC:
                     name, kind = STATIC[url.path]
@@ -277,6 +297,8 @@ def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer
             if self.headers.get("Host", "") not in self.own_origins() or (
                     origin and origin not in tuple("http://" + o for o in self.own_origins())):
                 return self.reply(403, b"", "text/plain")
+            if not self.allowed():
+                return self.send_json({"error": "locked"}, 403)
             handler = post_routes.get(urlparse(self.path).path)
             if not handler:
                 return self.send_json({"error": "unknown action"}, 404)
@@ -294,6 +316,7 @@ def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer
                 return self.send_json({"error": str(error)}, 500)
 
     server = ThreadingHTTPServer((host, port), Handler)
+    server.key = key
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
@@ -301,7 +324,7 @@ def serve(room: Room, port: int, host: str = "127.0.0.1") -> ThreadingHTTPServer
 
 def already_running(port: int) -> bool:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/meta", timeout=2) as r:
-            return "agents" in json.loads(r.read())
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello", timeout=2) as r:
+            return json.loads(r.read()).get("app") == "tablerond"
     except Exception:
         return False

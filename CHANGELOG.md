@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.1 — 2026-12-13
+
+Security review fixes:
+
+- **Run key.** Other users of the same computer can reach `127.0.0.1` too, and the API can add a CLI command —
+  i.e. run programs as you. Each run now makes a random key; the launcher hands it to the browser through a
+  local file (never on a command line), the browser keeps it in an HttpOnly, SameSite=Strict cookie, and every
+  request without it is refused. After a restart the page asks to be opened from the launcher again.
+- **Windows batch files.** A CLI installed as a `.cmd`/`.bat` shim (as npm does) is started through `cmd.exe`,
+  which could run commands hidden in an argument (`&`, `|`, `%VAR%`, quotes) — e.g. a prompt passed as an
+  argument to another CLI, or a GitHub issue title written by a model. Arguments to batch files are now checked
+  and refused if cmd.exe could split them; prompts sent through stdin are unaffected.
+- **DNS rebinding in web-page attachments.** The address was checked, then resolved again to connect. Now every
+  connection (also after redirects) goes only to an address that passed the check; proxies are not used.
+- Files inside `.git` (where remote URLs may hold credentials) cannot be attached.
+- Session ids read from CLI output are checked before they are used on a command line.
+- An unknown charset of a fetched page no longer fails the request.
+
 ## 0.6.0 — 2026-12-13
 
 - **Work mode** (optional, off by default): Claude or Codex make the agreed changes on a new branch in a separate

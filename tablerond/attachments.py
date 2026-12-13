@@ -5,9 +5,11 @@ from __future__ import annotations
 
 import base64
 import html.parser
+import http.client
 import ipaddress
 import re
 import socket
+import ssl
 import time
 import urllib.request
 from pathlib import Path
@@ -67,6 +69,47 @@ def check_public_host(host: str | None) -> None:
             raise ValueError("only public web addresses can be attached")
 
 
+def _public_socket(host: str, port: int, timeout) -> socket.socket:
+    """Connect only to an address that was checked: resolving once for the check and again for the connection
+    would let a DNS name answer a public address first and 127.0.0.1 second (DNS rebinding)."""
+    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for info in infos:
+        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
+            raise ValueError("only public web addresses can be attached")
+    error: OSError | None = None
+    for family, kind, proto, _, address in infos:
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(timeout if isinstance(timeout, (int, float)) else 20)
+            sock.connect(address)
+            return sock
+        except OSError as e:
+            sock.close()
+            error = e
+    raise error or OSError(f"cannot connect to {host}")
+
+
+class _PublicHTTP(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = _public_socket(self.host, self.port, self.timeout)
+
+
+class _PublicHTTPS(http.client.HTTPSConnection):
+    def connect(self):
+        self.sock = self._context.wrap_socket(_public_socket(self.host, self.port, self.timeout),
+                                              server_hostname=self.host)
+
+
+class _PublicHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_PublicHTTP, req)
+
+
+class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PublicHTTPS, req, context=ssl.create_default_context())
+
+
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlparse(newurl)
@@ -81,7 +124,9 @@ def fetch_page(url: str) -> tuple[str, str]:
     if parsed.scheme not in ("http", "https"):
         raise ValueError("only http and https links can be attached")
     check_public_host(parsed.hostname)
-    opener = urllib.request.build_opener(_SafeRedirect)
+    # no proxies (a proxy on this computer would be a way around the check); every connection is checked
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicHTTPHandler, _PublicHTTPSHandler,
+                                         _SafeRedirect)
     req = urllib.request.Request(url.strip(), headers={"User-Agent": f"Tablerond/{VERSION}", "Accept": "text/html,text/plain,*/*"})
     try:
         with opener.open(req, timeout=20) as r:
@@ -90,7 +135,10 @@ def fetch_page(url: str) -> tuple[str, str]:
             charset = r.headers.get_content_charset() or "utf-8"
     except (OSError, ValueError) as error:
         raise ValueError(f"cannot fetch the page: {error}")
-    text = data.decode(charset, "replace")
+    try:
+        text = data.decode(charset, "replace")
+    except LookupError:  # an unknown charset named by the server
+        text = data.decode("utf-8", "replace")
     title = ""
     if "html" in kind or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)

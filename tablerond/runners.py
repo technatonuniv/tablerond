@@ -107,8 +107,9 @@ def ask_claude(chat: Chat, prompt: str) -> str:
         raise RuntimeError((done.stderr or done.stdout or f"exit code {done.returncode}")[-800:])
     if result.get("is_error"):
         raise RuntimeError(str(result.get("result") or result.get("subtype"))[:800])
-    if not workdir:
-        chat.state["sessions"][me] = result.get("session_id")
+    session = str(result.get("session_id") or "")
+    if not workdir and SESSION_ID.match(session):  # it goes back on a command line: keep only a plain id
+        chat.state["sessions"][me] = session
     chat.set_usage(me, claude_context(result, model))
     usage = result.get("usage") or {}
     chat.add_spend(me, sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "output_tokens")),
@@ -143,7 +144,10 @@ def ask_codex(chat: Chat, prompt: str) -> str:
         turn = {}
         for line in done.stdout.splitlines():
             if '"thread.started"' in line:
-                thread = json.loads(line)["thread_id"]
+                thread = str(json.loads(line).get("thread_id") or "")
+                if not SESSION_ID.match(thread):  # used on the command line and in a file search
+                    thread = None
+                    continue
                 if not workdir:
                     chat.state["sessions"][me] = thread
             elif '"turn.completed"' in line:

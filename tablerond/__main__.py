@@ -6,7 +6,7 @@ import threading
 import time
 import webbrowser
 
-from . import config
+from . import access, config
 from .clis import detect_all
 from .config import BUILTIN, CFG, VERSION, data_dir, load_settings
 from .room import Room
@@ -35,24 +35,35 @@ def main(argv: list[str] | None = None) -> None:
     if args.project:
         room.add_project(args.project)
     if already_running(port):
-        print(f"Tablerond is already running: {url}", flush=True)
-        if args.open:
-            webbrowser.open(url)
+        # the running server's key is in the data folder; the browser gets it through the forwarding file
+        page = access.opener_file(port)
+        if access.saved_key(port) and page.exists():
+            print(f"Tablerond is already running: {url}", flush=True)
+            if args.open:
+                webbrowser.open(page.as_uri())
+        else:
+            print(f"Tablerond is already running on port {port}, started with another data folder: open it from "
+                  f"there, or use --port.", flush=True)
         return
+    key = access.new_key()
     try:
-        serve(room, port)
+        serve(room, port, key=key)
     except OSError as error:
         raise SystemExit(f"Port {port} is busy ({error}). Use --port or change 'port' in {config.SETTINGS_PATH}.")
     threading.Thread(target=detect_all, args=(room.touch,), daemon=True).start()
-    print(f"Tablerond {VERSION}: {url}  (settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
+    page = access.save(port, key)
+    # the key is printed to this console only (its owner's); a browser that opened /?k=… keeps it in a cookie
+    print(f"Tablerond {VERSION}: {url}?k={key}\n(settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
           flush=True)
     if args.open:
-        webbrowser.open(url)
+        webbrowser.open(page.as_uri())
     try:
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
         room.stop_all()
+    finally:
+        access.forget(port)
 
 
 if __name__ == "__main__":

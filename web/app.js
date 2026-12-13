@@ -900,7 +900,9 @@ async function poll(now) {
   } catch (e) {
     if (seq !== S.pollSeq) return;
     if (key && /unknown|bad chat|No such|not found|cannot find/i.test(e.message)) { go('#/'); return; }
-    if (S.online) { S.online = false; const el = $('offline'); el.textContent = t('offline', { cmd: 'python run.py --open' }); el.hidden = false; }
+    // "locked": the server was restarted with a new run key, so this tab's cookie no longer opens it
+    const msg = e.message === 'locked' ? t('locked', { cmd: 'python run.py --open' }) : t('offline', { cmd: 'python run.py --open' });
+    if (S.online || $('offline').textContent !== msg) { S.online = false; const el = $('offline'); el.textContent = msg; el.hidden = false; }
   }
   const busy = S.chat && S.chat.busy && S.chat.busy.length;
   if (seq === S.pollSeq) S.pollTimer = setTimeout(poll, document.hidden ? 5000 : busy ? 700 : 1200);

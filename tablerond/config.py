@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 WEB = HOME / "web"

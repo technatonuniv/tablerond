@@ -32,6 +32,7 @@ Imports go one way, from the bottom of this table up; `chat` and `runners` meet 
 | `outputs` | Tasks from a summary (`PLAN.md`, GitHub issues), HTML export. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
+| `access` | The run key: generated, stored for the launcher, checked on every request. |
 | `__main__` | Command line. |
 
 The page: `web/i18n.js` (texts), `web/app.js` (core views, polling), `web/features.js` (dialogs and the tools
@@ -118,7 +119,10 @@ project for messages containing all the words. `rev` grows on every change; the 
 
 ## Participants
 
-Every participant runs as a child process in the project folder (`run`): the prompt goes through stdin, stdout
+Every participant runs as a child process in the project folder (`run`). On Windows a `.cmd`/`.bat` executable
+goes through `cmd.exe`, so `procs.check_args` refuses arguments it could split into other commands
+(`% ! ^ & | < > "` and line breaks; a plain `key="value"` is allowed). Session ids from CLI output must match
+`^[\w.:-]{1,200}$` before they are stored. the prompt goes through stdin, stdout
 is read line by line and fed to a parser that updates `live`, a timer kills the tree after
 `turn_timeout_minutes`.
 
@@ -153,8 +157,10 @@ fresh input (`input − cached`) plus output tokens of `turn.completed`, no pric
 
 `save_attachments` stores them in `<chat>/attachments/`: text up to 300 KB; project files (`{kind: "file",
 path}`) — inside the project, not in the chat folder, up to 300 KB, no NUL bytes; PNG, JPEG, GIF or WebP up to 5 MB
-(checked by magic bytes); web pages fetched with `urllib` — http/https only, every address (also after each
-redirect) must be public (`ipaddress.is_global`), 20 s timeout, 3 MB read, HTML reduced to text.
+(checked by magic bytes); web pages fetched with `urllib` — http/https only, no proxies, and the connection
+itself is made by `_public_socket`, which resolves the name once, refuses unless every address is public
+(`ipaddress.is_global`) and connects only to those addresses (no DNS rebinding between check and connect), also
+after each redirect; 20 s timeout, 3 MB read, HTML reduced to text.
 
 ## Git
 
@@ -209,11 +215,21 @@ after 15 minutes; when it ends the status is checked again.
 ## HTTP
 
 Listens on `127.0.0.1` only. Every request must carry `Host: 127.0.0.1:<port>` or `localhost:<port>` (defeats DNS
-rebinding); POST with a foreign `Origin` → 403; bodies over 48 MB are refused. The page has a strict
+rebinding); POST with a foreign `Origin` → 403; bodies over 48 MB are refused.
+
+**Run key** (`access.py`): `__main__` makes a random key per run and stores it, with a forwarding page
+`open-<port>.html`, in the data folder (mode 0600 on POSIX). `--open` opens that file, which redirects to
+`/?k=<key>` — so the key is never on a process command line; the server answers `303 → /` with the cookie
+`tablerond_<port>` (HttpOnly, SameSite=Strict, 30 days). Every other request needs that cookie (compared in
+constant time), except `/icon.svg` and `/api/hello` (`{"app": "tablerond"}`, used by a second launcher to find a
+running server, which then opens the same forwarding file). Without it: `/` gets a short lock page, everything
+else `403 {"error": "locked"}`; the page then says it was restarted. The files are removed on a normal exit. The page has a strict
 Content-Security-Policy (`'self'` only; images also `data:`).
 
 | Request | Answer / action |
 | --- | --- |
+| `GET /?k=<key>` | Sets the run cookie, `303 → /`. |
+| `GET /api/hello` | `{"app": "tablerond"}`, no key needed. |
 | `GET /`, `/i18n.js`, `/app.js`, `/features.js`, `/app.css`, `/icon.svg` | The page. |
 | `GET /api/meta` | Version, language, platform, participants (`order`, info, limits, calls today), defaults, Gemini preset. |
 | `GET /api/tree` | `{rev, projects: [{id, path, name, exists, chats: [{key, title, updated, count, mode, usd, tokens, forked, status, busy}]}]}`. |

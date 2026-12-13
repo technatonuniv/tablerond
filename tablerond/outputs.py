@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from .config import NO_WINDOW
 from .clis import URL_RE
+from .procs import check_args
 
 if TYPE_CHECKING:  # type hints only
     from .chat import Chat
@@ -68,11 +69,13 @@ def create_issues(chat: Chat, tasks) -> list[dict]:
     out = []
     for task in clean_tasks(tasks)[:20]:
         body = f"{task}\n\nFrom the Tablerond chat “{chat.state['title']}”."
+        cmd = [gh, "issue", "create", "--title", task[:200], "--body", body]
         try:
-            done = subprocess.run([gh, "issue", "create", "--title", task[:200], "--body", body], cwd=chat.project,
+            check_args(cmd)  # the task text comes from a model: never through cmd.exe unescaped
+            done = subprocess.run(cmd, cwd=chat.project,
                                   capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
                                   creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
-        except (OSError, subprocess.SubprocessError) as error:
+        except (OSError, subprocess.SubprocessError, RuntimeError) as error:
             out.append({"task": task, "error": str(error)[:300]})
             continue
         url = URL_RE.search(done.stdout or "")

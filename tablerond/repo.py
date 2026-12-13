@@ -97,8 +97,11 @@ def read_project_file(project: Path, rel: str) -> bytes:
     target = (root / rel).resolve()
     if root not in target.parents or not target.is_file():
         raise ValueError(f"{rel}: not a file of the project")
-    if CFG.get("chat_dir", ".tablerond") in target.relative_to(root).parts:
+    parts = target.relative_to(root).parts
+    if CFG.get("chat_dir", ".tablerond") in parts:
         raise ValueError(f"{rel}: chat materials cannot be attached")
+    if ".git" in parts:  # .git/config may hold credentials in remote URLs
+        raise ValueError(f"{rel}: files of the Git repository itself cannot be attached")
     if target.stat().st_size > MAX_TEXT_ATTACHMENT:
         raise ValueError(f"{rel}: larger than 300 KB")
     data = target.read_bytes()
