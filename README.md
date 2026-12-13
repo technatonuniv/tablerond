@@ -9,6 +9,9 @@ browser and the CLIs you already use.
 
 - **Read-only by design.** Claude and Codex can read the project folder and its Git history. They cannot edit,
   commit or push.
+- **Optional work mode.** Turned on in the settings, it lets Claude or Codex make the agreed changes — only on a
+  new branch in a separate copy of the project (`git worktree`). Your working folder is not touched and nothing
+  is pushed: you keep the branch, apply the changes to the working folder or drop them.
 - **Three ways to talk.** *Discussion* — turns, answering each other. *Blind round* — everyone first answers
   independently, then they discuss. *Ask all* — each of your messages is answered by every participant
   independently, side by side.
@@ -68,6 +71,7 @@ participants are stand-ins that answer instantly.
 | **Verdict** | An arbiter of your choice decides the disputed points (`verdict.md`); the chat pauses. |
 | **Fork from here** (on a message) | A new chat with the history up to that message. |
 | Budget spent | The chat pauses; raise the budget in the panel to go on. |
+| **Implement** (work mode on) | The chosen Claude or Codex makes the agreed changes on branch `tablerond/<chat>`; then **Keep branch** (commit on it), **Apply to working folder** (uncommitted edits) or **Drop**. |
 | **Pause** / **Continue** / **Stop** | Wait after the current reply / go on / stop at once (the unfinished reply is dropped). |
 | Auto-pause | After N replies in a row (10 by default, per chat). |
 | `QUESTION FOR USER:` | A participant needs your decision: the chat pauses. |
@@ -95,6 +99,7 @@ Most settings are on the page. The file `data/settings.json` (created on first r
 | --- | --- | --- |
 | `port` | `8765` | Page port; the server listens on `127.0.0.1` only. |
 | `turn_timeout_minutes` | `25` | Limit for one reply. |
+| `work_mode` | `false` | Work mode (also a switch on the page). |
 | `context_reset` | `0.8` | Share of the context window after which a participant starts a fresh session; `0` turns it off. |
 | `chat_dir` | `.tablerond` | Folder inside each project for chat materials. |
 | `claude.exe`, `codex.exe` | empty | A fixed CLI path instead of discovery. |
@@ -132,6 +137,10 @@ in `.tablerond/`; add it to the project's `.gitignore` if you do not want it com
   another origin are refused. The page loads nothing from the internet.
 - Claude runs with `--permission-mode dontAsk` and only `Read Grep Glob` plus `git log/show/diff/status`
   (plus `WebSearch WebFetch` when web search is on); Codex runs with `--sandbox read-only`.
+- Work mode is off by default. When on, an implementer runs in its own worktree outside the project: Claude
+  gets `Edit Write MultiEdit` there but still no shell beyond `git` reads; Codex runs with
+  `--sandbox workspace-write` (writes in that folder only, no network). Neither commits or pushes; applying to
+  your working folder uses `git apply`, which changes nothing if any part does not fit.
 - Web pages are fetched only from public addresses, also after redirects; attachments are size-checked; project
   files must lie inside the project. Git runs read-only commands; revisions are checked so they cannot pass as
   options. `PLAN.md` and GitHub issues are written only when you press the button and confirm.

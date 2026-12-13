@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tablerond import attachments, clis, config, i18n, outputs, procs, registry, repo, room, runners, server, usage  # noqa: E402
+from tablerond import attachments, clis, config, i18n, outputs, procs, registry, repo, room, runners, server, usage, work  # noqa: E402
 from tablerond import chat as chat_mod  # noqa: E402  (a local name "chat" is used everywhere)
 
 
@@ -479,6 +479,96 @@ class ToolsTest(Base):
         replies = [m["text"] for m in chat.state["messages"] if m["who"] == spec["id"]]
         self.assertEqual(replies, ["fresh", "resumed"])
         self.assertEqual(chat.state["sessions"][spec["id"]], "abc-1")
+
+
+class WorkModeTest(Base):
+    """Optional work mode: changes only in a separate worktree, kept, applied or dropped by the user."""
+
+    def setUp(self):
+        super().setUp()
+        if not git_repo(self.project):
+            self.skipTest("git is not installed")
+        self.seen_dirs = []
+
+        def worker(chat, prompt):
+            where = procs.current_workdir()
+            self.seen_dirs.append(where)
+            if where:
+                self.work_prompt = prompt
+                (where / "a.py").write_text("print(3)\n", encoding="utf-8")
+                (where / "new.txt").write_text("new\n", encoding="utf-8")
+                return "changed a.py, added new.txt"
+            return "discussing"
+        runners.AGENTS.update(claude=worker, codex=worker)
+
+    def ready_chat(self):
+        chat, key = self.start("Change a.py", max_run=2)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        return chat, key
+
+    def work(self, chat):
+        chat.start_work("codex", "print 3")
+        self.assertTrue(wait(lambda: (chat.state.get("work") or {}).get("status") == "ready" and not chat.busy))
+        return chat.state["work"]
+
+    def test_off_by_default(self):
+        chat, _ = self.ready_chat()
+        with self.assertRaises(ValueError):
+            chat.start_work("codex")
+        self.assertEqual(self.seen_dirs, [None, None])  # ordinary turns run read-only in the project
+
+    def test_work_happens_in_a_worktree_and_can_be_applied(self):
+        config.CFG["work_mode"] = True
+        chat, key = self.ready_chat()
+        w = self.work(chat)
+        self.assertNotEqual(Path(w["path"]).resolve(), self.project.resolve())
+        self.assertFalse(Path(w["path"]).resolve().is_relative_to(self.project.resolve()))
+        self.assertEqual((self.project / "a.py").read_text(encoding="utf-8"), "print(2)\n")  # untouched
+        reply = chat.state["messages"][-2]
+        self.assertEqual((reply["kind"], reply["attachments"][0]["name"]), ("work", "work.diff"))
+        self.assertIn("print 3", self.work_prompt)  # the user's instructions
+        self.assertIn("implementer", self.work_prompt)
+        self.assertIn("Change a.py", self.work_prompt)  # the whole chat, not only the unseen part
+        self.assertTrue(chat.paused)
+        with self.assertRaises(ValueError):
+            chat.start_work("codex")  # one decision at a time
+        chat.resolve_work("apply")
+        self.assertEqual((self.project / "a.py").read_text(encoding="utf-8"), "print(3)\n")
+        self.assertTrue((self.project / "new.txt").exists())
+        self.assertFalse(Path(w["path"]).exists())
+        self.assertIsNone(repo.git(self.project, "rev-parse", "--verify", "--quiet", w["branch"]))
+        self.assertEqual(chat.state["messages"][-1]["key"], "work_applied")
+
+    def test_keep_commits_on_the_branch_only(self):
+        config.CFG["work_mode"] = True
+        chat, _ = self.ready_chat()
+        w = self.work(chat)
+        chat.resolve_work("keep")
+        self.assertEqual((self.project / "a.py").read_text(encoding="utf-8"), "print(2)\n")
+        self.assertIn("print(3)", repo.git(self.project, "show", f"{w['branch']}:a.py"))
+        self.assertIn("Tablerond:", repo.git(self.project, "log", "-1", "--format=%s", w["branch"]))
+        self.assertFalse(Path(w["path"]).exists())
+
+    def test_drop_and_delete_leave_nothing(self):
+        config.CFG["work_mode"] = True
+        chat, key = self.ready_chat()
+        w = self.work(chat)
+        chat.resolve_work("drop")
+        self.assertFalse(Path(w["path"]).exists())
+        self.assertIsNone(repo.git(self.project, "rev-parse", "--verify", "--quiet", w["branch"]))
+        w2 = self.work(chat)
+        self.room.delete(key)
+        self.assertFalse(Path(w2["path"]).exists())
+
+    def test_no_change_removes_the_branch_and_other_clis_cannot_work(self):
+        config.CFG["work_mode"] = True
+        runners.AGENTS["codex"] = lambda chat, prompt: "nothing to do"
+        chat, _ = self.ready_chat()
+        chat.start_work("codex")
+        self.assertTrue(wait(lambda: chat.state["work"]["status"] == "empty" and not chat.busy))
+        self.assertIsNone(repo.git(self.project, "rev-parse", "--verify", "--quiet", chat.state["work"]["branch"]))
+        self.assertFalse(work.can_work("gemini"))
+        self.assertTrue(work.can_work("claude~2"))
 
 
 class HttpTest(Base):

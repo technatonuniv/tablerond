@@ -4,8 +4,8 @@ controls. One thread per running chat; several participants may answer at once.
 from __future__ import annotations
 
 import json
-import subprocess
 import os
+import subprocess
 import re
 import threading
 import time
@@ -21,6 +21,7 @@ from .clis import refresh_auth
 from .repo import git, git_head, not_chats
 from .attachments import save_attachments
 from .runners import AGENTS, ask_generic
+from . import work
 
 
 def title_of(topic: str) -> str:
@@ -94,6 +95,7 @@ class Chat:
         self.procs: dict[str, subprocess.Popen] = {}
         self.summary_by: str | None = None
         self.verdict_by: str | None = None
+        self.work_by: str | None = None  # work mode: the seat that makes the changes next
         self.pause_after_summary = False
         self.thread: threading.Thread | None = None
         for key, value in (("members", ["claude", "codex"]), ("mode", "discuss"), ("phase", "discuss"),
@@ -103,6 +105,8 @@ class Chat:
             state.setdefault(key, json.loads(json.dumps(value)))
         for who in state["members"]:
             state["seen"].setdefault(who, 0)
+        if (state.get("work") or {}).get("status") == "running":  # cut short by a stop or a restart
+            state["work"]["status"] = "ready"
 
     @property
     def proc(self) -> subprocess.Popen | None:  # the first running process (kept for simple callers)
@@ -200,7 +204,7 @@ class Chat:
             return "idle"
         if self.busy:
             return "busy"
-        if self.summary_by or self.verdict_by or self.state.get("queue"):
+        if self.summary_by or self.verdict_by or self.work_by or self.state.get("queue"):
             return "running"
         if self.paused or self.run >= self.max_run:
             return "paused"
@@ -361,6 +365,8 @@ class Chat:
                 return
             self.stopped = True
             procs = list(self.procs.values())
+            if (self.state.get("work") or {}).get("status") == "running":
+                self.state["work"]["status"] = "ready"  # stopped mid-way: the user decides on what is there
             self.lock.notify_all()
         for proc in procs:
             kill_tree(proc)
@@ -368,7 +374,7 @@ class Chat:
 
     # --- turns -----------------------------------------------------------------------------------------
     def has_work(self) -> bool:
-        if self.summary_by or self.verdict_by or self.state["queue"]:
+        if self.summary_by or self.verdict_by or self.work_by or self.state["queue"]:
             return True
         if self.paused:
             return False
@@ -388,6 +394,9 @@ class Chat:
     def plan(self) -> list[dict]:
         """The next turn(s), chosen under the lock. Several turns run at the same time."""
         upto = len(self.state["messages"])
+        if self.work_by:
+            who, self.work_by = self.work_by, None
+            return [self.turn(who, "work", upto)]
         if self.verdict_by:
             who, self.verdict_by = self.verdict_by, None
             return [self.turn(who, "verdict", upto)]
@@ -446,19 +455,22 @@ class Chat:
             self.state["seen"][who] = 0
         if outsider:
             self.state["sessions"].pop(who, None)
-        stateless = reset or outsider or not self.stateful(who)
+        # a work turn runs in another folder with its own fresh session, so it gets the whole chat
+        stateless = reset or outsider or kind == "work" or not self.stateful(who)
         seen = 0 if stateless else self.state["seen"].get(who, 0)
         if stateless:
             base = list(msgs)
         else:
             base = [m for m in msgs[seen:] if m["who"] != who]
         base = [m for m in base if not m.get("superseded")]
-        if kind == "independent" or self.state["mode"] == "ask":
+        # independent answers never see the others; a summary, verdict or work turn sees everything
+        if kind == "independent" or (self.state["mode"] == "ask" and kind in ("turn", "redo")):
             base = [m for m in base if m["who"] not in self.members or m["who"] == who]
         images = [str((self.dir / a["file"]).resolve()) for m in base for a in m.get("attachments") or []
                   if a.get("kind") == "image"]
         prompt = self.prompt(who, base, kind, stateless=stateless, reset=reset, first=stateless or seen == 0)
-        return {"who": who, "kind": kind, "upto": upto, "prompt": prompt, "images": images}
+        workdir = (self.state.get("work") or {}).get("path") if kind == "work" else None
+        return {"who": who, "kind": kind, "upto": upto, "prompt": prompt, "images": images, "workdir": workdir}
 
     def render(self, m: dict) -> str:
         parts = [f"[{self.name(m['who'])}]\n{m['text']}"]
@@ -493,14 +505,16 @@ class Chat:
             notes.append(extra["ask" if self.state["mode"] == "ask" else "blind"])
         elif self.state["mode"] == "blind" and self.state["seen"].get(who, 0) <= self._blind_end() and kind == "turn":
             notes.append(extra["after_blind"])
-        if self.state.get("brief") and kind not in ("summary", "verdict"):
+        if self.state.get("brief") and kind not in ("summary", "verdict", "work"):
             notes.append(extra["brief"])
         if self.state.get("web"):
             notes.append(extra["web"])
         if reset:
             notes.append(extra["reset"])
-        if kind in ("redo", "summary", "verdict"):
+        if kind in ("redo", "summary", "verdict", "work"):
             notes.append(extra[kind])
+        if kind == "work" and (self.state.get("work") or {}).get("note"):
+            notes.append(self.state["work"]["note"])
         body = "\n\n".join(self.render(m) for m in fresh) or tr(lang, "none")
         if stateless and len(body) > GENERIC_HISTORY_CHARS:
             body = "…\n" + body[-GENERIC_HISTORY_CHARS:]
@@ -521,14 +535,14 @@ class Chat:
         base = base_of(who)
         self.extras[who] = {"images": t["images"]}
         count_call(base)
-        SEAT.who = who
+        SEAT.who, SEAT.workdir = who, t.get("workdir")
         try:
             fn = AGENTS.get(base) or (lambda chat, prompt, w=who: ask_generic(chat, prompt, w))
             return t, fn(self, t["prompt"]), None
         except Exception as error:  # keep the chat alive; the user decides what to do
             return t, None, str(error)[:800]
         finally:
-            SEAT.who = None
+            SEAT.who = SEAT.workdir = None
 
     def loop(self) -> None:
         while True:
@@ -561,8 +575,19 @@ class Chat:
             if error is not None:
                 failed = True
                 self.system("failed", who=self.name(who), error=error)
+                if t["kind"] == "work":  # it may have changed files before failing: let the user decide
+                    files = self.work_result(who)
+                    if files:
+                        self.add(who, tr(self.lang, "attachment") + ": work.diff", kind="work", attachments=files)
+                        self.system("work_ready", branch=self.state["work"]["branch"], stat=self.state["work"]["stat"])
                 # an expired sign-in is the usual cause: show the real state next to the participant
                 threading.Thread(target=refresh_auth, args=(base_of(who), self.on_change), daemon=True).start()
+                continue
+            if t["kind"] == "work":  # its own session in its own folder: the discussion state stays as it was
+                files = self.work_result(who)
+                self.add(who, reply or "", kind="work", attachments=files)
+                if files:
+                    self.system("work_ready", branch=self.state["work"]["branch"], stat=self.state["work"]["stat"])
                 continue
             with self.lock:
                 self.state["seen"][who] = t["upto"]
@@ -587,7 +612,7 @@ class Chat:
             replies = [(t, r) for t, r, e in results if e is None]
             if failed or any(has_owner_mark(r or "") for _, r in replies):
                 self.paused = True
-            if any(t["kind"] == "verdict" for t, _ in replies):
+            if any(t["kind"] in ("verdict", "work") for t, _ in replies):
                 self.paused = True
             if any(t["kind"] == "summary" for t, _ in replies) and self.pause_after_summary:
                 self.paused = True
@@ -605,6 +630,58 @@ class Chat:
             self.save()
             self.lock.notify_all()
         self.on_change()
+
+    # --- work mode (optional; see work.py for the safety model) ---------------------------------------
+    def start_work(self, who: str, note: str = "") -> None:
+        if not work.enabled():
+            raise ValueError("work mode is off: turn it on in the settings first")
+        if who not in self.members or not work.can_work(who):
+            raise ValueError("only Claude or Codex taking part in this chat can make changes")
+        with self.lock:
+            if (self.state.get("work") or {}).get("status") in ("running", "ready") or self.work_by:
+                raise ValueError("this chat already has changes waiting: keep, apply or drop them first")
+        info = work.create(self.project, self.dir.name)
+        info.update(by=who, note=" ".join(str(note or "").split())[:2000])
+        with self.lock:
+            self.state["work"] = info
+            self.work_by = who
+            self.lock.notify_all()
+        self.system("work_started", who=self.name(who), branch=info["branch"])
+
+    def work_result(self, who: str) -> list[dict]:
+        """After a work turn: the diff becomes an attachment; with no change at all the branch is removed."""
+        w = self.state["work"]
+        try:
+            stat, text = work.diff(w)
+        except (OSError, subprocess.SubprocessError):
+            stat, text = "", ""
+        if not text.strip():
+            try:
+                work.drop(self.project, w)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass
+            w["status"] = "empty"
+            self.system("work_empty", who=self.name(who))
+            return []
+        w.update(status="ready", stat=stat[-3000:])
+        return save_attachments(self.dir, [{"kind": "text", "name": "work.diff", "content": work.shown(text)}])
+
+    def resolve_work(self, action: str) -> None:
+        """The user's decision on the changes: keep the branch, apply them to the working folder, or drop them."""
+        with self.lock:
+            w = self.state.get("work") or {}
+            if w.get("status") != "ready" or self.work_by or any(b == w.get("by") for b in self.busy):
+                raise ValueError("no changes are waiting for a decision")
+        if action == "keep":
+            work.keep(self.project, w, work.safe_branch_message(self.state["title"]))
+        elif action == "apply":
+            work.apply(self.project, w)
+        elif action == "drop":
+            work.drop(self.project, w)
+        else:
+            raise ValueError("unknown action")
+        w["status"] = {"keep": "kept", "apply": "applied", "drop": "dropped"}[action]
+        self.system(f"work_{w['status']}", branch=w["branch"])
 
     def everyone_agreed(self) -> bool:
         """Every participant's latest reply since the user's last message ends with AGREED."""
@@ -630,6 +707,7 @@ class Chat:
                     "live": json.loads(json.dumps(self.live)), "summary": (self.dir / "summary.md").exists(),
                     "verdict": (self.dir / "verdict.md").exists(), "verdict_pending": bool(self.verdict_by),
                     "summary_pending": bool(self.summary_by), "queue": [q["who"] for q in self.state["queue"]],
-                    "forked_from": self.state.get("forked_from"),
+                    "forked_from": self.state.get("forked_from"), "work": self.state.get("work"),
+                    "work_pending": bool(self.work_by),
                     "total": len(self.state["messages"]), "messages": self.state["messages"][since:],
                     "dir": str(self.dir), "created": self.state.get("created")}

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 
 from .config import save_settings
 from .registry import agent_defaults, all_agent_ids, base_of, custom_spec
-from .procs import SEAT, current_member, live_of, run
+from .procs import SEAT, current_member, current_workdir, live_of, run
 from .usage import QUOTAS, claude_context, claude_limits, codex_rollout, parse_claude_stream, parse_codex_rollout
 from .clis import AGENT_INFO, STATE_LOCK, agent_exe
 
@@ -82,17 +82,24 @@ READ_TOOLS = "Read Grep Glob Bash(git log:*) Bash(git show:*) Bash(git diff:*) B
 def ask_claude(chat: Chat, prompt: str) -> str:
     me = current_member("claude")
     agent = chat.state["agents"].get(me, {})
+    workdir = current_workdir()
     tools = READ_TOOLS + (" WebSearch WebFetch" if chat.state.get("web") else "")
+    if workdir:  # work mode: it may edit files, but only in its own worktree; still no shell beyond git reads
+        tools += " Edit Write MultiEdit"
+        deny = "NotebookEdit"
+    else:
+        deny = "Edit Write MultiEdit NotebookEdit"
     cmd = [agent_exe("claude"), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-           "--permission-mode", "dontAsk", "--allowedTools", tools,
-           "--disallowedTools", "Edit Write NotebookEdit"]
+           "--permission-mode", "dontAsk", "--allowedTools", tools, "--disallowedTools", deny]
     if agent.get("model"):
         cmd += ["--model", agent["model"]]
     if agent.get("effort"):
         cmd += ["--effort", agent["effort"]]
-    if chat.state["sessions"].get(me):
+    # A work turn runs in another folder: Claude keeps sessions per folder, so it starts a fresh one there
+    # and the seat's discussion session is left untouched.
+    if chat.state["sessions"].get(me) and not workdir:
         cmd += ["--resume", chat.state["sessions"][me]]
-    done = run(chat, cmd, prompt, me, lambda line: claude_line(live_of(chat, me), line))
+    done = run(chat, cmd, prompt, me, lambda line: claude_line(live_of(chat, me), line), cwd=workdir)
     result, model, limits = parse_claude_stream(done.stdout)
     if limits:
         QUOTAS["claude"] = limits
@@ -100,7 +107,8 @@ def ask_claude(chat: Chat, prompt: str) -> str:
         raise RuntimeError((done.stderr or done.stdout or f"exit code {done.returncode}")[-800:])
     if result.get("is_error"):
         raise RuntimeError(str(result.get("result") or result.get("subtype"))[:800])
-    chat.state["sessions"][me] = result.get("session_id")
+    if not workdir:
+        chat.state["sessions"][me] = result.get("session_id")
     chat.set_usage(me, claude_context(result, model))
     usage = result.get("usage") or {}
     chat.add_spend(me, sum(int(usage.get(k) or 0) for k in ("input_tokens", "cache_creation_input_tokens", "output_tokens")),
@@ -122,18 +130,22 @@ def ask_codex(chat: Chat, prompt: str) -> str:
             common += ["-c", f"model_reasoning_effort={agent['effort']}"]
         for image in (chat.extras.get(me) or {}).get("images", [])[:8]:
             common.append(f"--image={image}")  # one value per flag: the option takes several
-        thread = chat.state["sessions"].get(me)
+        workdir = current_workdir()
+        thread = None if workdir else chat.state["sessions"].get(me)
         exe = agent_exe("codex")
         top = [exe] + (["--search"] if chat.state.get("web") else [])
         if thread:
             cmd = [*top, "exec", "resume", thread, *common, "-c", 'sandbox_mode="read-only"', "-"]
         else:
-            cmd = [*top, "exec", *common, "-s", "read-only", "-"]
-        done = run(chat, cmd, prompt, me, lambda line: codex_line(live_of(chat, me), line))
+            # work mode: the sandbox lets it write in its worktree (the current folder) only, without network
+            cmd = [*top, "exec", *common, "-s", "workspace-write" if workdir else "read-only", "-"]
+        done = run(chat, cmd, prompt, me, lambda line: codex_line(live_of(chat, me), line), cwd=workdir)
         turn = {}
         for line in done.stdout.splitlines():
             if '"thread.started"' in line:
-                thread = chat.state["sessions"][me] = json.loads(line)["thread_id"]
+                thread = json.loads(line)["thread_id"]
+                if not workdir:
+                    chat.state["sessions"][me] = thread
             elif '"turn.completed"' in line:
                 turn = (json.loads(line).get("usage") or {})
         text = out.read_text(encoding="utf-8", errors="replace").strip() if out.exists() else ""
@@ -217,7 +229,12 @@ def demo_agent(who: str):
         for step in ("Read: README.md", "Grep: TODO", "$ git log --oneline -5"):
             add_activity(live, step)
             run(chat, [sys.executable, "-c", "import time; time.sleep(0.6)"], "", me)
-        if "final summary" in prompt or "итог всего чата" in prompt:
+        workdir = current_workdir()
+        if workdir:  # work mode: really change a file, so the page can show a diff
+            note = workdir / "TABLEROND_DEMO.md"
+            note.write_text(f"# Demo change\n\nWritten by {me} in work mode.\n", encoding="utf-8")
+            reply = "Changed `TABLEROND_DEMO.md`: added a demo note. Nothing left undone."
+        elif "final summary" in prompt or "итог всего чата" in prompt:
             reply = ("## Agreed decisions\n- Keep the page dependency-free\n\n## Disagreements\n- None\n\n"
                      "## Open questions\n- Release date\n\n## Order of work\n1. Write the tests\n2. Update the README\n"
                      "3. Publish a release")

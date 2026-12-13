@@ -28,6 +28,7 @@ Imports go one way, from the bottom of this table up; `chat` and `runners` meet 
 | `attachments` | Text, image, project-file and web-page attachments, with size and address checks. |
 | `runners` | `ask_claude`, `ask_codex`, `ask_generic`, `demo_agent`, `test_agent`; `AGENTS` is the extension point. |
 | `chat` | `Chat`: state, turn loop, prompts, owner controls, budget, context reset. |
+| `work` | Optional work mode: worktree on a new branch, diff, keep / apply / drop. |
 | `outputs` | Tasks from a summary (`PLAN.md`, GitHub issues), HTML export. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
@@ -40,7 +41,7 @@ added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope;
 ## Storage
 
 - **Settings** — `data/settings.json` next to `run.py` (portable), or `$TABLEROND_HOME`, or `--data`.
-  Keys: `port`, `max_run`, `turn_timeout_minutes`, `context_reset` (share of the context window, default 0.8), `chat_dir`, `first`, `mode`, `members`, `web`, `brief`,
+  Keys: `port`, `max_run`, `turn_timeout_minutes`, `context_reset` (share of the context window, default 0.8), `work_mode` (default false), `chat_dir`, `first`, `mode`, `members`, `web`, `brief`,
   `projects` (paths), `claude`/`codex` (`exe`, `model`, `effort`), `custom_agents` (other CLIs),
   `custom_defaults` (their model/effort), `daily_limits` (`{agent: calls}`). Written atomically.
 - **Usage** — `data/usage.json`: calls per participant for today only.
@@ -50,6 +51,7 @@ added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope;
     | Field | Meaning |
     | --- | --- |
     | `format` | `3` (0.5); older files load with defaults for the new fields. |
+| `work` | Work mode state, see *Work mode*. |
     | `id`, `title`, `created`, `updated` | Folder name, first line of the topic, epoch seconds. |
     | `lang` | Discussion language: `en` or `ru` (rules, system messages). |
     | `members` | Seat ids in speaking order: a CLI id, or `<id>~2`…`~9` for another seat of the same CLI. |
@@ -163,6 +165,28 @@ attachment `changes.diff` of the new chat. Revisions must match `^(?!-)[\w./@^~{
 read as options. `project_files` lists `git ls-files -co --exclude-standard` (or walks the folder without
 dot-folders and build output).
 
+## Work mode
+
+Off unless `work_mode` is true in the settings (a switch on the page, with a confirmation). **Implement** →
+`Chat.start_work(seat, note)`: only a Claude or Codex seat of the chat, one change set at a time. `work.create`
+adds a worktree on a new branch `tablerond/<chat>[-n]` from the project's `HEAD`, in `data/worktrees/` (outside the
+project, so it never shows in its `git status`). The next turn (kind `work`) is stateless — the whole chat, the
+`work` note and the user's instructions — and runs with `procs.current_workdir()` set:
+
+- Claude: `--allowedTools` gains `Edit Write MultiEdit`, still `--permission-mode dontAsk` and no Bash beyond git
+  reads; `cwd` is the worktree; no `--resume` (Claude keeps sessions per folder) and the session is not stored.
+- Codex: `-s workspace-write` (writes in `cwd` only, no network), `cwd` is the worktree, a fresh thread not stored.
+
+After the turn `work.diff` stages everything in the worktree (`git add -A`) and diffs against the base; the diff
+becomes `work.diff` on the reply (kind `work`), `state.work` turns `ready` and the chat pauses. No change →
+`empty`, the branch is removed. A stop or a restart in the middle also leaves `ready`. `resolve_work`:
+
+- `keep` — commit on the branch (the user's Git identity, or a neutral one if none is set), remove the worktree;
+- `apply` — `git apply` the binary diff to the working folder (atomic), remove worktree and branch;
+- `drop` — remove worktree and branch. Deleting a chat drops its changes; a fork does not take them.
+
+`state.work`: `{branch, path, base, by, note, status: running|ready|empty|kept|applied|dropped, stat, t}`.
+
 ## Tasks
 
 `outputs.parse_tasks` takes the list items of the summary's *Order of work* section (all list items when there is
@@ -207,6 +231,7 @@ Content-Security-Policy (`'self'` only; images also `data:`).
 | `POST /api/chat/pause`, `/resume`, `/stop {chat}` | Controls. |
 | `POST /api/chat/ask {chat, agent}`, `/redo {chat, id}`, `/summary {chat, agent?}`, `/verdict {chat, agent}`, `/pin {chat, id}` | Queue a turn, answer again, summary, arbiter verdict, pin/unpin. |
 | `POST /api/chat/fork {chat, id}`, `/rename {chat, title}`, `/delete {chat}` | Fork → `{chat}`; rename; move to `.trash`. |
+| `POST /api/chat/work {chat, agent, note?}`, `/work/resolve {chat, action: keep\|apply\|drop}` | Work mode. |
 | `POST /api/chat/plan {chat, tasks, overwrite?}`, `/issues {chat, tasks}` | `PLAN.md` → `{path}`; GitHub issues → `{issues}`. |
 | `POST /api/chat/settings {chat, agents?, max_run?, mode?, web?, brief?, budget?, roles?}` | Chat settings, from the next reply. |
 | `POST /api/defaults {agents?, first?, max_run?, mode?, members?, web?, brief?}` | Defaults for new chats. |
@@ -232,4 +257,5 @@ request, daily limit, attachments (and refused local/`file:` URLs), a custom CLI
 HTML to text, HTTP flow with export and search, Host/Origin checks, bad input, CLI discovery, parsing of
 Claude's stream and Codex's session file; seats and roles, budget, context reset, verdict by an outsider, fork,
 rename, delete, HTML export, tasks and `PLAN.md`, project files kept inside the project, Git changes and bad
-revisions, commits since the last run, a custom CLI with sessions. Git tests are skipped when git is missing.
+revisions, commits since the last run, a custom CLI with sessions; work mode off by default, work in a
+worktree outside the project, apply, keep, drop, delete, no-change and who may work. Git tests are skipped when git is missing.

@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 WEB = HOME / "web"
@@ -25,6 +25,7 @@ DEFAULTS: dict = {
     "max_run": 10,
     "turn_timeout_minutes": 25,
     "context_reset": 0.8,
+    "work_mode": False,  # agents may edit files, only in a separate worktree; off until the user turns it on
     "chat_dir": ".tablerond",
     "first": "claude",
     "mode": "discuss",

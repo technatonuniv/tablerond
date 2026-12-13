@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 from .config import CFG, save_settings
 from .i18n import RULES
 from .repo import git_changes, git_head
+from . import work
 from .chat import Chat, clean_members
 
 
@@ -191,7 +193,7 @@ class Room:
                          messages=messages, sessions={}, seen={w: 0 for w in state["members"]}, usage={}, queue=[],
                          pins=[p for p in state.get("pins", []) if p <= mid], reset=[], ask_round=False,
                          spent={"tokens": 0, "usd": 0.0, "by": {}}, forked_from={"chat": key, "id": mid},
-                         phase="discuss", git_head=git_head(src.project))
+                         phase="discuss", git_head=git_head(src.project), work=None)
             chat = Chat(folder, src.project, state, self.touch)
             chat.save()
             chat.system("forked", title=src.state["title"], n=mid + 1)
@@ -214,6 +216,12 @@ class Room:
         """Move the chat folder to <chat_dir>/.trash: nothing is lost, the list gets shorter."""
         pid, cid, folder = self.split(key)
         self.stop(key)
+        state = self.peek(key).state
+        if (state.get("work") or {}).get("status") in ("running", "ready"):  # never leave a worktree behind
+            try:
+                work.drop(self.project(pid), state["work"])
+            except (ValueError, OSError, subprocess.SubprocessError):
+                pass
         with self.lock:
             chat = self.chats.pop(key, None)
             if chat and chat.thread:

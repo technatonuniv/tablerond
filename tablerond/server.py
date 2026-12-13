@@ -62,7 +62,7 @@ def meta() -> dict:
             "defaults": {"first": CFG.get("first", "claude"), "max_run": CFG.get("max_run", 10),
                          "chat_dir": CFG.get("chat_dir", ".tablerond"), "mode": CFG.get("mode", "discuss"),
                          "members": clean_members(CFG.get("members")), "web": bool(CFG.get("web")),
-                         "brief": bool(CFG.get("brief")),
+                         "brief": bool(CFG.get("brief")), "work_mode": bool(CFG.get("work_mode")),
                          "agents": {a: agent_defaults(a) for a in all_agent_ids()}}}
 
 
@@ -82,7 +82,7 @@ def set_defaults(data: dict) -> None:
         CFG["mode"] = data["mode"]
     if "members" in data:
         CFG["members"] = clean_members(data["members"])
-    for flag in ("web", "brief"):
+    for flag in ("web", "brief", "work_mode"):
         if flag in data:
             CFG[flag] = bool(data[flag])
     save_settings()
@@ -189,6 +189,8 @@ def routes(room: Room) -> tuple[dict, dict]:
         "/api/chat/fork": lambda d: {"chat": room.fork(key(d), int(d.get("id", -1)))},
         "/api/chat/rename": lambda d: room.rename(key(d), str(d.get("title", ""))),
         "/api/chat/delete": lambda d: room.delete(key(d)),
+        "/api/chat/work": lambda d: room.active(key(d)).start_work(str(d.get("agent", "")), str(d.get("note") or "")),
+        "/api/chat/work/resolve": lambda d: room.peek(key(d)).resolve_work(str(d.get("action", ""))),
         "/api/chat/plan": lambda d: {"path": save_plan(room.peek(key(d)), d.get("tasks"), bool(d.get("overwrite")))},
         "/api/chat/issues": lambda d: {"issues": create_issues(room.peek(key(d)), d.get("tasks"))},
         # a live chat applies it from the next reply; a saved one keeps it in its file

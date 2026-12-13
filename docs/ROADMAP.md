@@ -2,6 +2,10 @@
 
 Ideas, not commitments; the order is a suggestion.
 
+## Done in 0.6
+
+Optional work mode: changes in a separate worktree on a new branch; keep, apply or drop.
+
 ## Done in 0.5
 
 Notifications, "discuss changes" (Git diff as the topic), budget per chat with spend in the list, fork, context
@@ -23,7 +27,8 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 ## Next
 
-1. **Work mode** — see "Needs a decision" below.
+1. **Work mode on a running test suite**: let the implementer run the project's tests in its worktree (needs a
+   safe way to allow a shell there — a separate decision).
 2. **`@file` in a message** to attach a project file while typing (the picker exists).
 3. **Roles in a running chat** from the panel (the server already accepts them).
 4. **Model comparison report**: the same question to several models in *Ask all*, with time, tokens and cost
@@ -33,17 +38,12 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 - **Other CLIs** (the Gemini preset and custom commands, also with sessions) are covered by tests with a stand-in
   CLI only; no real Gemini or other CLI has been tried. Check on a machine that has one.
-- **Spend from real CLIs.** Token and cost parsing follows the documented output of Claude (`result`) and Codex
-  (`turn.completed`); the tests use stand-ins. Check the numbers on the first real chat.
 - **GitHub issues** are created through `gh`, tested only up to the confirmation; try on a test repository.
 - **macOS and Linux**: the new code uses only cross-platform calls (`git`, `gh`, `pathlib`); the test suite ran on
   Windows. Run it on the other systems.
 
 ## Needs a decision of the maintainer
 
-- **Work mode.** Let one participant make the agreed changes — only in a separate branch or `git worktree`, never
-  in the working folder; the user sees the diff and accepts or drops it; no push. This lifts the read-only rule
-  (see `AGENTS.md`, Security), so it stays out until it is decided on its own.
 - **Remote access.** Only through a secure channel; the server deliberately listens on `127.0.0.1` only.
 
 ## Left out on purpose
@@ -53,6 +53,7 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 ## Principles we keep
 
-- Claude and Codex only read the project; any change happens outside the chat.
+- Claude and Codex only read the project; changes are made only in work mode, which the user turns on, and only
+  in a separate worktree — the working folder changes only when the user applies them.
 - **Stop** stops at once; quota is never spent without the user for longer than `max_run` replies.
 - Standard library only, one process, no cloud, nothing loaded from the internet by the page.

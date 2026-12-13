@@ -252,3 +252,51 @@ addEventListener('DOMContentLoaded', () => {
   if (btn) btn.addEventListener('click', toggleNotify);
   notifyButton();
 });
+
+// --- work mode (optional, off by default) ----------------------------------------------------------------------------
+// Entry points: workSettings() in the defaults panel, workBarButton(c) in the top bar, workCard(c) in the chat panel.
+// The server does the real work and re-checks everything (work.py); the page only offers the choices.
+const workOn = () => !!(S.meta && S.meta.defaults.work_mode);
+const workWaiting = c => !!(c && c.work && c.work.status === 'ready' && !c.work_pending && !c.busy.includes(c.work.by));
+function workSettings() {
+  const set = async on => {
+    if (on && !confirm(t('workModeConfirm'))) { renderPanel(true); return; }
+    try { await api('/api/defaults', { work_mode: on }); S.meta.defaults.work_mode = on; renderPanel(true); } catch (e) { fail(e); }
+  };
+  return h('div', { class: 'agent' }, toggle(t('workMode'), workOn(), set), h('p', { class: 'faint small' }, t('workModeHelp')));
+}
+function workBarButton(c) {
+  if (!workOn() || !c.members.some(m => BUILTIN.includes(String(m).split('~')[0]))) return null;
+  if (c.work_pending || (c.work && (c.work.status === 'running' || c.work.status === 'ready'))) return null;
+  return barButton('edit', t('implement'), openImplement);
+}
+function openImplement() {
+  const c = S.chat; if (!c) return;
+  const workers = c.members.filter(m => BUILTIN.includes(String(m).split('~')[0]));
+  const sel = h('select', {}, workers.map(a => h('option', { value: a }, who(a))));
+  const note = h('textarea', { rows: 3, placeholder: t('workNote') });
+  modal(t('implementTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('implementLead')),
+    h('label', { class: 'kv' }, h('span', {}, t('implementer')), sel), note),
+  [{ label: t('implementStart'), cls: 'primary', run: async () => {
+    try { await api('/api/chat/work', { chat: S.route.key, agent: sel.value, note: note.value }); poll(true); } catch (e) { fail(e); return false; }
+  } }]);
+}
+async function resolveWork(action) {
+  const c = S.chat;
+  if (action === 'apply' && !confirm(t('workApplyConfirm'))) return;
+  if (action === 'drop' && !confirm(t('workDropConfirm', { b: c.work.branch }))) return;
+  try { await api('/api/chat/work/resolve', { chat: S.route.key, action }); poll(true); } catch (e) { fail(e); }
+}
+function workCard(c) {
+  if (!c.work || !['running', 'ready'].includes(c.work.status)) return null;
+  const waiting = workWaiting(c);
+  return h('div', { class: 'agent work-card' },
+    h('div', { class: 'agent-head' }, icon('branch'), h('b', {}, t('workTitle')), h('span', { class: 'ver' }, who(c.work.by))),
+    h('div', { class: 'path' }, h('span', {}, t('workBranch', { b: c.work.branch }))),
+    c.work.stat ? h('pre', { class: 'work-stat' }, c.work.stat) : null,
+    waiting ? h('div', { class: 'field-row wrap' },
+      h('button', { class: 'btn small primary', type: 'button', onclick: () => resolveWork('keep') }, t('workKeep')),
+      h('button', { class: 'btn small', type: 'button', onclick: () => resolveWork('apply') }, t('workApply')),
+      h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => resolveWork('drop') }, t('workDrop')))
+      : h('div', { class: 'faint' }, t('workRunningNote')));
+}

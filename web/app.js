@@ -269,6 +269,7 @@ function renderBar() {
   const actions = h('div', { class: 'bar-actions' }, pill);
   if (!c.summary_pending) actions.append(barButton('doc', t('summary'), () => summarize()));
   if (!c.verdict_pending) actions.append(barButton('scale', t('verdict'), openVerdict));
+  const implement = workBarButton(c); if (implement) actions.append(implement);
   if (status === 'running' || status === 'busy') actions.append(barButton('pause', t('pause'), () => act('pause')));
   if (status === 'paused' || status === 'idle') actions.append(barButton('play', t('resume'), () => act('resume')));
   if (status !== 'idle') actions.append(barButton('stop', t('stop'), () => act('stop'), 'danger'));
@@ -392,6 +393,7 @@ function messageEl(m) {
     iconBtn('copy', t('copy'), () => copyText(m.text)));
   const badges = [m.kind === 'summary' ? h('span', { class: 'badge' }, t('summaryBadge')) : null,
     m.kind === 'verdict' ? h('span', { class: 'badge' }, t('verdictBadge')) : null,
+    m.kind === 'work' ? h('span', { class: 'badge' }, t('workBadge')) : null,
     m.kind === 'blind' ? h('span', { class: 'badge' }, t('mode_blind')) : null,
     m.superseded ? h('span', { class: 'badge muted' }, t('superseded')) : null,
     m.addressed && m.addressed.length ? h('span', { class: 'badge' }, '→ ' + who(m.addressed)) : null];
@@ -444,7 +446,8 @@ function applyChat(c) {
   renderTyping();
   renderStrip();
   if (!was || was.status !== c.status || String(was.busy) !== String(c.busy) || was.title !== c.title || was.mode !== c.mode
-      || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending || was.verdict_pending !== c.verdict_pending) renderBar();
+      || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending || was.verdict_pending !== c.verdict_pending
+      || was.work_pending !== c.work_pending || JSON.stringify(was.work) !== JSON.stringify(c.work)) renderBar();
   const ta = $('msg');
   if (ta) { const ph = c.status === 'idle' ? t('msgPhIdle') : t('msgPh'); if (ta.placeholder !== ph) { ta.placeholder = ph; autosize(ta); } }
   const hint = $('pause-hint'); if (hint) hint.textContent = c.mode === 'ask' ? '' : t('hintPause', { n: c.max_run });
@@ -786,7 +789,7 @@ function renderPanel(force) {
   const inChat = S.route.kind === 'chat' && S.chat;
   const c = S.chat;
   const sig = JSON.stringify([inChat ? [S.route.key, c.agents, c.usage, c.busy, c.status, c.next, c.max_run, c.dir, c.mode, c.web, c.brief, c.queue,
-    c.summary, c.summary_pending, c.verdict, c.budget, c.spent, c.roles] : 0,
+    c.summary, c.summary_pending, c.verdict, c.budget, c.spent, c.roles, c.work, c.work_pending] : 0,
     S.quotas, S.auth, S.logins, S.scanning, S.meta.agents, S.meta.defaults, LANG, Math.floor(Date.now() / 60000)]);
   if (!force && sig === S.panelSig) return;
   if (!force && panel.contains(document.activeElement) && document.activeElement.matches('input,select')) return;  // do not yank a field away mid-edit
@@ -803,6 +806,7 @@ function renderPanel(force) {
     max.addEventListener('change', () => chatSetting({ max_run: +max.value || 10 }));
     const exp = fmt => h('a', { class: 'btn small ghost', href: `/api/export?chat=${encodeURIComponent(S.route.key)}&fmt=${fmt}`, download: '' }, icon('down'),
       t({ md: 'exportMd', json: 'exportJson', summary: 'exportSummary', verdict: 'exportVerdict', html: 'exportHtml' }[fmt]));
+    const wc = workCard(c); if (wc) kids.push(wc);
     kids.push(h('div', { class: 'section-title' }, t('chatOptions')),
       h('div', { class: 'agent' },
         h('div', {}, seg(c.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => chatSetting({ mode: v }), t('mode'))),
@@ -819,7 +823,8 @@ function renderPanel(force) {
           c.summary ? h('button', { class: 'btn small', type: 'button', onclick: openTasks }, icon('list'), t('tasks')) : null,
           h('button', { class: 'btn small ghost', type: 'button', onclick: renameChat }, icon('edit'), t('rename')),
           h('button', { class: 'btn small ghost danger', type: 'button', onclick: deleteChat }, icon('trash'), t('deleteChat')))));
-  } else kids.push(h('div', { class: 'section-title' }, t('customCli')), customForm());
+  } else kids.push(h('div', { class: 'section-title' }, t('workMode')), workSettings(),
+    h('div', { class: 'section-title' }, t('customCli')), customForm());
   panel.replaceChildren(...kids);
 }
 async function rescan() {

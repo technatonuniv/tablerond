@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0 — 2026-12-13
+
+- **Work mode** (optional, off by default): Claude or Codex make the agreed changes on a new branch in a separate
+  `git worktree` outside the project (Claude: `Edit Write` without a shell; Codex: `workspace-write` sandbox). The
+  user keeps the branch, applies the changes to the working folder (`git apply`, all or nothing) or drops them.
+  Nothing is pushed. Settings key `work_mode`; `chat.json` field `work`; message kind `work`.
+- Summary, verdict and work turns in *Ask all* now see every participant's answer.
+
 ## 0.5.0 — 2026-12-13
 
 - **Discuss changes**: pick uncommitted changes, a branch or a commit range; commits, changed files and the diff

@@ -173,3 +173,43 @@ Object.assign(SYS_KEYS.ru, {
   context_reset: 'Контекст {who} почти заполнен: следующий ход начнётся в новой сессии с обсуждением целиком.',
   changes_since: 'С прошлого запуска чата проект изменился.', forked: 'Ветка от «{title}» после сообщения {n}.',
 });
+
+// --- work mode (optional) --------------------------------------------------------------------------------------------
+Object.assign(I18N.en, {
+  workMode: 'Work mode', workModeHelp: 'A participant may make the agreed changes — only on a new branch in a separate copy of the project (git worktree). Your working folder is not touched; nothing is pushed; you keep, apply or drop the result.',
+  workModeConfirm: 'Turn on work mode? Claude or Codex will be able to edit files — only in a separate copy of the project on a new branch, never in your working folder, and nothing is pushed.',
+  implement: 'Implement', implementTitle: 'Make the agreed changes', implementer: 'Implementer', workNote: 'Instructions (optional)',
+  implementLead: 'The implementer gets the whole chat and edits a separate copy of the project on branch tablerond/…, made from the last commit (your uncommitted edits are not in it). It cannot commit or push.',
+  implementStart: 'Start', workBadge: 'changes', workTitle: 'Changes', workBranch: 'Branch {b}',
+  workKeep: 'Keep branch', workApply: 'Apply to working folder', workDrop: 'Drop',
+  workApplyConfirm: 'Copy the changes into your working folder as uncommitted edits? If any part does not fit, nothing is changed.',
+  workDropConfirm: 'Drop the changes and delete branch {b}?', workRunningNote: 'The implementer is working…',
+  workOff: 'Work mode is off: turn it on in the Participants panel of the new-chat page.',
+});
+Object.assign(I18N.ru, {
+  workMode: 'Режим работы', workModeHelp: 'Участник может внести согласованные изменения — только в новой ветке, в отдельной копии проекта (git worktree). Рабочая папка не затрагивается, ничего не пушится; результат вы сохраняете, применяете или отбрасываете.',
+  workModeConfirm: 'Включить режим работы? Claude или Codex смогут менять файлы — только в отдельной копии проекта в новой ветке, никогда в вашей рабочей папке, и ничего не пушится.',
+  implement: 'Реализовать', implementTitle: 'Внести согласованные изменения', implementer: 'Исполнитель', workNote: 'Указания (необязательно)',
+  implementLead: 'Исполнитель получает весь чат и правит отдельную копию проекта в ветке tablerond/…, сделанную от последнего коммита (ваших незакоммиченных правок в ней нет). Коммитить и пушить он не может.',
+  implementStart: 'Начать', workBadge: 'изменения', workTitle: 'Изменения', workBranch: 'Ветка {b}',
+  workKeep: 'Сохранить ветку', workApply: 'Применить в рабочую папку', workDrop: 'Отбросить',
+  workApplyConfirm: 'Перенести изменения в рабочую папку как незакоммиченные? Если какая-то часть не подходит, ничего не изменится.',
+  workDropConfirm: 'Отбросить изменения и удалить ветку {b}?', workRunningNote: 'Исполнитель работает…',
+  workOff: 'Режим работы выключен: включите его в панели «Участники» на странице нового чата.',
+});
+Object.assign(SYS_KEYS.en, {
+  work_started: '{who} is making the agreed changes on branch {branch}, in a separate copy of the project.',
+  work_ready: 'Changes are ready on branch {branch}: keep the branch, apply them to the working folder or drop them (Participants panel).',
+  work_empty: '{who} changed no files: the branch was removed.',
+  work_kept: 'Changes committed on branch {branch}; merge it when you are ready.',
+  work_applied: 'Changes applied to the working folder as uncommitted edits; the branch was removed.',
+  work_dropped: 'Changes dropped; the branch was removed.',
+});
+Object.assign(SYS_KEYS.ru, {
+  work_started: '{who} вносит согласованные изменения в ветке {branch}, в отдельной копии проекта.',
+  work_ready: 'Изменения готовы в ветке {branch}: сохраните ветку, примените их в рабочую папку или отбросьте (панель «Участники»).',
+  work_empty: '{who} не изменил ни одного файла: ветка удалена.',
+  work_kept: 'Изменения закоммичены в ветке {branch}; слейте её, когда будете готовы.',
+  work_applied: 'Изменения перенесены в рабочую папку как незакоммиченные; ветка удалена.',
+  work_dropped: 'Изменения отброшены; ветка удалена.',
+});

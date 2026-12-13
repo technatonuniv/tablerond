@@ -45,7 +45,13 @@ TEXT = {
            "budget": "Paused: the chat budget is spent ({spent}).",
            "context_reset": "{who}'s context is nearly full: its next turn starts a fresh session with the chat so far.",
            "changes_since": "The project changed since this chat last ran.\n\nCommits:\n{log}\n\nFiles:\n{stat}",
-           "forked": "Forked from “{title}” after message {n}.", "role": "Your role: {role}"},
+           "forked": "Forked from “{title}” after message {n}.", "role": "Your role: {role}",
+           "work_started": "{who} is making the agreed changes on branch {branch}, in a separate copy of the project.",
+           "work_ready": "Changes are ready on branch {branch}. Keep the branch, apply them to the working folder or drop them.\n\n{stat}",
+           "work_empty": "{who} changed no files: the branch was removed.",
+           "work_kept": "Changes committed on branch {branch}; merge it when you are ready.",
+           "work_applied": "Changes applied to the working folder as uncommitted edits; the branch was removed.",
+           "work_dropped": "Changes dropped; the branch was removed."},
     "ru": {"claude": "Claude", "codex": "Codex", "owner": "Владелец", "system": "Система",
            "stopped": "Обсуждение остановлено. Журнал сохранён.", "resumed": "Обсуждение продолжено.",
            "auto_pause": "Пауза: {n} реплик подряд. Напишите сообщение или нажмите «Продолжить».",
@@ -61,7 +67,13 @@ TEXT = {
            "budget": "Пауза: бюджет чата исчерпан ({spent}).",
            "context_reset": "Контекст {who} почти заполнен: следующий ход начнётся в новой сессии с обсуждением целиком.",
            "changes_since": "С прошлого запуска чата проект изменился.\n\nКоммиты:\n{log}\n\nФайлы:\n{stat}",
-           "forked": "Ветка от «{title}» после сообщения {n}.", "role": "Твоя роль: {role}"},
+           "forked": "Ветка от «{title}» после сообщения {n}.", "role": "Твоя роль: {role}",
+           "work_started": "{who} вносит согласованные изменения в ветке {branch}, в отдельной копии проекта.",
+           "work_ready": "Изменения готовы в ветке {branch}. Сохраните ветку, примените их в рабочую папку или отбросьте.\n\n{stat}",
+           "work_empty": "{who} не изменил ни одного файла: ветка удалена.",
+           "work_kept": "Изменения закоммичены в ветке {branch}; слейте её, когда будете готовы.",
+           "work_applied": "Изменения перенесены в рабочую папку как незакоммиченные; ветка удалена.",
+           "work_dropped": "Изменения отброшены; ветка удалена."},
 }
 
 
@@ -109,6 +121,9 @@ EXTRA = {
            "summary": "Do not continue the discussion. Write the final summary of the whole chat in Markdown with "
                       "the sections: ## Agreed decisions, ## Disagreements, ## Open questions, ## Order of work. "
                       "Be precise, name files where relevant.",
+           "work": "You are now the implementer. Make the changes agreed in this chat in the current folder: it is a "
+                   "separate Git worktree of the project, on its own branch. Change only what was agreed; do not commit "
+                   "or push. Finish with a short list of what you changed and what is left undone.",
            "verdict": "You are the arbiter and do not take part in the discussion. For each disputed point say which "
                       "position is right and why, then give one final recommendation. Markdown sections: ## Verdict, "
                       "## Points, ## Recommendation.",
@@ -123,6 +138,9 @@ EXTRA = {
            "summary": "Не продолжай обсуждение. Напиши итог всего чата в Markdown с разделами: "
                       "## Согласованные решения, ## Расхождения, ## Открытые вопросы, ## Порядок работ. "
                       "Точно, с именами файлов, где это уместно.",
+           "work": "Теперь ты исполнитель. Внеси изменения, согласованные в этом чате, в текущей папке: это отдельная "
+                   "копия проекта (Git worktree) в своей ветке. Меняй только согласованное; не коммить и не пушь. В "
+                   "конце коротко перечисли, что изменил и что осталось несделанным.",
            "verdict": "Ты арбитр и не участвуешь в обсуждении. По каждому спорному пункту скажи, чья позиция верна и "
                       "почему, затем дай одну итоговую рекомендацию. Разделы Markdown: ## Вердикт, ## Пункты, "
                       "## Рекомендация.",

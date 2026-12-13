@@ -22,6 +22,12 @@ if TYPE_CHECKING:  # type hints only: importing chat at run time would be circul
 SEAT = threading.local()
 
 
+def current_workdir() -> Path | None:
+    """The worktree of a work-mode turn (set by Chat.call); None for an ordinary, read-only turn."""
+    path = getattr(SEAT, "workdir", None)
+    return Path(path) if path else None
+
+
 def current_member(default: str) -> str:
     """The seat a CLI call is made for (set by Chat.call in the calling thread)."""
     return getattr(SEAT, "who", None) or default

@@ -360,3 +360,7 @@ a.btn { text-decoration: none; color: inherit; }
 .sys-details pre { background: var(--sunken); border-radius: var(--r-sm); padding: 8px 10px; font: 12px/1.45 var(--mono);
   white-space: pre-wrap; max-height: 240px; overflow: auto; }
 #notify-btn[aria-pressed=true] { color: var(--accent); }
+.work-card { border-color: var(--accent); }
+.work-card .agent-head svg { width: 15px; height: 15px; color: var(--accent); }
+.work-stat { background: var(--sunken); border-radius: var(--r-sm); padding: 6px 8px; font: 11.5px/1.4 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; margin: 0; }
