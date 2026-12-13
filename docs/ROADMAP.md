@@ -2,6 +2,13 @@
 
 Ideas, not commitments; the order is a suggestion.
 
+## Done in 0.5
+
+Notifications, "discuss changes" (Git diff as the topic), budget per chat with spend in the list, fork, context
+reset near a full window, roles and topic templates with the same CLI seated twice, arbiter verdict, tasks from
+the summary to `PLAN.md` or GitHub issues, commits since the last run, project files as attachments, rename and
+delete (to `.trash`), HTML export, sessions for other CLIs. The server is now a package of modules.
+
 ## Done in 0.4
 
 Modes (discussion, blind round, ask all), live replies with activity, parallel answers, summary on request and
@@ -16,17 +23,33 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 ## Next
 
-1. **Rename and delete chats** from the page (delete moves the folder to `.tablerond/.trash`).
-2. **Topic templates.** Plan review, change review, choosing between options.
-3. **Roles.** A participant as critic, architect or tester; the same CLI twice with different roles.
-4. **Sessions for other CLIs** where a CLI supports resuming, instead of sending the whole chat.
-5. **Cost view.** Spend per chat where the CLI reports it (Claude does).
+1. **Work mode** — see "Needs a decision" below.
+2. **`@file` in a message** to attach a project file while typing (the picker exists).
+3. **Roles in a running chat** from the panel (the server already accepts them).
+4. **Model comparison report**: the same question to several models in *Ask all*, with time, tokens and cost
+   side by side.
+
+## Not verified yet
+
+- **Other CLIs** (the Gemini preset and custom commands, also with sessions) are covered by tests with a stand-in
+  CLI only; no real Gemini or other CLI has been tried. Check on a machine that has one.
+- **Spend from real CLIs.** Token and cost parsing follows the documented output of Claude (`result`) and Codex
+  (`turn.completed`); the tests use stand-ins. Check the numbers on the first real chat.
+- **GitHub issues** are created through `gh`, tested only up to the confirmation; try on a test repository.
+- **macOS and Linux**: the new code uses only cross-platform calls (`git`, `gh`, `pathlib`); the test suite ran on
+  Windows. Run it on the other systems.
 
 ## Needs a decision of the maintainer
 
-- **Work mode.** Let one participant make the agreed changes in a separate branch or worktree. This lifts the
-  read-only rule, so it stays out until it is decided on its own.
+- **Work mode.** Let one participant make the agreed changes — only in a separate branch or `git worktree`, never
+  in the working folder; the user sees the diff and accepts or drops it; no push. This lifts the read-only rule
+  (see `AGENTS.md`, Security), so it stays out until it is decided on its own.
 - **Remote access.** Only through a secure channel; the server deliberately listens on `127.0.0.1` only.
+
+## Left out on purpose
+
+- **Polls and reactions.** Useful when several people share a chat; here there is one user, and the decisions bar
+  and pins cover the need.
 
 ## Principles we keep
 

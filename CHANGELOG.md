@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0 — 2026-12-13
+
+- **Discuss changes**: pick uncommitted changes, a branch or a commit range; commits, changed files and the diff
+  go to the participants as `changes.diff`. The chat folder is left out of diffs.
+- **What changed since**: when a chat continues, the commits made since it last ran are shown to everyone.
+- **Roles and templates**: a role per seat (critic, architect, tester, pragmatist, security or your own text); the
+  same CLI can sit twice (`claude~2`) with its own session, model and role. Topic templates set topic, mode and
+  roles.
+- **Arbiter verdict** by any available model, also one outside the chat (`verdict.md`).
+- **Tasks from the summary**: the order of work as `PLAN.md` (never overwritten without asking) or GitHub issues
+  through `gh`, after confirmation.
+- **Budget per chat** in tokens and/or dollars; spend shown in the chat list and the panel; the chat pauses when
+  it is spent.
+- **Context reset**: past `context_reset` (80 %) of a participant's window, its next turn starts a fresh session
+  with the whole chat.
+- **Fork** a chat from any message; **rename**; **delete** moves the chat to `.tablerond/.trash/`; **HTML export**.
+- **Project files** as attachments, from a filterable list of the project.
+- **Notifications**: a notification and a beep when a chat waits for you while the tab is hidden.
+- **Sessions for other CLIs**: resume arguments with `{session}` and the JSON field holding the session id.
+- Architecture: the server is the package `tablerond/` (config, i18n, registry, procs, usage, clis, repo,
+  attachments, runners, chat, outputs, room, server), started by `run.py`; HTTP routes are tables; the page is
+  split into `i18n.js`, `app.js` and `features.js`.
+- `chat.json` format 3: `roles`, `budget`, `spent`, `reset`, `git_head`, `forked_from`; message kind `verdict`,
+  attachment `path`. Format 2 files load as before.
+
 ## 0.4.0 — 2026-12-13
 
 - Renamed to **Tablerond** (a round table for AI agents): `tablerond.py`, `Start-Tablerond.*`, chat folder

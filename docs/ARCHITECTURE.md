@@ -1,21 +1,46 @@
 # Architecture
 
-One Python file, `tablerond.py` (standard library only), and a static page in `web/` (`index.html`, `app.css`,
-`app.js`, `icon.svg`; vanilla JS, no build step, nothing loaded from the internet).
+A Python package, `tablerond/` (standard library only), started by `run.py`, and a static page in `web/`
+(vanilla JS, no build step, nothing loaded from the internet).
 
 ```
-Browser ──HTTP 127.0.0.1──► serve ──► Room ──► Chat (turn thread) ──► claude -p / codex exec / other CLI
-                              │         │          │                     (one or several at once)
-                              │         │          └─► <project>/.tablerond/<chat>/chat.json, transcript.md,
-                              │         │              summary.md, attachments/
-                              │         └─► data/settings.json (projects, defaults, other CLIs, limits)
-                              └─► AGENT_INFO / QUOTAS (discovery, sign-in, limits) · data/usage.json (calls today)
+Browser ──HTTP 127.0.0.1──► server ──► Room ──► Chat (turn thread) ──► runners: claude -p / codex exec / other CLI
+                              │          │          │                   (one or several at once, via procs.run)
+                              │          │          └─► <project>/.tablerond/<chat>/chat.json, transcript.md,
+                              │          │              summary.md, verdict.md, attachments/
+                              │          └─► data/settings.json (projects, defaults, other CLIs, limits)
+                              └─► clis (discovery, sign-in) · usage (context, plan limits, data/usage.json)
 ```
+
+## Modules
+
+Imports go one way, from the bottom of this table up; `chat` and `runners` meet through a type-only import.
+
+| Module | What it holds |
+| --- | --- |
+| `config` | Version, paths, `DEFAULTS`, `CFG` (the live settings), portable settings file, atomic `write_json`. |
+| `i18n` | Texts the server writes (`TEXT`), rules for participants (`RULES`), prompt notes (`EXTRA`), `ROLES`, marks (`AGREED`, `PASS`, `DECISION`, the user-question mark). |
+| `registry` | Who can take part: built-ins and CLIs from settings (`custom_agents`), names, defaults, seats (`claude~2`). |
+| `procs` | `run` (a CLI as a child process, live output, timeout, stop) and `kill_tree`; `SEAT`, the seat a call is made for. |
+| `usage` | Context and plan limits (Claude stream, Codex session files), daily call counts. |
+| `clis` | Finding the CLIs, their models and efforts, sign-in state and sign-in. |
+| `repo` | Read-only Git and file access: changes to discuss, commits since a chat ran, project files. |
+| `attachments` | Text, image, project-file and web-page attachments, with size and address checks. |
+| `runners` | `ask_claude`, `ask_codex`, `ask_generic`, `demo_agent`, `test_agent`; `AGENTS` is the extension point. |
+| `chat` | `Chat`: state, turn loop, prompts, owner controls, budget, context reset. |
+| `outputs` | Tasks from a summary (`PLAN.md`, GitHub issues), HTML export. |
+| `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
+| `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
+| `__main__` | Command line. |
+
+The page: `web/i18n.js` (texts), `web/app.js` (core views, polling), `web/features.js` (dialogs and the tools
+added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope; `app.js` boots on
+`DOMContentLoaded`, after all of them have run.
 
 ## Storage
 
-- **Settings** — `data/settings.json` next to `tablerond.py` (portable), or `$TABLEROND_HOME`, or `--data`.
-  Keys: `port`, `max_run`, `turn_timeout_minutes`, `chat_dir`, `first`, `mode`, `members`, `web`, `brief`,
+- **Settings** — `data/settings.json` next to `run.py` (portable), or `$TABLEROND_HOME`, or `--data`.
+  Keys: `port`, `max_run`, `turn_timeout_minutes`, `context_reset` (share of the context window, default 0.8), `chat_dir`, `first`, `mode`, `members`, `web`, `brief`,
   `projects` (paths), `claude`/`codex` (`exe`, `model`, `effort`), `custom_agents` (other CLIs),
   `custom_defaults` (their model/effort), `daily_limits` (`{agent: calls}`). Written atomically.
 - **Usage** — `data/usage.json`: calls per participant for today only.
@@ -24,57 +49,69 @@ Browser ──HTTP 127.0.0.1──► serve ──► Room ──► Chat (turn 
 
     | Field | Meaning |
     | --- | --- |
-    | `format` | `2`. |
+    | `format` | `3` (0.5); older files load with defaults for the new fields. |
     | `id`, `title`, `created`, `updated` | Folder name, first line of the topic, epoch seconds. |
     | `lang` | Discussion language: `en` or `ru` (rules, system messages). |
-    | `members` | Participant ids in speaking order. |
+    | `members` | Seat ids in speaking order: a CLI id, or `<id>~2`…`~9` for another seat of the same CLI. |
+| `roles` | `{seat: preset id or own text}`; presets: `critic`, `architect`, `tester`, `pragmatist`, `security`. |
     | `mode`, `phase` | `discuss`, `blind` or `ask`; a blind chat is in phase `blind` until its first round ends. |
     | `first`, `next` | Who started, who speaks next in a discussion. |
     | `max_run` | Replies in a row before auto-pause. |
     | `web`, `brief` | Web search allowed; brief replies asked for. |
     | `agents` | `{id: {model, effort}}`; empty value = the CLI default. |
-    | `sessions` | Claude `session_id`, Codex `thread_id` — the chat continues them. |
+    | `sessions` | Per seat: Claude `session_id`, Codex `thread_id`, or the session of another CLI — the chat continues them. |
     | `seen` | How many messages each participant has already seen. |
     | `usage` | Last context use per participant: `{model, used, window, cost}`. |
     | `queue` | Turns asked for by the user: `{who, kind}` with kind `turn` or `redo`. |
     | `pins` | Pinned message ids. |
-    | `messages` | `{id, who, text, t}`; `who` is `owner`, `system` or a participant id. Optional: `key`/`args` (system messages, shown in the page's language), `kind` (`summary`, `blind`, `answer`), `attachments` (`{name, kind, file, size, url?}`), `addressed` (ids from `@name`), `superseded` (replaced by **Answer again**). |
+| `budget`, `spent` | `{tokens, usd}` (0 = no limit); spent so far, also `by` seat. |
+| `reset` | Seats whose next turn starts a fresh session (context nearly full). |
+| `git_head` | Project commit when the chat last ran: commits since then are announced. |
+| `forked_from` | `{chat, id}` for a fork. |
+    | `messages` | `{id, who, text, t}`; `who` is `owner`, `system` or a participant id. Optional: `key`/`args` (system messages, shown in the page's language), `kind` (`summary`, `verdict`, `blind`, `answer`), `attachments` (`{name, kind, file, size, url?, path?}`), `addressed` (ids from `@name`), `superseded` (replaced by **Answer again**). |
 
-  - `transcript.md` — the same feed for reading; `summary.md` — the latest summary; `attachments/` — files.
+  - `transcript.md` — the same feed for reading; `summary.md`, `verdict.md` — the latest ones; `attachments/`.
+  - Deleted chats move to `<chat_dir>/.trash/`; folders starting with a dot are never listed.
 
 ## Chat — one discussion
 
 In memory: `paused`, `stopped`, `busy` (who is answering — a list), `live` (`{who: {text, activity, t, kind}}`
 while answering), `run` (replies in a row without the user), `passes`, `procs` (running CLIs by participant),
-`summary_by`. Status for the page: `busy`, `running`, `paused`, or `idle` (stopped or not loaded).
+`summary_by`, `verdict_by`. Status for the page: `busy`, `running`, `paused`, or `idle` (stopped or not loaded).
 
 Turn loop (`Chat.loop`, one thread per running chat; `has_work` and `plan` run under the chat lock):
 
-1. Work exists when a summary is asked for or the queue is not empty — even while paused; otherwise when not
-   paused: in *ask* mode only after a user message (`ask_round`); in the other modes until `run` reaches
-   `max_run` (then `auto_pause` and pause).
-2. `plan` picks the turns: a summary; else the first queued turn; else in *ask* mode or the blind phase every
+1. Work exists when a verdict or a summary is asked for or the queue is not empty — even while paused;
+   otherwise when not paused and the budget is not spent (else `budget` and pause): in *ask* mode only after a
+   user message (`ask_round`); in the other modes until `run` reaches `max_run` (then `auto_pause` and pause).
+2. `plan` picks the turns: a verdict; a summary; else the first queued turn; else in *ask* mode or the blind phase every
    member at once (kind `independent`); else `next`. Participants over their daily limit are skipped with a
    `limit` message.
-3. A turn's prompt: the rules (`RULES[lang]`) on a participant's first turn — every turn for a CLI without
-   sessions — then the messages it has not seen (Claude, Codex) or the whole chat cut to the last 60,000
-   characters (other CLIs). Independent turns never include other participants' answers. Notes are appended
-   for the blind round, brief replies, web search, a redo and a summary. Text attachments are inlined; images
+3. A turn's prompt: the rules (`RULES[lang]`) and the seat's role on its first turn — every turn for a CLI
+   without sessions — then the messages it has not seen, or the whole chat cut to the last 60,000 characters
+   when the turn is stateless: a CLI without sessions, an arbiter from outside, or a seat whose context reached
+   `context_reset` (its session is dropped and it is told why). Independent turns never include other participants' answers. Notes are appended
+   for the blind round, brief replies, web search, a context reset, a redo, a summary and a verdict. Text attachments are inlined; images
    are given as file paths (Claude reads them; Codex also gets `--image`).
 4. Turns run in parallel (`ThreadPoolExecutor`); `apply` adds the replies, moves `seen`, passes the turn, then:
    a failure or `QUESTION FOR USER` / `ВОПРОС ВЛАДЕЛЬЦУ` pauses; all `PASS` / `ПАС` → `no_progress` and pause;
-   every member's latest reply ending in `AGREED` / `СОГЛАСОВАНО` → `agreed`, a summary turn, then pause.
+   every member's latest reply ending in `AGREED` / `СОГЛАСОВАНО` → `agreed`, a summary turn, then pause; a
+   verdict pauses. Each runner records usage (`set_usage`) and spend (`add_spend`); a seat over `context_reset`
+   gets a `context_reset` message and joins `reset`.
 5. `stop` kills every running CLI's process tree at once (`taskkill /T /F` on Windows, process group `SIGKILL`
    elsewhere) and adds `stopped`. Unfinished replies never reach the transcript.
 
 A user message (`owner_says`) is added at any moment and resets `run`. With `@name` it queues only those
-participants and keeps the chat paused afterwards; otherwise it lifts the pause.
+participants and keeps the chat paused afterwards; otherwise it lifts the pause. Before it, `note_changes`
+compares the project's `HEAD` with `git_head` and adds `changes_since` (commits and changed files) if they differ.
 
 ## Room — projects and chats
 
 Keeps running chats in `Room.chats` (`"<project id>/<chat id>"`; the project id is a hash of its path). Saved
 chats are read from disk on demand (`peek`, cached by file time). `active(key)` returns a running chat or loads
-a saved/stopped one, starts its thread paused and adds `resumed`. `search` scans the `chat.json` files of every
+a saved/stopped one, starts its thread paused and adds `resumed`. `fork(key, id)` copies messages up to `id` and
+their attachments into a new chat without sessions, spend or queue; `rename`; `delete` stops the chat and moves its
+folder to `.trash`. `search` scans the `chat.json` files of every
 project for messages containing all the words. `rev` grows on every change; the page reloads the tree only then.
 
 ## Participants
@@ -96,18 +133,42 @@ reasoning, web searches, the message). The answer is the `-o` file; context, mod
 session file `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread_id>.jsonl`.
 
 **Other CLIs** (`ask_generic`), defined in `custom_agents`: `{id, name, argv, prompt: stdin|arg,
-output: text|json:<field.path>, model_flag?, effort_flag?, verified}`. No session: the whole chat is sent each
+output: text|json:<field.path>, model_flag?, effort_flag?, resume_args?, session_field?, verified}`. With
+`resume_args` (flags and `{session}`) and `session_field` (a field of the JSON answer, value checked against
+`^[\w.:-]{1,200}$`) the CLI continues its session like Claude and Codex; otherwise the whole chat is sent each
 time. Plain-text output is shown live. Tablerond cannot restrict what such a CLI does; the page says so.
 `test_agent` makes one short call in an empty temporary folder and marks a custom CLI `verified`.
 
 `AGENTS = {"claude": ask_claude, "codex": ask_codex}` is the extension point: tests and `--demo` replace it;
-ids not in it go to `ask_generic`.
+ids not in it go to `ask_generic`. Runners keep the plain `(chat, prompt)` signature; the seat they answer for
+(`claude~2`) is `procs.current_member()`, set by `Chat.call` in the calling thread. Sessions, settings, usage,
+live output and processes are keyed by seat; discovery, sign-in, quotas and daily limits by CLI.
+
+Spend: Claude — `input + cache_creation + output` tokens and `total_cost_usd` of the `result` event; Codex —
+fresh input (`input − cached`) plus output tokens of `turn.completed`, no price.
 
 ## Attachments
 
-`save_attachments` stores them in `<chat>/attachments/`: text up to 300 KB; PNG, JPEG, GIF or WebP up to 5 MB
+`save_attachments` stores them in `<chat>/attachments/`: text up to 300 KB; project files (`{kind: "file",
+path}`) — inside the project, not in the chat folder, up to 300 KB, no NUL bytes; PNG, JPEG, GIF or WebP up to 5 MB
 (checked by magic bytes); web pages fetched with `urllib` — http/https only, every address (also after each
 redirect) must be public (`ipaddress.is_global`), 20 s timeout, 3 MB read, HTML reduced to text.
+
+## Git
+
+`repo.git` runs read-only commands (`git -C <project> …`, no shell). **Discuss changes**: `git_changes(base,
+head)` — no base: uncommitted changes against `HEAD`; a base: `base..HEAD` plus the working tree; both:
+`base...head` — commits, `--stat` and the diff, cut at 290 KB, without the chat folder; it becomes the
+attachment `changes.diff` of the new chat. Revisions must match `^(?!-)[\w./@^~{}+-]{1,100}$`, so they cannot be
+read as options. `project_files` lists `git ls-files -co --exclude-standard` (or walks the folder without
+dot-folders and build output).
+
+## Tasks
+
+`outputs.parse_tasks` takes the list items of the summary's *Order of work* section (all list items when there is
+none). `save_plan` writes `PLAN.md` to the project root as a checklist and never overwrites without the flag;
+`create_issues` runs `gh issue create` in the project once per task (at most 20), only after the user confirms on
+the page.
 
 ## Discovery and sign-in
 
@@ -129,22 +190,27 @@ Content-Security-Policy (`'self'` only; images also `data:`).
 
 | Request | Answer / action |
 | --- | --- |
-| `GET /`, `/app.js`, `/app.css`, `/icon.svg` | The page. |
+| `GET /`, `/i18n.js`, `/app.js`, `/features.js`, `/app.css`, `/icon.svg` | The page. |
 | `GET /api/meta` | Version, language, platform, participants (`order`, info, limits, calls today), defaults, Gemini preset. |
-| `GET /api/tree` | `{rev, projects: [{id, path, name, exists, chats: [{key, title, updated, count, mode, status, busy}]}]}`. |
+| `GET /api/tree` | `{rev, projects: [{id, path, name, exists, chats: [{key, title, updated, count, mode, usd, tokens, forked, status, busy}]}]}`. |
 | `GET /api/poll?chat=<key>&since=N` | `{rev, agents_rev, quotas, auth, logins, scanning, chat?}`; `chat` = state, `live`, `messages[N:]`. |
 | `GET /api/search?q=…[&project=id]` | `{hits: [{key, title, project, id, who, t, snippet}]}`. |
-| `GET /api/export?chat=<key>&fmt=md\|json\|summary` | The file as a download. |
+| `GET /api/export?chat=<key>&fmt=md\|json\|html\|summary\|verdict` | The file as a download (`html`: one self-contained page). |
+| `GET /api/git?project=id` | `{repo, current, branches, commits, dirty}`. |
+| `GET /api/files?project=id&q=…` | `{files}`: up to 200 paths. |
+| `GET /api/tasks?chat=<key>` | `{tasks, plan_exists, gh}` from the latest summary. |
 | `GET /api/file?chat=<key>&f=attachments/…` | An attachment of the chat. |
 | `POST /api/projects/add {path}`, `/remove {id}` | The project list (removing keeps files). |
 | `POST /api/pick-folder {title}` | Native folder dialog (tkinter in a child process) → `{path}`. |
-| `POST /api/chats/new {project, topic, lang, mode, members, first, max_run, web, brief, agents, attachments}` | → `{chat: key}`. |
+| `POST /api/chats/new {project, topic, lang, mode, members, first, max_run, web, brief, agents, attachments, roles?, budget?, changes?: {base, head}}` | → `{chat: key}`. |
 | `POST /api/chat/say {chat, text, attachments}` | User message; continues a stopped chat. |
 | `POST /api/chat/pause`, `/resume`, `/stop {chat}` | Controls. |
-| `POST /api/chat/ask {chat, agent}`, `/redo {chat, id}`, `/summary {chat, agent?}`, `/pin {chat, id}` | Queue a turn, answer again, summary, pin/unpin. |
-| `POST /api/chat/settings {chat, agents?, max_run?, mode?, web?, brief?}` | Chat settings, from the next reply. |
+| `POST /api/chat/ask {chat, agent}`, `/redo {chat, id}`, `/summary {chat, agent?}`, `/verdict {chat, agent}`, `/pin {chat, id}` | Queue a turn, answer again, summary, arbiter verdict, pin/unpin. |
+| `POST /api/chat/fork {chat, id}`, `/rename {chat, title}`, `/delete {chat}` | Fork → `{chat}`; rename; move to `.trash`. |
+| `POST /api/chat/plan {chat, tasks, overwrite?}`, `/issues {chat, tasks}` | `PLAN.md` → `{path}`; GitHub issues → `{issues}`. |
+| `POST /api/chat/settings {chat, agents?, max_run?, mode?, web?, brief?, budget?, roles?}` | Chat settings, from the next reply. |
 | `POST /api/defaults {agents?, first?, max_run?, mode?, members?, web?, brief?}` | Defaults for new chats. |
-| `POST /api/agents/custom {name, command, prompt, output, model_flag}` or `{op: "remove", id}` | Other CLIs. |
+| `POST /api/agents/custom {name, command, prompt, output, model_flag, resume?, session_field?}` or `{op: "remove", id}` | Other CLIs. |
 | `POST /api/agents/test {agent}`, `/api/agents/limit {agent, limit}` | One short test call; daily limit. |
 | `POST /api/rescan`; `/api/auth/login`, `/input`, `/cancel`, `/check {agent}` | Discovery and sign-in. |
 
@@ -153,7 +219,9 @@ or `--model`, so nothing else can be smuggled into a command line.
 
 The page polls `/api/poll` every 1.2 s (0.7 s while someone is answering, 5 s in a background tab), appends new
 messages, re-renders the participants panel only when its data change and never while one of its fields has
-focus. Drafts and small preferences live in `localStorage`.
+focus. Drafts and small preferences live in `localStorage`. Notifications: on every tree refresh a chat that went
+from running to paused or stopped is announced while the tab is hidden (Notification API if allowed, a short
+WebAudio beep).
 
 ## Tests
 
@@ -162,4 +230,6 @@ on the first turn only, language, the user question mark, immediate stop, contin
 chat, safe settings, project tree, the three modes, `@name`, answer again, consensus summary, pass, summary on
 request, daily limit, attachments (and refused local/`file:` URLs), a custom CLI end to end, search, pins,
 HTML to text, HTTP flow with export and search, Host/Origin checks, bad input, CLI discovery, parsing of
-Claude's stream and Codex's session file.
+Claude's stream and Codex's session file; seats and roles, budget, context reset, verdict by an outsider, fork,
+rename, delete, HTML export, tasks and `PLAN.md`, project files kept inside the project, Git changes and bad
+revisions, commits since the last run, a custom CLI with sessions. Git tests are skipped when git is missing.

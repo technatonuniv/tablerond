@@ -23,7 +23,7 @@ if (-not $python) {
     Read-Host 'Press Enter to close'
     exit 1
 }
-$arguments = @('-I', "`"$(Join-Path $PSScriptRoot 'tablerond.py')`"", '--open')
+$arguments = @('-I', "`"$(Join-Path $PSScriptRoot 'run.py')`"", '--open')
 if ($Project) { $arguments += @('--project', "`"$Project`"") }
 if ($Port) { $arguments += @('--port', $Port) }
 if ($Demo) { $arguments += '--demo' }

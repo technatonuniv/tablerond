@@ -7,7 +7,9 @@
 <title>Tablerond</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
+<script src="/i18n.js" defer></script>
 <script src="/app.js" defer></script>
+<script src="/features.js" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -24,6 +26,7 @@
       <div class="foot-row">
         <label class="sr" for="lang-select" data-i18n="language"></label>
         <select id="lang-select" class="mini-select"></select>
+        <button class="icon-btn" id="notify-btn" type="button"></button>
         <span class="faint" id="version"></span>
       </div>
     </div>

@@ -1,0 +1,254 @@
+/* Tablerond tools added in 0.5. Loaded after app.js and uses its helpers (h, t, api, act, who, store, …).
+   Each section is self-contained: app.js only calls the entry points named in its comment. */
+'use strict';
+
+// --- modal dialog ------------------------------------------------------------------------------------------------
+// A <dialog> built on demand and removed when closed. `actions` are buttons; a button's handler may return false
+// to keep the dialog open (e.g. after an error).
+function modal(title, body, actions = []) {
+  const dlg = h('dialog', { class: 'dialog wide' });
+  const close = () => dlg.close();
+  const buttons = actions.map(a => h('button', { class: `btn ${a.cls || ''}`, type: 'button', disabled: a.disabled || null,
+    onclick: async () => { if ((await a.run(dlg)) !== false) close(); } }, a.label));
+  dlg.append(h('h2', {}, title), body, h('div', { class: 'dialog-actions' },
+    h('button', { class: 'btn ghost', type: 'button', onclick: close }, t('close')), buttons));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
+// --- seats and roles (new-chat form) -----------------------------------------------------------------------------
+// A chat may seat one CLI twice: the second seat is "claude~2". The server gives every seat its own session.
+const ROLE_IDS = ['critic', 'architect', 'tester', 'pragmatist', 'security'];
+const baseOf = w => String(w).split('~')[0];
+function nextSeat(base, members) {
+  for (let n = 2; n <= 9; n++) if (!members.includes(`${base}~${n}`)) return `${base}~${n}`;
+  return null;
+}
+function roleLabel(role) { return ROLE_IDS.includes(role) ? t('role_' + role) : role; }
+// A select of preset roles plus "own role…"; `set` gets '' (no role), a preset id or the user's text.
+function roleSelect(value, set) {
+  const own = value && !ROLE_IDS.includes(value);
+  const sel = h('select', { class: 'mini-select', 'aria-label': t('role') },
+    h('option', { value: '' }, t('noRole')),
+    ROLE_IDS.map(r => h('option', { value: r, selected: r === value }, t('role_' + r))),
+    own ? h('option', { value: value, selected: true }, value.slice(0, 30) + (value.length > 30 ? '…' : '')) : null,
+    h('option', { value: '\u0000own' }, t('ownRole')));
+  sel.addEventListener('change', () => {
+    if (sel.value !== '\u0000own') return set(sel.value);
+    const text = prompt(t('rolePrompt'), own ? value : '');
+    set(text && text.trim() ? text.trim().slice(0, 300) : value || '');
+  });
+  return sel;
+}
+// The participant list of the new-chat form: a checkbox per CLI, a role per seat, "+" for a second seat.
+function seatsEditor(f, order, rerender) {
+  f.roles = f.roles || {};
+  const setRole = w => r => { if (r) f.roles[w] = r; else delete f.roles[w]; rerender(); };
+  const rows = [];
+  for (const a of order) {
+    const info = (S.meta && S.meta.agents[a]) || {};
+    const on = f.members.includes(a);
+    rows.push(h('div', { class: `seat ${tone(a)}${found(a) ? '' : ' off'}` },
+      h('label', { class: 'member' },
+        h('input', { type: 'checkbox', checked: on, disabled: !found(a) && !S.scanning,
+          onchange: e => { f.members = e.target.checked ? [...f.members, a] : f.members.filter(x => x !== a && baseOf(x) !== a); rerender(); } }),
+        h('span', { class: 'swatch' }), h('span', {}, who(a)), info.custom && !info.verified ? h('span', { class: 'faint' }, t('unverified')) : null),
+      on ? roleSelect(f.roles[a] || '', setRole(a)) : null,
+      on && nextSeat(a, f.members) ? iconBtn('plus', t('addSeat', { who: who(a) }), () => { f.members.push(nextSeat(a, f.members)); rerender(); }) : null));
+    for (const seat of f.members.filter(m => m !== a && baseOf(m) === a)) {
+      rows.push(h('div', { class: `seat sub ${tone(a)}` }, h('span', { class: 'member' }, h('span', { class: 'swatch' }), h('span', {}, who(seat))),
+        roleSelect(f.roles[seat] || '', setRole(seat)),
+        iconBtn('x', t('removeSeat'), () => { f.members = f.members.filter(x => x !== seat); delete f.roles[seat]; rerender(); })));
+    }
+  }
+  return h('div', { class: 'seats' }, rows);
+}
+
+// --- topic templates ---------------------------------------------------------------------------------------------
+// A template fills the topic, picks a mode and hands out roles in turn; everything stays editable.
+const TEMPLATES = {
+  review: { mode: 'blind', roles: ['critic', 'tester'] },
+  arch: { mode: 'discuss', roles: ['architect', 'pragmatist'] },
+  bug: { mode: 'blind', roles: ['tester', 'critic'] },
+  feature: { mode: 'discuss', roles: ['architect', 'pragmatist'] },
+  security: { mode: 'blind', roles: ['security', 'critic'] },
+};
+function templateSelect(f, rerender) {
+  const sel = h('select', { class: 'mini-select', 'aria-label': t('template') }, h('option', { value: '' }, t('tplNone')),
+    Object.keys(TEMPLATES).map(id => h('option', { value: id }, t('tpl_' + id))));
+  sel.addEventListener('change', () => {
+    const tpl = TEMPLATES[sel.value]; if (!tpl) return;
+    if (!f.topic.trim() || confirm(t('tplReplace'))) { f.topic = t('tplTopic_' + sel.value); store.set('tablerond.draft.new', f.topic); }
+    f.mode = tpl.mode;
+    f.roles = {};
+    f.members.forEach((m, i) => (f.roles[m] = tpl.roles[i % tpl.roles.length]));
+    rerender();
+  });
+  return h('label', { class: 'inline-field' }, h('span', { class: 'faint' }, t('template')), sel);
+}
+
+// --- budget ------------------------------------------------------------------------------------------------------
+function budgetFields(value, set) {
+  const b = Object.assign({ tokens: 0, usd: 0 }, value || {});
+  const tokensIn = h('input', { class: 'num wide', type: 'number', min: 0, step: 10000, value: b.tokens || '', placeholder: '∞', 'aria-label': t('tokensShort') });
+  const usdIn = h('input', { class: 'num', type: 'number', min: 0, step: 0.5, value: b.usd || '', placeholder: '∞', 'aria-label': '$' });
+  const changed = () => set({ tokens: +tokensIn.value || 0, usd: +usdIn.value || 0 });
+  tokensIn.addEventListener('change', changed); usdIn.addEventListener('change', changed);
+  return h('div', { class: 'field-row', title: t('budgetHelp') }, tokensIn, h('span', { class: 'muted' }, t('tokensShort')), h('span', { class: 'muted' }, '$'), usdIn);
+}
+function spentText(spent) {
+  const s = spent || {};
+  return t('spentVal', { tokens: tokens(s.tokens || 0), usd: (s.usd || 0).toFixed(2) });
+}
+
+// --- "discuss changes": pick a Git range for the new chat ----------------------------------------------------------
+function changesLabel(c) { return c.base ? `${c.base} → ${c.head || t('workingTree')}` : t('uncommitted'); }
+async function pickChanges(f, rerender) {
+  let info;
+  try { info = await api('/api/git?project=' + encodeURIComponent(f.project)); } catch (e) { return fail(e); }
+  if (!info.repo) return toast(t('notRepo'));
+  const refs = [...info.branches.map(b => [b, b]), ...info.commits.map(c => [c.sha, `${c.sha} ${c.subject}`.slice(0, 70)])];
+  const base = h('select', {}, h('option', { value: '' }, t('uncommitted')), refs.map(([v, l]) => h('option', { value: v }, l)));
+  const head = h('select', { disabled: true }, h('option', { value: '' }, t('workingTree')), info.branches.map(b => h('option', { value: b }, b)));
+  base.addEventListener('change', () => { head.disabled = !base.value; if (!base.value) head.value = ''; });
+  modal(t('changes'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('changesLead')),
+    h('label', { class: 'kv' }, h('span', {}, t('base')), base), h('label', { class: 'kv' }, h('span', {}, t('head')), head)),
+  [{ label: t('use'), cls: 'primary', run: () => { f.changes = { base: base.value, head: head.value }; rerender(); } }]);
+}
+
+// --- project files as attachments ----------------------------------------------------------------------------------
+// Entry point for app.js attachBar(): opens a filterable list; each click attaches one file to `list`.
+function pickProjectFile(pid, list, onchange) {
+  if (!pid) return;
+  const input = h('input', { type: 'search', placeholder: t('filesPh'), spellcheck: 'false', autocomplete: 'off' });
+  const out = h('ul', { class: 'file-list' });
+  let timer = 0, seq = 0;
+  const load = async () => {
+    const mine = ++seq;
+    try {
+      const r = await api(`/api/files?project=${encodeURIComponent(pid)}&q=${encodeURIComponent(input.value)}`);
+      if (mine !== seq) return;  // a newer filter is already on its way
+      out.replaceChildren(...(r.files.length ? r.files.map(p => h('li', {}, h('button', { type: 'button', class: 'link',
+        onclick: () => { if (!list.some(a => a.path === p)) list.push({ kind: 'file', name: p, path: p }); onchange(); toast(t('fileAdded', { p })); } }, p)))
+        : [h('li', { class: 'muted' }, t('filesNone'))]));
+    } catch (e) { fail(e); }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 200); });
+  modal(t('filesTitle'), h('div', { class: 'stack' }, input, out));
+  load(); input.focus();
+}
+
+// --- arbiter verdict -----------------------------------------------------------------------------------------------
+function openVerdict() {
+  const c = S.chat; if (!c) return;
+  const ids = [...new Set([...c.members, ...((S.meta && S.meta.order) || []).filter(found)])];
+  const sel = h('select', {}, ids.map(a => h('option', { value: a }, who(a) + (c.members.includes(a) ? '' : ' ★'))));
+  const outsider = ids.find(a => !c.members.includes(a));  // an outsider is the most neutral default
+  if (outsider) sel.value = outsider;
+  modal(t('verdictTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('verdictLead')),
+    h('label', { class: 'kv' }, h('span', {}, t('arbiter')), sel)),
+  [{ label: t('askArbiter'), cls: 'primary', run: () => act('verdict', { agent: sel.value }) }]);
+}
+
+// --- tasks from the summary: PLAN.md or GitHub issues ---------------------------------------------------------------
+async function openTasks() {
+  let r;
+  try { r = await api('/api/tasks?chat=' + encodeURIComponent(S.route.key)); } catch (e) { return fail(e); }
+  if (!r.tasks.length) return toast(t('noTasks'));
+  const boxes = r.tasks.map(task => ({ task, box: h('input', { type: 'checkbox', checked: true }) }));
+  const picked = () => boxes.filter(b => b.box.checked).map(b => b.task);
+  const savePlan = async () => {
+    const overwrite = r.plan_exists && confirm(t('planExists'));
+    if (r.plan_exists && !overwrite) return false;
+    try { const x = await api('/api/chat/plan', { chat: S.route.key, tasks: picked(), overwrite }); toast(t('planSaved', { p: x.path }), 6000); }
+    catch (e) { fail(e); return false; }
+  };
+  const issues = async () => {
+    const tasks = picked();
+    if (!confirm(t('issuesConfirm', { n: tasks.length }))) return false;
+    try {
+      const x = await api('/api/chat/issues', { chat: S.route.key, tasks });
+      const ok = x.issues.filter(i => i.url);
+      toast(t('issuesDone', { n: ok.length, all: tasks.length }) + (ok.length < tasks.length ? ' ' + (x.issues.find(i => i.error) || {}).error : ''), 9000);
+    } catch (e) { fail(e); return false; }
+  };
+  modal(t('tasksTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('tasksLead')),
+    h('ul', { class: 'task-list' }, boxes.map(b => h('li', {}, h('label', {}, b.box, h('span', {}, b.task))))),
+    r.gh ? null : h('p', { class: 'faint' }, t('noGh'))),
+  [{ label: t('savePlan'), run: savePlan }, { label: t('createIssues'), cls: 'primary', disabled: !r.gh, run: issues }]);
+}
+
+// --- chat management -----------------------------------------------------------------------------------------------
+async function forkChat(m) {
+  try { const r = await api('/api/chat/fork', { chat: S.route.key, id: m.id }); await loadTree(); go(chatHash(r.chat)); } catch (e) { fail(e); }
+}
+async function renameChat() {
+  const title = prompt(t('renamePrompt'), S.chat ? S.chat.title : '');
+  if (!title || !title.trim()) return;
+  await act('rename', { title: title.trim() }); loadTree();
+}
+async function deleteChat() {
+  const dir = (S.meta && S.meta.defaults.chat_dir) || '.tablerond';
+  if (!confirm(t('deleteConfirm', { n: S.chat ? S.chat.title : '', dir }))) return;
+  try { await api('/api/chat/delete', { chat: S.route.key }); store.set('tablerond.draft.' + S.route.key, null); await loadTree(); go('#/'); } catch (e) { fail(e); }
+}
+
+// --- notifications ---------------------------------------------------------------------------------------------------
+// Entry point watchChats(tree) runs on every sidebar refresh. A chat that stops working (running/busy → paused/idle)
+// is announced while the tab is hidden: a system notification if allowed, and a short beep if sound is on.
+const NOTE = { on: store.get('tablerond.notify', false), last: null };
+function notifyButton() {
+  const btn = $('notify-btn'); if (!btn) return;
+  btn.replaceChildren(icon(NOTE.on ? 'bell' : 'belloff'));
+  btn.title = NOTE.on ? t('notifyOn') : t('notifyOff'); btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-pressed', String(NOTE.on));
+}
+async function toggleNotify() {
+  NOTE.on = !NOTE.on; store.set('tablerond.notify', NOTE.on); notifyButton();
+  if (NOTE.on && 'Notification' in window && Notification.permission === 'default') {
+    if ((await Notification.requestPermission()) !== 'granted') toast(t('notifyDenied'));
+  }
+  if (NOTE.on) beep();  // also unlocks audio: browsers allow sound only after a click
+}
+let audio;
+function beep() {
+  try {
+    audio = audio || new AudioContext();
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.frequency.value = 880; gain.gain.setValueAtTime(0.08, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.35);
+    osc.connect(gain).connect(audio.destination); osc.start(); osc.stop(audio.currentTime + 0.35);
+  } catch { /* no audio here */ }
+}
+function watchChats(tree) {
+  const now = {};
+  for (const p of tree.projects) for (const c of p.chats) now[c.key] = { status: c.status, title: c.title, project: p.name };
+  const before = NOTE.last; NOTE.last = now;
+  if (!before || !NOTE.on) return;
+  for (const [key, c] of Object.entries(now)) {
+    const was = before[key] && before[key].status;
+    if (!(was === 'running' || was === 'busy') || !(c.status === 'paused' || c.status === 'idle')) continue;
+    if (!document.hidden && S.route.key === key) continue;  // the user is looking at it
+    beep();
+    if ('Notification' in window && Notification.permission === 'granted') {
+      const n = new Notification(`${c.title}`, { body: `${c.project} · ${t(c.status === 'paused' ? 'notifyPaused' : 'notifyStopped')}`, tag: key, icon: '/icon.svg' });
+      n.onclick = () => { focus(); go(chatHash(key)); n.close(); };
+    }
+  }
+}
+
+// --- system messages with details ------------------------------------------------------------------------------------
+// Entry point sysDetails(m) for app.js messageEl(): extra content shown under a system line.
+function sysDetails(m) {
+  if (m.key !== 'changes_since' || !m.args) return null;
+  return h('details', { class: 'sys-details' }, h('summary', {}, t('changes')),
+    h('pre', {}, [m.args.log, m.args.stat].filter(Boolean).join('\n\n')));
+}
+
+addEventListener('DOMContentLoaded', () => {
+  const btn = $('notify-btn');
+  if (btn) btn.addEventListener('click', toggleNotify);
+  notifyButton();
+});

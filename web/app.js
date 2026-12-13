@@ -1,105 +1,8 @@
-/* Tablerond page: vanilla JS, no build step, no external requests. */
+/* Tablerond page: vanilla JS, no build step, no external requests.
+   Scripts (all deferred, in this order, sharing the global scope): i18n.js texts, app.js core views and polling,
+   features.js the tools added in 0.5 (dialogs, templates, roles, Git changes, project files, tasks, notifications). */
 'use strict';
 
-// --- i18n --------------------------------------------------------------------------------------------------
-const I18N = {
-  en: {
-    newChat: 'New chat', addProject: 'Add project', addProjectHint: 'A folder the participants will read. Chat materials are saved inside it, in {dir}.',
-    browse: 'Browse…', cancel: 'Cancel', add: 'Add', close: 'Close', language: 'Language', langAuto: 'Auto', menu: 'Menu',
-    participants: 'Participants', forChat: 'For this chat — applies from the next reply', forNew: 'Defaults for new chats',
-    model: 'Model', effort: 'Effort', cliDefault: 'CLI default', context: 'Context', notFound: 'CLI not found. Install it and press Rescan.',
-    rescan: 'Rescan', scanning: 'Looking for CLIs…', answering: 'answering…', next: 'next', queued: 'queued',
-    win300: '5 hours', win10080: 'Week', winH: '{h} hours', limitUnknown: 'Limits: known after the first reply',
-    resetsIn: 'resets in {t}', resetsAt: 'resets {t}', noData: '—', plan: 'plan {p}',
-    chatOptions: 'Chat', autoPause: 'Auto-pause after', replies: 'replies', firstSpeaker: 'Starts', nextSpeaker: 'Next',
-    materials: 'Materials folder', copy: 'Copy', copied: 'Copied',
-    newTitle: 'New discussion', newLead: 'The participants discuss the topic, reading the project. You can step in, pause or stop at any time.',
-    project: 'Project', topic: 'Topic', topicPh: 'What should they discuss? Name the files or documents to read and what has to be decided.',
-    discussionLang: 'Discussion language', start: 'Start', ctrlEnter: 'Ctrl+Enter',
-    noProjects: 'Add a project folder to start', noProjectsLead: 'Pick a folder with code or documents. Participants only read it: they cannot edit, commit or push.',
-    pathPh: 'Folder path, e.g. {ex}', noChats: 'No chats yet',
-    remove: 'Remove from list', removeConfirm: 'Remove “{n}” from the list? Its files and chat materials stay on disk.',
-    st_running: 'Running', st_busy: '{who} answering', st_paused: 'Paused — your turn', st_idle: 'Stopped',
-    pause: 'Pause', resume: 'Continue', stop: 'Stop', panel: 'Participants', summary: 'Summary', summaryBy: 'Summary by {who}',
-    msgPh: 'Message — Ctrl+Enter to send; @name addresses one participant', msgPhIdle: 'Write to continue this chat — Ctrl+Enter',
-    send: 'Send', offline: 'The Tablerond server is not running. Start it again: {cmd}',
-    owner: 'You', system: 'System', missing: 'Folder not found', errorPrefix: 'Error: {e}',
-    hintSend: 'Ctrl+Enter — send · @name — ask one participant', hintPause: 'After {n} replies in a row the chat pauses to save quota',
-    signedOut: 'Not signed in', signIn: 'Sign in', signedIn: 'Signed in', checkAuth: 'Check again',
-    authUnknown: 'Sign-in state unknown', loginWait: 'Finish signing in in the browser window that opened.',
-    loginOpen: 'Open sign-in page', loginCode: 'Code from the page, if asked', loginSend: 'Send', loginFailed: 'Sign-in did not finish.',
-    agentsMissing: 'Not found: {list}.', agentsSignedOut: 'Not signed in: {list}.', needTwo: 'A discussion needs at least two participants.',
-    pickFailed: 'Folder dialog is not available here — type the path.', waitingDialog: 'Waiting for the folder dialog…',
-    mode: 'Mode', mode_discuss: 'Discussion', mode_blind: 'Blind round', mode_ask: 'Ask all',
-    modeHelp_discuss: 'They speak in turns and answer each other.',
-    modeHelp_blind: 'First everyone answers independently, without seeing the others; then they discuss.',
-    modeHelp_ask: 'Every message of yours is answered by each participant independently; no debate.',
-    members: 'Participants', web: 'Web search', webHelp: 'Participants may search the web.', brief: 'Brief replies', briefHelp: 'At most 150 words; “PASS” when there is nothing to add.',
-    attach: 'Attach files', attachUrl: 'Attach a web page', urlPrompt: 'Address of the page (http or https):', tooBig: '{n}: too large',
-    quote: 'Quote', pin: 'Pin', unpin: 'Unpin', redo: 'Answer again', superseded: 'replaced', summaryBadge: 'summary',
-    askNow: 'Answer now', decisions: 'Decisions', pinned: 'Pinned', export: 'Export', exportMd: 'Transcript (.md)', exportJson: 'Data (.json)', exportSummary: 'Summary (.md)',
-    search: 'Search chats', searchTitle: 'Search: {q}', noHits: 'Nothing found.',
-    dailyLimit: 'Daily limit', calls: 'calls today: {n}', noLimit: 'no limit', test: 'Test', testing: 'Testing…', testOk: '{who} answered in {s} s.', testBad: '{who}: {e}',
-    customCli: 'Other CLIs', customLead: 'Add any command-line AI that reads a prompt and prints an answer. Read-only access cannot be guaranteed for it: check what the command may do.',
-    cliName: 'Name', cliCommand: 'Command', cliOutput: 'Answer', outText: 'Plain text', outJson: 'JSON field', cliModelFlag: 'Model flag', cliPrompt: 'Prompt',
-    promptStdin: 'stdin', promptArg: 'last argument', addCli: 'Add CLI', geminiPreset: 'Gemini preset', removeCli: 'Remove', unverified: 'not tested',
-    removeCliConfirm: 'Remove {n} from the participants?', custom: 'custom',
-    privacy: 'Your prompts, attachments and the files the participants read are sent to the providers of these CLIs (Anthropic, OpenAI and others you add). Chats are saved in the project folder.', gotIt: 'Got it',
-  },
-  ru: {
-    newChat: 'Новый чат', addProject: 'Добавить проект', addProjectHint: 'Папка, которую читают участники. Материалы чатов сохраняются внутри, в {dir}.',
-    browse: 'Обзор…', cancel: 'Отмена', add: 'Добавить', close: 'Закрыть', language: 'Язык', langAuto: 'Авто', menu: 'Меню',
-    participants: 'Участники', forChat: 'Для этого чата — со следующей реплики', forNew: 'По умолчанию для новых чатов',
-    model: 'Модель', effort: 'Эфорт', cliDefault: 'как в CLI', context: 'Контекст', notFound: 'CLI не найдена. Установите и нажмите «Искать снова».',
-    rescan: 'Искать снова', scanning: 'Ищу CLI…', answering: 'отвечает…', next: 'следующий', queued: 'в очереди',
-    win300: '5 часов', win10080: 'Неделя', winH: '{h} ч', limitUnknown: 'Лимиты: станут известны после первой реплики',
-    resetsIn: 'сброс через {t}', resetsAt: 'сброс {t}', noData: '—', plan: 'план {p}',
-    chatOptions: 'Чат', autoPause: 'Пауза после', replies: 'реплик', firstSpeaker: 'Начинает', nextSpeaker: 'Следующий',
-    materials: 'Папка материалов', copy: 'Копировать', copied: 'Скопировано',
-    newTitle: 'Новое обсуждение', newLead: 'Участники обсуждают тему, читая проект. Вы можете вмешаться, поставить паузу или остановить в любой момент.',
-    project: 'Проект', topic: 'Тема', topicPh: 'Что обсудить? Укажите, какие файлы и документы прочитать и что нужно решить.',
-    discussionLang: 'Язык обсуждения', start: 'Начать', ctrlEnter: 'Ctrl+Enter',
-    noProjects: 'Добавьте папку проекта, чтобы начать', noProjectsLead: 'Выберите папку с кодом или документами. Участники её только читают: менять, коммитить и пушить не могут.',
-    pathPh: 'Путь к папке, например {ex}', noChats: 'Чатов пока нет',
-    remove: 'Убрать из списка', removeConfirm: 'Убрать «{n}» из списка? Файлы и материалы чатов останутся на диске.',
-    st_running: 'Идёт', st_busy: 'Отвечает: {who}', st_paused: 'Пауза — ваш ход', st_idle: 'Остановлен',
-    pause: 'Пауза', resume: 'Продолжить', stop: 'Стоп', panel: 'Участники', summary: 'Итог', summaryBy: 'Итог пишет {who}',
-    msgPh: 'Сообщение — Ctrl+Enter отправить; @имя — обратиться к одному участнику', msgPhIdle: 'Напишите, чтобы продолжить чат — Ctrl+Enter',
-    send: 'Отправить', offline: 'Сервер Tablerond не запущен. Запустите снова: {cmd}',
-    owner: 'Вы', system: 'Система', missing: 'Папка не найдена', errorPrefix: 'Ошибка: {e}',
-    hintSend: 'Ctrl+Enter — отправить · @имя — спросить одного', hintPause: 'После {n} реплик подряд чат встаёт на паузу, чтобы беречь квоту',
-    signedOut: 'Вход не выполнен', signIn: 'Войти', signedIn: 'Вход выполнен', checkAuth: 'Проверить',
-    authUnknown: 'Состояние входа неизвестно', loginWait: 'Завершите вход в открывшемся окне браузера.',
-    loginOpen: 'Открыть страницу входа', loginCode: 'Код со страницы, если попросят', loginSend: 'Отправить', loginFailed: 'Вход не завершён.',
-    agentsMissing: 'Не найдены: {list}.', agentsSignedOut: 'Не выполнен вход: {list}.', needTwo: 'Для обсуждения нужны хотя бы два участника.',
-    pickFailed: 'Диалог выбора папки здесь недоступен — введите путь.', waitingDialog: 'Жду выбора папки в диалоге…',
-    mode: 'Режим', mode_discuss: 'Обсуждение', mode_blind: 'Слепой раунд', mode_ask: 'Спросить всех',
-    modeHelp_discuss: 'Говорят по очереди и отвечают друг другу.',
-    modeHelp_blind: 'Сначала каждый отвечает сам, не видя других; потом обсуждают.',
-    modeHelp_ask: 'На каждое ваше сообщение каждый участник отвечает независимо; без спора.',
-    members: 'Участники', web: 'Поиск в интернете', webHelp: 'Участники могут искать в интернете.', brief: 'Кратко', briefHelp: 'Не больше 150 слов; «ПАС», если добавить нечего.',
-    attach: 'Приложить файлы', attachUrl: 'Приложить веб-страницу', urlPrompt: 'Адрес страницы (http или https):', tooBig: '{n}: слишком большой',
-    quote: 'Цитировать', pin: 'Закрепить', unpin: 'Открепить', redo: 'Ответить заново', superseded: 'заменён', summaryBadge: 'итог',
-    askNow: 'Ответить сейчас', decisions: 'Решения', pinned: 'Закреплено', export: 'Экспорт', exportMd: 'Журнал (.md)', exportJson: 'Данные (.json)', exportSummary: 'Итог (.md)',
-    search: 'Поиск по чатам', searchTitle: 'Поиск: {q}', noHits: 'Ничего не найдено.',
-    dailyLimit: 'Лимит в день', calls: 'вызовов сегодня: {n}', noLimit: 'без лимита', test: 'Тест', testing: 'Проверяю…', testOk: '{who} ответил за {s} с.', testBad: '{who}: {e}',
-    customCli: 'Другие CLI', customLead: 'Добавьте любой ИИ с командной строкой, который читает запрос и печатает ответ. Доступ «только чтение» для него не гарантирован: проверьте, что может команда.',
-    cliName: 'Имя', cliCommand: 'Команда', cliOutput: 'Ответ', outText: 'Текст', outJson: 'Поле JSON', cliModelFlag: 'Флаг модели', cliPrompt: 'Запрос',
-    promptStdin: 'stdin', promptArg: 'последний аргумент', addCli: 'Добавить CLI', geminiPreset: 'Шаблон Gemini', removeCli: 'Убрать', unverified: 'не проверен',
-    removeCliConfirm: 'Убрать {n} из участников?', custom: 'своя',
-    privacy: 'Ваши запросы, вложения и файлы, которые читают участники, уходят провайдерам этих CLI (Anthropic, OpenAI и тем, кого вы добавите). Чаты сохраняются в папке проекта.', gotIt: 'Понятно',
-  },
-};
-const SYS_KEYS = {
-  en: { stopped: 'Chat stopped. Transcript saved.', resumed: 'Chat continued.',
-        auto_pause: 'Paused after {n} replies in a row. Write a message or press Continue.', failed: '{who} did not answer: {error}',
-        limit: '{who} skips: the daily limit of {n} calls is used up.', all_limited: 'Paused: every participant has used up its daily limit.',
-        no_progress: 'Paused: everyone passed, the discussion has nothing new.', agreed: 'Everyone marked the discussion as agreed: writing the summary.' },
-  ru: { stopped: 'Обсуждение остановлено. Журнал сохранён.', resumed: 'Обсуждение продолжено.',
-        auto_pause: 'Пауза: {n} реплик подряд. Напишите сообщение или нажмите «Продолжить».', failed: '{who} не ответил: {error}',
-        limit: '{who} пропускает ход: дневной лимит в {n} вызовов исчерпан.', all_limited: 'Пауза: у всех участников исчерпан дневной лимит.',
-        no_progress: 'Пауза: все сказали «ПАС», нового в обсуждении нет.', agreed: 'Все отметили обсуждение как согласованное: пишется итог.' },
-};
 const BUILTIN = ['claude', 'codex'];
 let LANG = 'en';
 const fill = (s, a) => (a ? s.replace(/\{(\w+)\}/g, (m, k) => (k in a ? a[k] : m)) : s);
@@ -107,9 +10,13 @@ const t = (k, a) => fill((I18N[LANG] && I18N[LANG][k]) ?? I18N.en[k] ?? k, a);
 function who(w) {
   if (Array.isArray(w)) return w.map(who).join(', ');
   if (w === 'owner' || w === 'system') return t(w);
-  return (S.chat && S.chat.names && S.chat.names[w]) || (S.meta && S.meta.agents[w] && S.meta.agents[w].name) || w || '';
+  if (S.chat && S.chat.names && S.chat.names[w]) return S.chat.names[w];
+  const [base, seat] = String(w || '').split('~');  // 'claude~2' is a second seat of Claude: "Claude 2"
+  const name = (S.meta && S.meta.agents[base] && S.meta.agents[base].name) || base;
+  return seat ? `${name} ${seat}` : name;
 }
-function tone(w) {  // a colour class: built-ins have their own, other CLIs take one of four
+function tone(w) {  // a colour class: built-ins have their own, other CLIs take one of four; seats share it
+  w = String(w).split('~')[0];
   if (BUILTIN.includes(w) || w === 'owner') return w;
   const order = (S.meta && S.meta.order) || [];
   const i = Math.max(0, order.indexOf(w) - BUILTIN.length);
@@ -140,6 +47,10 @@ const ICONS = {
   quote: 'M3 5.5h4v4H4.5L3 12zM9 5.5h4v4h-2.5L9 12z', pin: 'M8 10.5V14M5 10.5h6l-1-2.5V3.5H6V8z', redo: 'M12.5 5.5H6a3 3 0 0 0 0 6h4M10 3l2.5 2.5L10 8',
   doc: 'M4 2.5h5l3 3v8H4zM9 2.5v3h3M6 8.5h4M6 11h4', search: 'M7 11.5a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zM10.3 10.3L13.5 13.5',
   down: 'M8 3v8M4.5 7.5L8 11l3.5-3.5M3 13.5h10', bolt: 'M9 2L4 9h4l-1 5 5-7H8z',
+  bell: 'M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 14h3', belloff: 'M4 11V7.5a4 4 0 0 1 8 0V11l1 1.5H3zM6.5 14h3M2.5 2.5l11 11',
+  fork: 'M5 2.5v4.5a3 3 0 0 0 3 3h0a3 3 0 0 1 3 3v.5M11 2.5v4M5 7v6.5', edit: 'M3 13l.6-2.6L10.5 3.5l2 2-6.9 6.9zM9.5 4.5l2 2',
+  trash: 'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9', scale: 'M8 2.5v11M5 13.5h6M3 5h10M3 5l-1.5 4a1.8 1.8 0 0 0 3 0zM13 5l-1.5 4a1.8 1.8 0 0 0 3 0z',
+  list: 'M6 4h7.5M6 8h7.5M6 12h7.5M2.5 4h.5M2.5 8h.5M2.5 12h.5', branch: 'M5 3v10M11 3v3a3 3 0 0 1-3 3H5',
 };
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -323,7 +234,8 @@ function renderTree() {
       h('ul', { class: 'chats' }, p.chats.length ? p.chats.map(c =>
         h('li', {}, h('a', { class: `chat-link${c.key === activeKey ? ' active' : ''}`, href: chatHash(c.key), title: c.title, onclick: closeDrawers },
           h('span', { class: `dot ${c.status}`, title: t('st_' + c.status, { who: who(c.busy) }) }),
-          h('span', { class: 'title' }, c.title), h('time', {}, ago(c.updated))))) :
+          h('span', { class: 'title' }, c.forked ? icon('fork') : null, c.title),
+          c.usd >= 0.01 ? h('span', { class: 'spend' }, '$' + c.usd.toFixed(2)) : null, h('time', {}, ago(c.updated))))) :
         h('li', { class: 'empty-chats' }, t('noChats'))));
   }));
 }
@@ -334,6 +246,7 @@ async function removeProject(p) {
 async function loadTree() {
   try { S.tree = await api('/api/tree'); S.rev = S.tree.rev; } catch (e) { return; }
   renderTree();
+  watchChats(S.tree);
   if (S.route.kind === 'new') refreshNewProjects();
 }
 
@@ -355,6 +268,7 @@ function renderBar() {
   const pill = h('span', { class: 'pill' }, h('span', { class: `dot ${status}` }), h('span', { class: 'label' }, t('st_' + status, { who: who(c.busy) })));
   const actions = h('div', { class: 'bar-actions' }, pill);
   if (!c.summary_pending) actions.append(barButton('doc', t('summary'), () => summarize()));
+  if (!c.verdict_pending) actions.append(barButton('scale', t('verdict'), openVerdict));
   if (status === 'running' || status === 'busy') actions.append(barButton('pause', t('pause'), () => act('pause')));
   if (status === 'paused' || status === 'idle') actions.append(barButton('play', t('resume'), () => act('resume')));
   if (status !== 'idle') actions.append(barButton('stop', t('stop'), () => act('stop'), 'danger'));
@@ -386,6 +300,7 @@ function readFile(file) {
     if (image) r.readAsDataURL(file); else if (TEXT_EXT.test(file.name) || file.type.startsWith('text/') || !file.type) r.readAsText(file); else reject(new Error(t('tooBig', { n: file.name })));
   });
 }
+const ATT_ICON = { url: 'link', page: 'link', file: 'doc' };
 function attachBar(slot, onchange) {
   const list = S.pending[slot];
   const input = h('input', { type: 'file', multiple: true, hidden: true });
@@ -394,9 +309,11 @@ function attachBar(slot, onchange) {
     input.value = ''; onchange();
   });
   const addUrl = () => { const url = prompt(t('urlPrompt')); if (url && /^https?:\/\//i.test(url.trim())) { list.push({ kind: 'url', name: url.trim(), url: url.trim() }); onchange(); } };
-  const chips = list.map((a, i) => h('span', { class: 'chip' }, icon(a.kind === 'url' ? 'link' : 'clip'), h('span', { class: 'chip-name', title: a.name }, a.name),
+  const pid = slot === 'new' ? S.newForm.project : S.route.pid;
+  const chips = list.map((a, i) => h('span', { class: 'chip' }, icon(ATT_ICON[a.kind] || 'clip'), h('span', { class: 'chip-name', title: a.name }, a.name),
     h('button', { type: 'button', 'aria-label': t('remove'), onclick: () => { list.splice(i, 1); onchange(); } }, icon('x'))));
-  return { input, buttons: [iconBtn('clip', t('attach'), () => input.click()), iconBtn('link', t('attachUrl'), addUrl)], chips };
+  return { input, chips, buttons: [iconBtn('clip', t('attach'), () => input.click()), iconBtn('doc', t('projectFile'), () => pickProjectFile(pid, list, onchange)),
+    iconBtn('link', t('attachUrl'), addUrl)] };
 }
 
 // --- chat view -----------------------------------------------------------------------------------------------
@@ -447,7 +364,7 @@ async function sendMessage() {
 function quoteInto(m) {
   const ta = $('msg'); if (!ta) return;
   const quoted = m.text.split('\n').slice(0, 12).map(l => '> ' + l).join('\n');
-  const mention = BUILTIN.includes(m.who) || (S.chat && S.chat.members.includes(m.who)) ? `@${m.who} ` : '';
+  const mention = S.chat && S.chat.members.includes(m.who) ? `@${m.who.replace('~', '-')} ` : '';  // @claude-2 for a second seat
   ta.value = `${quoted}\n\n${mention}${ta.value}`; ta.focus(); autosize(ta);
   store.set('tablerond.draft.' + S.route.key, ta.value);
 }
@@ -457,13 +374,13 @@ function attachmentsEl(m) {
   const url = a => `/api/file?chat=${encodeURIComponent(S.route.key)}&f=${encodeURIComponent(a.file)}`;
   return h('div', { class: 'atts' }, m.attachments.map(a => a.kind === 'image'
     ? h('a', { href: url(a), target: '_blank', class: 'thumb' }, h('img', { src: url(a), alt: a.name, loading: 'lazy' }))
-    : h('a', { class: 'chip', href: a.url || url(a), target: '_blank', rel: 'noopener noreferrer', title: a.url || a.name }, icon(a.kind === 'page' ? 'link' : 'clip'), h('span', { class: 'chip-name' }, a.name))));
+    : h('a', { class: 'chip', href: a.url || url(a), target: '_blank', rel: 'noopener noreferrer', title: a.url || a.path || a.name }, icon(ATT_ICON[a.kind] || 'clip'), h('span', { class: 'chip-name' }, a.path || a.name))));
 }
 function messageEl(m) {
   if (m.who === 'system') {
     const tpl = m.key && SYS_KEYS[LANG] && SYS_KEYS[LANG][m.key];
     const text = tpl ? fill(tpl, m.args || {}) : m.text;
-    return h('div', { class: `sys${m.key === 'failed' ? ' error' : ''}`, id: 'm-' + m.id }, text, ' · ', h('time', {}, when(m.t)));
+    return h('div', { class: `sys${m.key === 'failed' ? ' error' : ''}`, id: 'm-' + m.id }, text, ' · ', h('time', {}, when(m.t)), sysDetails(m));
   }
   const c = S.chat || {};
   const pinned = (c.pins || []).includes(m.id);
@@ -471,12 +388,14 @@ function messageEl(m) {
     iconBtn('quote', t('quote'), () => quoteInto(m)),
     iconBtn('pin', pinned ? t('unpin') : t('pin'), () => act('pin', { id: m.id }), pinned ? 'on' : ''),
     (c.members || []).includes(m.who) && !m.superseded ? iconBtn('redo', t('redo'), () => redo(m)) : null,
+    iconBtn('fork', t('fork'), () => forkChat(m)),
     iconBtn('copy', t('copy'), () => copyText(m.text)));
   const badges = [m.kind === 'summary' ? h('span', { class: 'badge' }, t('summaryBadge')) : null,
+    m.kind === 'verdict' ? h('span', { class: 'badge' }, t('verdictBadge')) : null,
     m.kind === 'blind' ? h('span', { class: 'badge' }, t('mode_blind')) : null,
     m.superseded ? h('span', { class: 'badge muted' }, t('superseded')) : null,
     m.addressed && m.addressed.length ? h('span', { class: 'badge' }, '→ ' + who(m.addressed)) : null];
-  return h('article', { class: `msg ${tone(m.who)}${m.kind === 'summary' ? ' summary' : ''}${m.superseded ? ' superseded' : ''}${pinned ? ' pinned' : ''}`, id: 'm-' + m.id },
+  return h('article', { class: `msg ${tone(m.who)}${m.kind === 'summary' || m.kind === 'verdict' ? ' summary' : ''}${m.superseded ? ' superseded' : ''}${pinned ? ' pinned' : ''}`, id: 'm-' + m.id },
     h('div', { class: 'msg-head' }, h('span', { class: 'who' }, who(m.who)), badges, h('time', {}, when(m.t)), actions),
     mdEl(m.text), attachmentsEl(m));
 }
@@ -525,7 +444,7 @@ function applyChat(c) {
   renderTyping();
   renderStrip();
   if (!was || was.status !== c.status || String(was.busy) !== String(c.busy) || was.title !== c.title || was.mode !== c.mode
-      || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending) renderBar();
+      || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending || was.verdict_pending !== c.verdict_pending) renderBar();
   const ta = $('msg');
   if (ta) { const ph = c.status === 'idle' ? t('msgPhIdle') : t('msgPh'); if (ta.placeholder !== ph) { ta.placeholder = ph; autosize(ta); } }
   const hint = $('pause-hint'); if (hint) hint.textContent = c.mode === 'ask' ? '' : t('hintPause', { n: c.max_run });
@@ -546,7 +465,7 @@ function renderTyping() {
     const activity = (live.activity || []).slice(-4);
     return h('article', { class: `msg live ${tone(w)}` },
       h('div', { class: 'msg-head' }, h('span', { class: 'who' }, who(w)),
-        live.kind === 'summary' ? h('span', { class: 'badge' }, t('summaryBadge')) : null,
+        live.kind === 'summary' || live.kind === 'verdict' ? h('span', { class: 'badge' }, t(live.kind + 'Badge')) : null,
         h('span', { class: 'bars' }, h('i'), h('i'), h('i')), h('time', {}, clock(secs))),
       activity.length ? h('ul', { class: 'activity' }, activity.map(a => h('li', {}, a))) : null,
       live.text ? mdEl(live.text) : null);
@@ -590,7 +509,7 @@ function renderNew() {
   const d = (S.meta && S.meta.defaults) || {};
   const order = (S.meta && S.meta.order) || BUILTIN;
   f.mode = f.mode || d.mode || 'discuss';
-  f.members = (f.members || d.members || BUILTIN).filter(a => order.includes(a));
+  f.members = (f.members || d.members || BUILTIN).filter(a => order.includes(String(a).split('~')[0]));
   f.first = f.members.includes(f.first) ? f.first : (f.members.includes(d.first) ? d.first : f.members[0]);
   f.max_run = f.max_run || d.max_run || 10;
   f.lang = f.lang || LANG;
@@ -603,13 +522,11 @@ function renderNew() {
     oninput: e => { f.topic = e.target.value; store.set('tablerond.draft.new', f.topic); } });
   topic.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); startChat(); } });
   const att = attachBar('new', () => { const pos = topic.selectionStart; renderNew(); const tt = $('new-topic'); if (tt) { tt.focus(); tt.selectionStart = tt.selectionEnd = pos; } });
-  const memberBoxes = h('div', { class: 'members' }, order.map(a => {
-    const info = (S.meta && S.meta.agents[a]) || {};
-    return h('label', { class: `member ${tone(a)}${found(a) ? '' : ' off'}` },
-      h('input', { type: 'checkbox', checked: f.members.includes(a), disabled: !found(a) && !S.scanning,
-        onchange: e => { f.members = e.target.checked ? [...f.members, a] : f.members.filter(x => x !== a); renderNew(); } }),
-      h('span', { class: 'swatch' }), h('span', {}, who(a)), info.custom && !info.verified ? h('span', { class: 'faint' }, t('unverified')) : null);
-  }));
+  const memberBoxes = seatsEditor(f, order, renderNew);
+  const changes = f.changes
+    ? h('span', { class: 'chip' }, icon('branch'), h('span', { class: 'chip-name' }, t('changesChip', { r: changesLabel(f.changes) })),
+        h('button', { type: 'button', 'aria-label': t('remove'), onclick: () => { f.changes = null; renderNew(); } }, icon('x')))
+    : h('button', { class: 'btn small ghost', type: 'button', onclick: () => pickChanges(f, renderNew) }, icon('branch'), t('changesPick'));
   const problems = agentProblems(f.members, f.mode);
   const start = h('button', { class: 'btn primary', type: 'submit', id: 'start-btn' }, t('start'));
   const privacy = store.get('tablerond.privacy', false) ? null : h('div', { class: 'notice info' }, h('span', {}, t('privacy')),
@@ -618,8 +535,8 @@ function renderNew() {
     privacy,
     h('div', { class: 'field' }, h('label', { for: 'new-project' }, t('project')),
       h('div', { class: 'field-row' }, projectSel, h('button', { class: 'btn', type: 'button', onclick: openProjectDialog }, icon('plus'), t('add')))),
-    h('div', { class: 'field' }, h('label', { for: 'new-topic' }, t('topic')), topic,
-      h('div', { class: 'attach-row' }, att.input, att.buttons, h('div', { class: 'chips' }, att.chips))),
+    h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', { for: 'new-topic' }, t('topic')), templateSelect(f, renderNew)), topic,
+      h('div', { class: 'attach-row' }, att.input, att.buttons, h('div', { class: 'chips' }, att.chips, changes))),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('mode')),
       seg(f.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => { f.mode = v; renderNew(); }, t('mode')),
       h('div', { class: 'help' }, t('modeHelp_' + f.mode))),
@@ -633,6 +550,8 @@ function renderNew() {
       h('div', { class: 'field' }, h('span', { class: 'label' }, t('discussionLang')),
         seg(f.lang, [['en', 'English'], ['ru', 'Русский']], v => (f.lang = v), t('discussionLang')))),
     h('div', { class: 'options' }, toggle(t('web'), f.web, v => (f.web = v), t('webHelp')), toggle(t('brief'), f.brief, v => (f.brief = v), t('briefHelp'))),
+    h('div', { class: 'field' }, h('span', { class: 'label' }, t('budget')), budgetFields(f.budget, v => (f.budget = v)),
+      h('div', { class: 'help' }, t('budgetHelp'))),
     problems ? h('div', { class: 'notice warn' }, problems) : null,
     h('div', { class: 'form-actions' }, start, h('span', { class: 'faint' }, t('ctrlEnter'))));
   const active = document.activeElement && document.activeElement.id;
@@ -646,13 +565,20 @@ function refreshNewProjects() {
   const ids = [...sel.options].map(o => o.value).join();
   if (ids !== S.tree.projects.map(p => p.id).join()) renderNew();
 }
+// Model and effort for every seat: a second seat starts with the defaults of its CLI.
+function seatAgents(members) {
+  const out = {};
+  for (const m of members) out[m] = Object.assign({}, S.meta.defaults.agents[String(m).split('~')[0]] || {});
+  return out;
+}
 function agentProblems(members, mode) {
   if (!S.meta) return '';
   if (mode !== 'ask' && members.length < 2) return t('needTwo');
   if (S.scanning) return '';
-  const missing = members.filter(a => !found(a)).map(who);
+  const bases = [...new Set(members.map(a => String(a).split('~')[0]))];
+  const missing = bases.filter(a => !found(a)).map(who);
   if (missing.length) return t('agentsMissing', { list: missing.join(', ') });
-  const out = members.filter(a => S.auth[a] && S.auth[a].ok === false).map(who);
+  const out = bases.filter(a => S.auth[a] && S.auth[a].ok === false).map(who);
   return out.length ? t('agentsSignedOut', { list: out.join(', ') }) : '';
 }
 async function startChat() {
@@ -662,11 +588,12 @@ async function startChat() {
   const btn = $('start-btn'); btn.disabled = true;
   try {
     const r = await api('/api/chats/new', { project: f.project, topic: f.topic, first: f.first, max_run: f.max_run, lang: f.lang,
-      mode: f.mode, members: f.members, web: f.web, brief: f.brief, attachments: S.pending.new, agents: S.meta.defaults.agents });
+      mode: f.mode, members: f.members, web: f.web, brief: f.brief, attachments: S.pending.new, agents: seatAgents(f.members),
+      roles: f.roles || {}, budget: f.budget || null, changes: f.changes || null });
     store.set('tablerond.project', f.project);
-    api('/api/defaults', { mode: f.mode, members: f.members, web: f.web, brief: f.brief }).catch(() => {});
+    api('/api/defaults', { mode: f.mode, members: f.members, web: f.web, brief: f.brief }).catch(() => {});  // remembered for next time
     Object.assign(S.meta.defaults, { mode: f.mode, members: f.members, web: f.web, brief: f.brief });
-    f.topic = ''; store.set('tablerond.draft.new', null); S.pending.new = [];
+    f.topic = ''; f.changes = null; f.roles = {}; store.set('tablerond.draft.new', null); S.pending.new = [];
     stickToBottom = true;
     go(chatHash(r.chat));
   } catch (e) { fail(e); btn.disabled = false; }
@@ -740,7 +667,8 @@ async function testAgent(a, btn) {
   btn.disabled = false; btn.textContent = t('test');
 }
 function agentCard(a, cfg, usage, inChat) {
-  const info = (S.meta && S.meta.agents[a]) || {};
+  const base = String(a).split('~')[0];  // a second seat shares the CLI, its sign-in, quota and daily limit
+  const info = (S.meta && S.meta.agents[base]) || {};
   const c = S.chat;
   const state = inChat && c && c.busy.includes(a) ? t('answering') : inChat && c && (c.queue || []).includes(a) ? t('queued')
     : inChat && c && c.status !== 'idle' && c.mode === 'discuss' && c.next === a ? t('next') : '';
@@ -755,7 +683,8 @@ function agentCard(a, cfg, usage, inChat) {
 
   const models = info.models || [];
   const listId = 'models-' + a;
-  const parts = [head, authBlock(a)];
+  const role = inChat && c && c.roles && c.roles[a];
+  const parts = [head, role ? h('div', { class: 'faint' }, `${t('role')}: ${roleLabel(role)}`) : null, authBlock(base)];
   const save = patch => saveAgent(a, patch, inChat);
   const known = models.find(m => m.id === (cfg.model || info.default_model));
   if (info.has_model !== false) {
@@ -778,18 +707,18 @@ function agentCard(a, cfg, usage, inChat) {
   if (inChat) {
     const u = usage || {};
     const window = u.window || (known && known.context);
-    if (u.used != null || BUILTIN.includes(a)) {
+    if (u.used != null || BUILTIN.includes(base)) {
       const pct = u.used != null && window ? u.used / window * 100 : 0;
       parts.push(meter(t('context'), u.used != null ? `${tokens(u.used)} / ${tokens(window)}` : t('noData'), pct,
         u.model && u.model !== cfg.model ? u.model : '', u.used == null));
     }
   }
-  const q = S.quotas[a];
+  const q = S.quotas[base];
   if (q && q.windows && q.windows.length) {
     for (const w of q.windows) parts.push(meter(windowLabel(w), Math.round(w.used) + '%', w.used, resetText(w.resets_at)));
-  } else if (BUILTIN.includes(a)) parts.push(h('div', { class: 'faint' }, t('limitUnknown')));
+  } else if (BUILTIN.includes(base)) parts.push(h('div', { class: 'faint' }, t('limitUnknown')));
   const limit = h('input', { class: 'num', type: 'number', min: 0, max: 10000, value: info.limit || '', placeholder: '∞', 'aria-label': t('dailyLimit') });
-  limit.addEventListener('change', () => api('/api/agents/limit', { agent: a, limit: +limit.value || 0 }).then(async () => { S.meta = await api('/api/meta'); renderPanel(true); }, fail));
+  limit.addEventListener('change', () => api('/api/agents/limit', { agent: base, limit: +limit.value || 0 }).then(async () => { S.meta = await api('/api/meta'); renderPanel(true); }, fail));
   parts.push(h('label', { class: 'kv' }, h('span', {}, t('dailyLimit')), h('div', { class: 'field-row' }, limit,
     h('span', { class: 'faint' }, t('calls', { n: info.calls_today || 0 })))));
   const buttons = h('div', { class: 'field-row wrap' });
@@ -816,10 +745,14 @@ function customForm() {
   const out = h('input', { type: 'text', value: 'text', spellcheck: 'false', 'aria-label': t('cliOutput'), title: `${t('outText')}: text · ${t('outJson')}: json:response` });
   const flag = h('input', { type: 'text', placeholder: '-m', spellcheck: 'false', 'aria-label': t('cliModelFlag') });
   const how = h('select', { 'aria-label': t('cliPrompt') }, h('option', { value: 'stdin' }, t('promptStdin')), h('option', { value: 'arg' }, t('promptArg')));
-  const preset = () => { const g = S.meta.gemini; name.value = g.name; cmd.value = g.command; out.value = g.output; flag.value = g.model_flag; how.value = g.prompt; };
+  const resume = h('input', { type: 'text', placeholder: '--resume {session}', spellcheck: 'false', 'aria-label': t('cliResume'), title: t('cliSessionHelp') });
+  const field = h('input', { type: 'text', placeholder: 'session_id', spellcheck: 'false', 'aria-label': t('cliSession'), title: t('cliSessionHelp') });
+  const preset = () => { const g = S.meta.gemini; name.value = g.name; cmd.value = g.command; out.value = g.output; flag.value = g.model_flag; how.value = g.prompt;
+    resume.value = g.resume || ''; field.value = g.session_field || ''; };
   const add = async () => {
     try {
-      await api('/api/agents/custom', { name: name.value, command: cmd.value, output: out.value.trim() || 'text', model_flag: flag.value, prompt: how.value });
+      await api('/api/agents/custom', { name: name.value, command: cmd.value, output: out.value.trim() || 'text', model_flag: flag.value, prompt: how.value,
+        resume: resume.value, session_field: field.value });
       S.scanning = true; poll(true);
     } catch (e) { fail(e); }
   };
@@ -829,6 +762,8 @@ function customForm() {
     h('label', { class: 'kv' }, h('span', {}, t('cliPrompt')), how),
     h('label', { class: 'kv' }, h('span', {}, t('cliOutput')), out),
     h('label', { class: 'kv' }, h('span', {}, t('cliModelFlag')), flag),
+    h('label', { class: 'kv', title: t('cliSessionHelp') }, h('span', {}, t('cliResume')), resume),
+    h('label', { class: 'kv', title: t('cliSessionHelp') }, h('span', {}, t('cliSession')), field),
     h('div', { class: 'field-row wrap' }, h('button', { class: 'btn small primary', type: 'button', onclick: add }, icon('plus'), t('addCli')),
       h('button', { class: 'btn small ghost', type: 'button', onclick: preset }, t('geminiPreset'))));
 }
@@ -850,7 +785,8 @@ function renderPanel(force) {
   if (!S.meta) return;
   const inChat = S.route.kind === 'chat' && S.chat;
   const c = S.chat;
-  const sig = JSON.stringify([inChat ? [S.route.key, c.agents, c.usage, c.busy, c.status, c.next, c.max_run, c.dir, c.mode, c.web, c.brief, c.queue, c.summary, c.summary_pending] : 0,
+  const sig = JSON.stringify([inChat ? [S.route.key, c.agents, c.usage, c.busy, c.status, c.next, c.max_run, c.dir, c.mode, c.web, c.brief, c.queue,
+    c.summary, c.summary_pending, c.verdict, c.budget, c.spent, c.roles] : 0,
     S.quotas, S.auth, S.logins, S.scanning, S.meta.agents, S.meta.defaults, LANG, Math.floor(Date.now() / 60000)]);
   if (!force && sig === S.panelSig) return;
   if (!force && panel.contains(document.activeElement) && document.activeElement.matches('input,select')) return;  // do not yank a field away mid-edit
@@ -866,7 +802,7 @@ function renderPanel(force) {
     const max = h('input', { class: 'num', type: 'number', min: 1, max: 100, value: c.max_run, 'aria-label': t('autoPause') });
     max.addEventListener('change', () => chatSetting({ max_run: +max.value || 10 }));
     const exp = fmt => h('a', { class: 'btn small ghost', href: `/api/export?chat=${encodeURIComponent(S.route.key)}&fmt=${fmt}`, download: '' }, icon('down'),
-      t({ md: 'exportMd', json: 'exportJson', summary: 'exportSummary' }[fmt]));
+      t({ md: 'exportMd', json: 'exportJson', summary: 'exportSummary', verdict: 'exportVerdict', html: 'exportHtml' }[fmt]));
     kids.push(h('div', { class: 'section-title' }, t('chatOptions')),
       h('div', { class: 'agent' },
         h('div', {}, seg(c.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => chatSetting({ mode: v }), t('mode'))),
@@ -875,7 +811,14 @@ function renderPanel(force) {
         c.mode === 'discuss' ? h('div', { class: 'kv' }, h('span', {}, t('nextSpeaker')), h('div', {}, who(c.next))) : null,
         h('div', {}, h('div', { class: 'muted' }, t('materials')),
           h('div', { class: 'path' }, h('span', {}, c.dir), iconBtn('copy', t('copy'), () => copyText(c.dir)))),
-        h('div', {}, h('div', { class: 'muted' }, t('export')), h('div', { class: 'field-row wrap' }, exp('md'), exp('json'), c.summary ? exp('summary') : null))));
+        h('div', {}, h('div', { class: 'muted' }, t('budget')), budgetFields(c.budget, v => chatSetting({ budget: v })),
+          h('div', { class: 'faint' }, `${t('spent')}: ${spentText(c.spent)}`)),
+        h('div', {}, h('div', { class: 'muted' }, t('export')), h('div', { class: 'field-row wrap' }, exp('md'), exp('html'), exp('json'),
+          c.summary ? exp('summary') : null, c.verdict ? exp('verdict') : null)),
+        h('div', { class: 'field-row wrap' },
+          c.summary ? h('button', { class: 'btn small', type: 'button', onclick: openTasks }, icon('list'), t('tasks')) : null,
+          h('button', { class: 'btn small ghost', type: 'button', onclick: renameChat }, icon('edit'), t('rename')),
+          h('button', { class: 'btn small ghost danger', type: 'button', onclick: deleteChat }, icon('trash'), t('deleteChat')))));
   } else kids.push(h('div', { class: 'section-title' }, t('customCli')), customForm());
   panel.replaceChildren(...kids);
 }
@@ -952,7 +895,7 @@ async function poll(now) {
   } catch (e) {
     if (seq !== S.pollSeq) return;
     if (key && /unknown|bad chat|No such|not found|cannot find/i.test(e.message)) { go('#/'); return; }
-    if (S.online) { S.online = false; const el = $('offline'); el.textContent = t('offline', { cmd: 'python tablerond.py --open' }); el.hidden = false; }
+    if (S.online) { S.online = false; const el = $('offline'); el.textContent = t('offline', { cmd: 'python run.py --open' }); el.hidden = false; }
   }
   const busy = S.chat && S.chat.busy && S.chat.busy.length;
   if (seq === S.pollSeq) S.pollTimer = setTimeout(poll, document.hidden ? 5000 : busy ? 700 : 1200);
@@ -979,4 +922,4 @@ async function boot() {
   setInterval(renderTyping, 1000);
   onRoute();
 }
-boot();
+addEventListener('DOMContentLoaded', boot);  // after every deferred script has run

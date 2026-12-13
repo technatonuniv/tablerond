@@ -3,6 +3,7 @@
 Run: python -m unittest discover -s tests -v   (from the project folder)
 """
 import json
+import subprocess
 import sys
 import tempfile
 import time
@@ -12,7 +13,8 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import tablerond  # noqa: E402
+from tablerond import attachments, clis, config, i18n, outputs, procs, registry, repo, room, runners, server, usage  # noqa: E402
+from tablerond import chat as chat_mod  # noqa: E402  (a local name "chat" is used everywhere)
 
 
 def wait(condition, seconds=10.0):
@@ -30,13 +32,13 @@ class Base(unittest.TestCase):
         root = Path(self.tmp.name)
         self.project = root / "project"
         self.project.mkdir()
-        tablerond.SETTINGS_PATH = root / "data" / "settings.json"
-        tablerond.CFG.clear()
-        tablerond.CFG.update(tablerond.load_settings(tablerond.SETTINGS_PATH))
-        tablerond.CFG.update({"max_run": 3, "turn_timeout_minutes": 1})
-        tablerond.DETECTED.set()
+        config.SETTINGS_PATH = root / "data" / "settings.json"
+        config.CFG.clear()
+        config.CFG.update(config.load_settings(config.SETTINGS_PATH))
+        config.CFG.update({"max_run": 3, "turn_timeout_minutes": 1})
+        clis.DETECTED.set()
         self.calls = []
-        self.saved_agents = dict(tablerond.AGENTS)
+        self.saved_agents = dict(runners.AGENTS)
 
         def fake(who):
             def answer(chat, prompt):
@@ -44,13 +46,13 @@ class Base(unittest.TestCase):
                 return f"{who} reply {len(self.calls)}"
             return answer
 
-        tablerond.AGENTS.update({"claude": fake("claude"), "codex": fake("codex")})
-        self.room = tablerond.Room()
+        runners.AGENTS.update({"claude": fake("claude"), "codex": fake("codex")})
+        self.room = room.Room()
         self.pid = self.room.add_project(str(self.project))["id"]
 
     def tearDown(self):
         self.room.stop_all()
-        tablerond.AGENTS.update(self.saved_agents)
+        runners.AGENTS.update(self.saved_agents)
         time.sleep(0.1)
         self.tmp.cleanup()
 
@@ -85,7 +87,7 @@ class ChatTest(Base):
         self.assertEqual(self.calls[0][0], "codex")
 
     def test_owner_question_pauses_and_owner_message_resumes(self):
-        tablerond.AGENTS["codex"] = lambda chat, prompt: f"Need a decision.\n{tablerond.OWNER_MARKS['en']}: yes or no?"
+        runners.AGENTS["codex"] = lambda chat, prompt: f"Need a decision.\n{i18n.OWNER_MARKS['en']}: yes or no?"
         chat, key = self.start()
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         self.assertEqual(self.whos(chat)[-1], "codex")
@@ -95,10 +97,10 @@ class ChatTest(Base):
 
     def test_stop_kills_a_running_reply_and_the_chat_continues_later(self):
         def slow(chat, prompt):
-            tablerond.run(chat, [sys.executable, "-c", "import time; time.sleep(60)"], prompt)
+            procs.run(chat, [sys.executable, "-c", "import time; time.sleep(60)"], prompt)
             return "must not reach the transcript"
 
-        tablerond.AGENTS["claude"] = slow
+        runners.AGENTS["claude"] = slow
         chat, key = self.start()
         self.assertTrue(wait(lambda: chat.proc is not None))
         started = time.time()
@@ -109,7 +111,7 @@ class ChatTest(Base):
         self.assertNotIn("must not", chat.md_path.read_text(encoding="utf-8"))
         self.assertEqual(self.room.tree()["projects"][0]["chats"][0]["status"], "idle")
 
-        tablerond.AGENTS["claude"] = lambda chat, prompt: (self.calls.append(("claude", prompt)), "back")[1]
+        runners.AGENTS["claude"] = lambda chat, prompt: (self.calls.append(("claude", prompt)), "back")[1]
         before = len(self.calls)
         self.room.say(key, "Go on")
         resumed = self.room.chats[key]
@@ -143,7 +145,7 @@ class ChatTest(Base):
         def broken(chat, prompt):
             raise RuntimeError("Failed to authenticate")
 
-        tablerond.AGENTS["claude"] = broken
+        runners.AGENTS["claude"] = broken
         chat, _ = self.start()
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         last = chat.state["messages"][-1]
@@ -164,7 +166,7 @@ class ChatTest(Base):
         self.assertEqual(project["path"], str(self.project.resolve()))
         self.assertEqual(project["chats"][0]["title"], "Plan")
         self.assertEqual(project["chats"][0]["key"], key)
-        saved = json.loads(tablerond.SETTINGS_PATH.read_text(encoding="utf-8"))
+        saved = json.loads(config.SETTINGS_PATH.read_text(encoding="utf-8"))
         self.assertEqual(saved["projects"], [str(self.project.resolve())])
         self.room.remove_project(self.pid)
         self.assertEqual(self.room.tree()["projects"], [])
@@ -228,7 +230,7 @@ class FeatureTest(Base):
                 return "## Agreed decisions\n- x" if "final summary" in prompt else "Fine.\nAGREED"
             return answer
 
-        tablerond.AGENTS.update({"claude": agree("claude"), "codex": agree("codex")})
+        runners.AGENTS.update({"claude": agree("claude"), "codex": agree("codex")})
         chat, key = self.start()
         self.assertTrue(wait(lambda: (chat.dir / "summary.md").exists() and not chat.busy))
         self.assertTrue(wait(lambda: chat.paused))
@@ -236,8 +238,8 @@ class FeatureTest(Base):
         self.assertIn("agreed", [m.get("key") for m in chat.state["messages"]])
 
     def test_everyone_passing_pauses(self):
-        tablerond.AGENTS.update({w: (lambda c, p: "PASS") for w in ("claude", "codex")})
-        tablerond.CFG["max_run"] = 10
+        runners.AGENTS.update({w: (lambda c, p: "PASS") for w in ("claude", "codex")})
+        config.CFG["max_run"] = 10
         chat, _ = self.start()
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         self.assertEqual(chat.state["messages"][-1]["key"], "no_progress")
@@ -251,12 +253,12 @@ class FeatureTest(Base):
         self.assertIn("final summary", self.calls[-1][1])
 
     def test_daily_limit_skips_a_participant(self):
-        tablerond.CFG["daily_limits"] = {"codex": 1}
+        config.CFG["daily_limits"] = {"codex": 1}
         chat, _ = self.start(max_run=5)
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         self.assertEqual([w for w, _ in self.calls].count("codex"), 1)
         self.assertIn("limit", [m.get("key") for m in chat.state["messages"]])
-        self.assertEqual(tablerond.calls_today("codex"), 1)
+        self.assertEqual(usage.calls_today("codex"), 1)
 
     def test_attachments_are_saved_checked_and_sent(self):
         png = "data:image/png;base64," + __import__("base64").b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 20).decode()
@@ -269,31 +271,31 @@ class FeatureTest(Base):
         self.assertIn("secret plan", self.calls[0][1])
         self.assertIn("shot.png", self.calls[0][1])
         with self.assertRaises(ValueError):
-            tablerond.save_attachments(chat.dir, [{"kind": "image", "name": "x.png", "data": "aGVsbG8="}])
+            attachments.save_attachments(chat.dir, [{"kind": "image", "name": "x.png", "data": "aGVsbG8="}])
         with self.assertRaises(ValueError):
-            tablerond.save_attachments(chat.dir, [{"kind": "url", "url": "http://127.0.0.1:1/"}])
+            attachments.save_attachments(chat.dir, [{"kind": "url", "url": "http://127.0.0.1:1/"}])
         with self.assertRaises(ValueError):
-            tablerond.save_attachments(chat.dir, [{"kind": "url", "url": "file:///etc/passwd"}])
+            attachments.save_attachments(chat.dir, [{"kind": "url", "url": "file:///etc/passwd"}])
 
     def test_custom_cli_participant(self):
         script = Path(self.tmp.name) / "echo_cli.py"
         script.write_text("import sys, json\ntext = sys.stdin.read()\n"
                           "print(json.dumps({'response': 'custom saw ' + str(len(text))}))\n", encoding="utf-8")
-        spec = tablerond.add_custom_agent({"name": "Echo", "command": f'"{sys.executable}" "{script}"',
+        spec = registry.add_custom_agent({"name": "Echo", "command": f'"{sys.executable}" "{script}"',
                                          "output": "json:response"})
         self.assertEqual(spec["id"], "echo")
-        tablerond.detect_all()
-        self.assertTrue(tablerond.AGENT_INFO["echo"]["found"])
-        result = tablerond.test_agent("echo")
+        clis.detect_all()
+        self.assertTrue(clis.AGENT_INFO["echo"]["found"])
+        result = runners.test_agent("echo")
         self.assertFalse(result["ok"])  # it answered, but not "OK"
         chat, _ = self.start(members=["claude", "echo"])
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         replies = [m["text"] for m in chat.state["messages"] if m["who"] == "echo"]
         self.assertTrue(replies and replies[0].startswith("custom saw"))
         with self.assertRaises(ValueError):
-            tablerond.add_custom_agent({"name": "Bad", "command": "x", "model_flag": "; rm"})
-        tablerond.remove_custom_agent("echo")
-        self.assertNotIn("echo", tablerond.all_agent_ids())
+            registry.add_custom_agent({"name": "Bad", "command": "x", "model_flag": "; rm"})
+        registry.remove_custom_agent("echo")
+        self.assertNotIn("echo", registry.all_agent_ids())
 
     def test_search_pins_and_export(self):
         chat, key = self.start("Find the needle here")
@@ -307,17 +309,182 @@ class FeatureTest(Base):
         self.assertEqual(chat.view(0)["pins"], [])
 
     def test_html_to_text(self):
-        title, text = tablerond.html_to_text("<html><head><title>T</title><style>x{}</style></head>"
+        title, text = attachments.html_to_text("<html><head><title>T</title><style>x{}</style></head>"
                                            "<body><p>One</p><script>bad()</script><p>Two</p></body></html>")
         self.assertEqual(title, "T")
         self.assertEqual(text.split(), ["One", "Two"])
         self.assertNotIn("bad", text)
 
 
+def git_repo(folder: Path) -> bool:
+    """A small repository with two commits; False when git is not installed."""
+    def g(*args):
+        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True)
+    try:
+        if g("init", "-q").returncode:
+            return False
+    except OSError:
+        return False
+    g("config", "user.email", "test@example.invalid")
+    g("config", "user.name", "Test")
+    (folder / "a.py").write_text("print(1)\n", encoding="utf-8")
+    g("add", "-A")
+    g("commit", "-q", "-m", "first")
+    (folder / "a.py").write_text("print(2)\n", encoding="utf-8")
+    g("commit", "-q", "-am", "second")
+    return True
+
+
+class ToolsTest(Base):
+    """Features of 0.5: seats and roles, budget, context reset, verdict, fork, rename/delete, Git, files, tasks."""
+
+    def test_second_seat_has_its_own_session_and_role(self):
+        seen = []
+        runners.AGENTS["claude"] = lambda chat, prompt: (seen.append((procs.current_member("?"), prompt)), "ok")[1]
+        chat, _ = self.start(members=["claude", "claude~2"], roles={"claude": "critic", "claude~2": "Be brief"}, max_run=2)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        self.assertEqual([w for w, _ in seen], ["claude", "claude~2"])
+        self.assertIn("Your role: Critic", seen[0][1])
+        self.assertIn("Your role: Be brief", seen[1][1])
+        self.assertEqual(chat.name("claude~2"), "Claude 2 · Be brief")
+        self.assertEqual(chat.addressed("@claude-2 what now?"), ["claude~2"])
+
+    def test_bad_seats_and_roles_are_dropped(self):
+        self.assertEqual(chat_mod.clean_members(["claude", "claude~1", "claude~10", "nobody~2", "codex~2"]),
+                         ["claude", "codex~2"])
+        self.assertEqual(chat_mod.clean_roles({"claude": "x" * 400, "codex": "y"}, ["claude"]), {"claude": "x" * 300})
+
+    def test_budget_pauses_the_chat(self):
+        def spend(chat, prompt):
+            chat.add_spend(procs.current_member("?"), 600, 0.5)
+            return "spent"
+        runners.AGENTS.update(claude=spend, codex=spend)
+        chat, _ = self.start(budget={"tokens": 1000}, max_run=10)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        self.assertEqual(chat.state["messages"][-1]["key"], "budget")
+        self.assertEqual(chat.state["spent"]["tokens"], 1200)
+        self.assertEqual(self.room.tree()["projects"][0]["chats"][0]["usd"], 1.0)
+
+    def test_full_context_starts_a_fresh_session_with_the_whole_chat(self):
+        prompts = []
+
+        def full(chat, prompt):
+            me = procs.current_member("?")
+            prompts.append((me, prompt))
+            chat.state["sessions"][me] = f"s-{len(prompts)}"
+            chat.set_usage(me, {"used": 190000, "window": 200000} if len(prompts) == 1 else {"used": 1, "window": 200000})
+            return f"reply {len(prompts)}"
+        runners.AGENTS.update(claude=full, codex=full)
+        chat, _ = self.start("Topic", max_run=3)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        self.assertIn("context_reset", [m.get("key") for m in chat.state["messages"]])
+        third = prompts[2][1]  # claude again, in a new session: the rules and the topic are sent again
+        self.assertIn("Topic", third)
+        self.assertIn("English only", third)
+        self.assertIn("context was full", third)
+
+    def test_verdict_by_an_outsider(self):
+        chat, key = self.start(max_run=2)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        runners.AGENTS["claude"] = lambda c, p: (self.calls.append(("judge", p)), "## Verdict\nCodex is right.")[1]
+        chat.judge("claude")
+        self.assertTrue(wait(lambda: (chat.dir / "verdict.md").exists() and not chat.busy))
+        self.assertIn("arbiter", self.calls[-1][1])
+        self.assertEqual(chat.state["messages"][-1]["kind"], "verdict")
+
+    def test_fork_rename_delete(self):
+        chat, key = self.start("Topic", max_run=2)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        chat.toggle_pin(1)
+        new_key = self.room.fork(key, 1)
+        fork = self.room.chats[new_key]
+        self.assertEqual(len(fork.state["messages"]), 3)  # topic, first reply, "forked"
+        self.assertEqual(fork.state["sessions"], {})
+        self.assertEqual(fork.state["pins"], [1])
+        self.assertTrue(fork.state["title"].endswith("(fork)"))
+        self.room.rename(new_key, "  Other   way ")
+        self.assertEqual(self.room.peek(new_key).state["title"], "Other way")
+        self.room.delete(new_key)
+        self.assertFalse(fork.dir.exists())
+        self.assertTrue((fork.dir.parent / ".trash" / fork.dir.name / "chat.json").exists())
+        self.assertEqual([c["key"] for c in self.room.tree()["projects"][0]["chats"]], [key])
+        self.assertIn("Topic", outputs.export_html(chat))
+
+    def test_tasks_from_the_summary(self):
+        summary = "## Agreed\n- a\n\n## Order of work\n1. Write **tests**\n2. [ ] Update docs\n\n## Other\n- no"
+        self.assertEqual(outputs.parse_tasks(summary), ["Write tests", "Update docs"])
+        self.assertEqual(outputs.parse_tasks("- one\n- two"), ["one", "two"])
+        chat, _ = self.start(max_run=1)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        path = Path(outputs.save_plan(chat, ["Write tests"]))
+        self.assertIn("- [ ] Write tests", path.read_text(encoding="utf-8"))
+        with self.assertRaises(ValueError):
+            outputs.save_plan(chat, ["again"])  # never overwrites unless asked
+
+    def test_project_files_stay_inside_the_project(self):
+        (self.project / "src").mkdir()
+        (self.project / "src" / "main.py").write_text("x = 1\n", encoding="utf-8")
+        (self.project / "bin.dat").write_bytes(b"\0\1\2")
+        self.assertIn("src/main.py", repo.project_files(self.project, "main"))
+        files = attachments.save_attachments(self.project / "out", [{"kind": "file", "path": "src/main.py"}], self.project)
+        self.assertEqual(files[0]["path"], "src/main.py")
+        for bad in ("../outside.txt", "bin.dat", ".tablerond/x/chat.json"):
+            with self.assertRaises(ValueError):
+                attachments.save_attachments(self.project / "out", [{"kind": "file", "path": bad}], self.project)
+
+    def test_discuss_git_changes(self):
+        if not git_repo(self.project):
+            self.skipTest("git is not installed")
+        info = repo.git_info(self.project)
+        self.assertTrue(info["repo"])
+        self.assertEqual(len(info["commits"]), 2)
+        text = repo.git_changes(self.project, "HEAD~1", "HEAD")
+        self.assertIn("-print(1)", text)
+        self.assertIn("second", text)
+        for bad in ("--output=x", "a b", "$(x)"):
+            with self.assertRaises(ValueError):
+                repo.git_changes(self.project, bad)
+        with self.assertRaises(ValueError):
+            repo.git_changes(self.project)  # nothing uncommitted
+        chat, _ = self.start("Review", changes={"base": "HEAD~1", "head": "HEAD"}, max_run=1)
+        self.assertEqual(chat.state["messages"][0]["attachments"][0]["name"], "changes.diff")
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        self.assertIn("-print(1)", self.calls[0][1])
+
+    def test_commits_since_the_last_run_are_announced(self):
+        if not git_repo(self.project):
+            self.skipTest("git is not installed")
+        chat, key = self.start(max_run=1)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        (self.project / "b.py").write_text("y\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.project), "add", "-A"], capture_output=True)
+        subprocess.run(["git", "-C", str(self.project), "commit", "-q", "-m", "third"], capture_output=True)
+        self.room.say(key, "Continue")
+        msg = next(m for m in chat.state["messages"] if m.get("key") == "changes_since")
+        self.assertIn("third", msg["args"]["log"])
+
+    def test_custom_cli_with_sessions(self):
+        script = self.project / "echo_cli.py"
+        script.write_text("import sys, json\nargs = sys.argv[1:]\nprompt = sys.stdin.read()\n"
+                          "print(json.dumps({'response': 'resumed' if '--resume' in args else 'fresh', 'sid': 'abc-1'}))\n",
+                          encoding="utf-8")
+        spec = registry.add_custom_agent({"name": "Echo", "command": f'"{sys.executable}" "{script}"',
+                                          "output": "json:response", "resume": "--resume {session}", "session_field": "sid"})
+        with self.assertRaises(ValueError):
+            registry.add_custom_agent({"name": "Bad", "command": "x", "output": "text", "resume": "--resume {session}",
+                                       "session_field": "sid"})
+        clis.detect_all()
+        chat, _ = self.start(members=[spec["id"], "claude"], first=spec["id"], max_run=3)
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        replies = [m["text"] for m in chat.state["messages"] if m["who"] == spec["id"]]
+        self.assertEqual(replies, ["fresh", "resumed"])
+        self.assertEqual(chat.state["sessions"][spec["id"]], "abc-1")
+
+
 class HttpTest(Base):
     def setUp(self):
         super().setUp()
-        self.server = tablerond.serve(self.room, 0)
+        self.server = server.serve(self.room, 0)
         self.port = self.server.server_address[1]
 
     def tearDown(self):
@@ -377,27 +544,27 @@ class HttpTest(Base):
 class DetectTest(unittest.TestCase):
     def test_newest_version_wins(self):
         versions = {"a": (2, 1, 87), "b": (2, 1, 346), "c": None}
-        best, version, listed = tablerond.pick_latest([Path("a"), Path("b"), Path("c")], lambda p: versions[p.name])
+        best, version, listed = clis.pick_latest([Path("a"), Path("b"), Path("c")], lambda p: versions[p.name])
         self.assertEqual(best, Path("b"))
         self.assertEqual(version, (2, 1, 346))
         self.assertEqual(len(listed), 3)
-        self.assertEqual(tablerond.pick_latest([], lambda p: None)[0], None)
+        self.assertEqual(clis.pick_latest([], lambda p: None)[0], None)
 
     def test_finds_executables_on_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             name = "tablerond-fake-cli"
-            exe = Path(tmp) / (name + (".cmd" if tablerond.IS_WIN else ""))
-            exe.write_text("@echo 1.2.3\n" if tablerond.IS_WIN else "#!/bin/sh\necho 1.2.3\n", encoding="utf-8")
+            exe = Path(tmp) / (name + (".cmd" if config.IS_WIN else ""))
+            exe.write_text("@echo 1.2.3\n" if config.IS_WIN else "#!/bin/sh\necho 1.2.3\n", encoding="utf-8")
             exe.chmod(0o755)
             import os
             old = os.environ.get("PATH", "")
             os.environ["PATH"] = tmp + os.pathsep + old
             try:
-                found = tablerond.find_candidates(name)
+                found = clis.find_candidates(name)
             finally:
                 os.environ["PATH"] = old
             self.assertEqual([p.resolve() for p in found], [exe.resolve()])
-            self.assertEqual(tablerond.probe_version(found[0]), (1, 2, 3))
+            self.assertEqual(clis.probe_version(found[0]), (1, 2, 3))
 
 
 class UsageTest(unittest.TestCase):
@@ -410,10 +577,10 @@ class UsageTest(unittest.TestCase):
                 {"input_tokens": 2, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 500, "output_tokens": 10}]},
              "modelUsage": {"claude-opus-x": {"contextWindow": 1000000}}},
         ]
-        result, model, limits = tablerond.parse_claude_stream("noise\n" + "\n".join(json.dumps(x) for x in lines))
+        result, model, limits = usage.parse_claude_stream("noise\n" + "\n".join(json.dumps(x) for x in lines))
         self.assertEqual(result["result"], "ok")
         self.assertEqual([(w["minutes"], w["used"]) for w in limits["windows"]], [(300, 43.0), (10080, 76.0)])
-        ctx = tablerond.claude_context(result, model)
+        ctx = usage.claude_context(result, model)
         self.assertEqual((ctx["used"], ctx["window"]), (1512, 1000000))
 
     def test_codex_rollout_gives_context_model_and_quota(self):
@@ -427,7 +594,7 @@ class UsageTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "rollout.jsonl"
             path.write_text("\n".join(json.dumps(e) for e in events), encoding="utf-8")
-            info = tablerond.parse_codex_rollout(path)
+            info = usage.parse_codex_rollout(path)
         self.assertEqual((info["used"], info["window"], info["model"]), (1000, 272000, "gpt-x"))
         self.assertEqual(info["limits"]["windows"][0]["used"], 35.0)
         self.assertEqual(info["limits"]["plan"], "plus")
@@ -438,17 +605,17 @@ class SettingsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "settings.json"
             path.write_text(json.dumps({"port": 9000, "codex": {"effort": "xhigh"}}), encoding="utf-8")
-            cfg = tablerond.load_settings(path)
+            cfg = config.load_settings(path)
         self.assertEqual(cfg["port"], 9000)
         self.assertEqual(cfg["codex"]["effort"], "xhigh")
         self.assertEqual(cfg["claude"]["model"], "opus")
-        self.assertEqual(tablerond.data_dir(None).parent if "TABLEROND_HOME" not in __import__("os").environ else None,
-                         tablerond.HOME if "TABLEROND_HOME" not in __import__("os").environ else None)
+        self.assertEqual(config.data_dir(None).parent if "TABLEROND_HOME" not in __import__("os").environ else None,
+                         config.HOME if "TABLEROND_HOME" not in __import__("os").environ else None)
 
     def test_system_language_is_ru_or_en(self):
-        self.assertIn(tablerond.system_language(), ("ru", "en"))
-        self.assertTrue(tablerond.has_owner_mark("x\nВОПРОС ВЛАДЕЛЬЦУ: ?"))
-        self.assertTrue(tablerond.has_owner_mark("QUESTION FOR USER: ?"))
+        self.assertIn(i18n.system_language(), ("ru", "en"))
+        self.assertTrue(i18n.has_owner_mark("x\nВОПРОС ВЛАДЕЛЬЦУ: ?"))
+        self.assertTrue(i18n.has_owner_mark("QUESTION FOR USER: ?"))
 
 
 if __name__ == "__main__":

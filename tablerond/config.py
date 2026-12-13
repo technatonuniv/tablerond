@@ -1,0 +1,88 @@
+"""Settings, paths and limits shared by every module. Settings are portable: data/settings.json next to
+the program unless TABLEROND_HOME or --data says otherwise; nothing is written to the user profile.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import threading
+from pathlib import Path
+
+
+VERSION = "0.5.0"
+# The program folder (one level above this package): web/ and the portable data/ live there.
+HOME = Path(__file__).resolve().parent.parent
+WEB = HOME / "web"
+IS_WIN = os.name == "nt"
+BUILTIN = ("claude", "codex")
+AGENT_IDS = BUILTIN  # kept for compatibility: the built-in participants
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+MODES = ("discuss", "blind", "ask")
+DEFAULTS: dict = {
+    "port": 8765,
+    "max_run": 10,
+    "turn_timeout_minutes": 25,
+    "context_reset": 0.8,
+    "chat_dir": ".tablerond",
+    "first": "claude",
+    "mode": "discuss",
+    "members": ["claude", "codex"],
+    "web": False,
+    "brief": False,
+    "projects": [],
+    "claude": {"exe": "", "model": "opus", "effort": "high"},
+    "codex": {"exe": "", "model": "", "effort": "high"},
+    "custom_agents": [],
+    "custom_defaults": {},
+    "daily_limits": {},
+}
+
+
+CFG: dict = {}
+SETTINGS_PATH: Path | None = None
+SETTINGS_LOCK = threading.Lock()
+SAFE_VALUE = re.compile(r"^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$")  # model / effort values passed to a CLI
+SAFE_ID = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
+MAX_TEXT_ATTACHMENT = 300_000
+MAX_IMAGE = 5_000_000
+GENERIC_HISTORY_CHARS = 60_000
+
+
+def data_dir(override: str | None = None) -> Path:
+    return Path(override or os.environ.get("TABLEROND_HOME") or HOME / "data").expanduser().resolve()
+
+
+def load_settings(path: Path) -> dict:
+    """Defaults, overridden by the settings file (dict sections merge per key)."""
+    cfg = json.loads(json.dumps(DEFAULTS))
+    if path.exists():
+        try:
+            user = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            user = {}
+        for key, value in user.items():
+            if isinstance(value, dict) and isinstance(cfg.get(key), dict):
+                cfg[key].update(value)
+            else:
+                cfg[key] = value
+    return cfg
+
+
+def save_settings() -> None:
+    if not SETTINGS_PATH:
+        return
+    with SETTINGS_LOCK:
+        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        tmp = SETTINGS_PATH.with_suffix(".tmp")
+        keep = {k: CFG[k] for k in DEFAULTS if k in CFG}
+        tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, SETTINGS_PATH)
+
+
+def write_json(path: Path, data) -> None:
+    """Atomic write: a crash never leaves half a file."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
