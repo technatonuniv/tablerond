@@ -579,7 +579,7 @@ class Chat:
                     files = self.work_result(who)
                     if files:
                         self.add(who, tr(self.lang, "attachment") + ": work.diff", kind="work", attachments=files)
-                        self.system("work_ready", branch=self.state["work"]["branch"], stat=self.state["work"]["stat"])
+                        self.work_ready()
                 # an expired sign-in is the usual cause: show the real state next to the participant
                 threading.Thread(target=refresh_auth, args=(base_of(who), self.on_change), daemon=True).start()
                 continue
@@ -587,7 +587,7 @@ class Chat:
                 files = self.work_result(who)
                 self.add(who, reply or "", kind="work", attachments=files)
                 if files:
-                    self.system("work_ready", branch=self.state["work"]["branch"], stat=self.state["work"]["stat"])
+                    self.work_ready()
                 continue
             with self.lock:
                 self.state["seen"][who] = t["upto"]
@@ -663,8 +663,15 @@ class Chat:
             w["status"] = "empty"
             self.system("work_empty", who=self.name(who))
             return []
-        w.update(status="ready", stat=stat[-3000:])
+        w["stat"] = stat[-3000:]
         return save_attachments(self.dir, [{"kind": "text", "name": "work.diff", "content": work.shown(text)}])
+
+    def work_ready(self) -> None:
+        """Only now, after the reply with the diff is in the chat, may the user keep, apply or drop the changes."""
+        w = self.state["work"]
+        with self.lock:
+            w["status"] = "ready"
+        self.system("work_ready", branch=w["branch"], stat=w["stat"])
 
     def resolve_work(self, action: str) -> None:
         """The user's decision on the changes: keep the branch, apply them to the working folder, or drop them."""

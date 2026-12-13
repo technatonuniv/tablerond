@@ -17,6 +17,8 @@ Security review fixes:
 - Files inside `.git` (where remote URLs may hold credentials) cannot be attached.
 - Session ids read from CLI output are checked before they are used on a command line.
 - An unknown charset of a fetched page no longer fails the request.
+- Work mode: changes become ready for keep / apply / drop only after the reply with the diff is in the chat
+  (before, there was a short moment when they could be applied unseen).
 
 ## 0.6.0 — 2026-12-13
 
