@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-  Opens CC-CHAT in the browser; starts its server in a minimized window when it is not running.
+  Opens Tablerond in the browser; starts its server in a minimized window when it is not running.
 .EXAMPLE
-  .\Start-CC-Chat.ps1
+  .\Start-Tablerond.ps1
 .EXAMPLE
-  .\Start-CC-Chat.ps1 -Project C:\code\my-app
+  .\Start-Tablerond.ps1 -Project C:\code\my-app
 .EXAMPLE
-  .\Start-CC-Chat.ps1 -Demo
+  .\Start-Tablerond.ps1 -Demo
 #>
 param(
     [string]$Project,
@@ -23,7 +23,7 @@ if (-not $python) {
     Read-Host 'Press Enter to close'
     exit 1
 }
-$arguments = @('-I', "`"$(Join-Path $PSScriptRoot 'cc_chat.py')`"", '--open')
+$arguments = @('-I', "`"$(Join-Path $PSScriptRoot 'tablerond.py')`"", '--open')
 if ($Project) { $arguments += @('--project', "`"$Project`"") }
 if ($Port) { $arguments += @('--port', $Port) }
 if ($Demo) { $arguments += '--demo' }

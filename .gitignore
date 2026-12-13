@@ -4,6 +4,6 @@ __pycache__/
 data/
 # Old transcripts of version 0.2 (personal notes)
 discussions/
-# Chat materials when CC-CHAT itself is opened as a project
-.cc-chat/
+# Chat materials when Tablerond itself is opened as a project
+.tablerond/
 *.tmp

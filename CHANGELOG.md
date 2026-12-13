@@ -1,9 +1,30 @@
 # Changelog
 
+## 0.4.0 — 2026-12-13
+
+- Renamed to **Tablerond** (a round table for AI agents): `tablerond.py`, `Start-Tablerond.*`, chat folder
+  `.tablerond/`, `TABLEROND_HOME`.
+- Modes: *discussion*, *blind round* (independent answers first, then discussion), *ask all* (every message
+  answered by each participant independently). Independent answers run in parallel.
+- Live replies: the text as it is written and what the participant reads or runs (Claude partial messages,
+  Codex `--json` events).
+- Summary on request or when everyone writes `AGREED`; saved to `summary.md`. Pause when everyone writes `PASS`.
+- Decisions bar (lines `DECISION:`), pinned messages, quote into the reply, `@name` addressing, **Answer now**,
+  **Answer again** (the old reply is marked replaced).
+- Economy: brief replies, daily call limit per participant (`data/usage.json`).
+- Attachments: text files, images (Claude reads the file, Codex gets `--image`), web pages fetched from public
+  addresses only. Web search per chat (Claude `WebSearch WebFetch`, Codex `--search`).
+- Search across chats, export as Markdown or JSON, drafts kept in the browser.
+- Other CLIs as participants (command, stdin or argument, text or JSON answer, model flag), a Gemini preset and
+  a **Test** button; a chat can have one to many participants.
+- First-run privacy notice.
+- `chat.json` format 2: `members`, `mode`, `phase`, `web`, `brief`, `queue`, `pins`; messages may carry `kind`,
+  `attachments`, `addressed`, `superseded`. Chats saved by 0.3 in `.cc-chat/` are no longer listed.
+
 ## 0.3.0 — 2026-12-13
 
 - Projects: add folders on the page (native dialog or path); chats are grouped under their project.
-- Chat materials are stored inside the project, in `.cc-chat/<chat>/` (`chat.json`, `transcript.md`).
+- Chat materials are stored inside the project, in `.tablerond/<chat>/` (`chat.json`, `transcript.md`).
 - History: open any saved chat; a message or **Continue** resumes a stopped chat with the same sessions,
   also after a restart. Several chats can run at once.
 - Model and effort for each participant, per chat and as defaults; changes apply from the next reply.

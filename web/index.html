@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>CC-CHAT</title>
+<title>Tablerond</title>
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <script src="/app.js" defer></script>
@@ -13,10 +13,11 @@
 <div class="app" id="app">
   <aside class="side" id="side" aria-label="Projects and chats">
     <div class="side-head">
-      <a class="brand" href="#/"><img src="/icon.svg" alt="" width="20" height="20"><span>CC-CHAT</span></a>
+      <a class="brand" href="#/"><img src="/icon.svg" alt="" width="20" height="20"><span>Tablerond</span></a>
       <button class="icon-btn hide-wide" id="side-close" type="button" data-i18n-label="close"></button>
     </div>
     <button class="btn primary block" id="new-chat" type="button"></button>
+    <div class="search-box"><span id="search-icon"></span><input id="search" type="search" autocomplete="off" spellcheck="false"></div>
     <nav class="tree" id="tree"></nav>
     <div class="side-foot">
       <button class="btn ghost block" id="add-project" type="button"></button>
