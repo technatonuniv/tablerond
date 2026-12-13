@@ -1,0 +1,27 @@
+# Development rules
+
+For people and AI agents (Claude, Codex) working on CC-CHAT.
+
+- **Language.** Talk to the maintainer in the language they write in. Code identifiers, commit messages and
+  developer docs (`docs/`, `CHANGELOG.md`, this file) are in English. User docs exist in two languages:
+  `README.md` and `README.ru.md` — change both. Interface strings exist in both languages (`web/app.js` `I18N`,
+  `cc_chat.py` `TEXT` and `RULES`) — add both.
+- **Standard library only.** No dependencies, no build step, nothing loaded from the internet by the page.
+  The server is one file, `cc_chat.py`, while it still reads as a whole; split it into modules when it gets
+  tight, updating `docs/ARCHITECTURE.md`.
+- **Portable and cross-platform.** Settings stay in `data/` next to the program (or `CC_CHAT_HOME`); never
+  write to the user profile. Every change must work on Windows, macOS and Linux.
+- **Security.** The server listens on `127.0.0.1` only; `Host` must be our own; POST with a foreign `Origin` →
+  403; participants run with read-only tools; values passed to a CLI are validated. Weakening any of this needs
+  a separate decision of the maintainer.
+- **Privacy.** Nothing personal goes into the repository: no real paths, names, e-mails, account data or
+  transcripts. `data/`, `discussions/` and `.cc-chat/` are ignored; keep it that way.
+- **Quota.** Tests never call models: they use stand-in participants (`cc_chat.AGENTS`). Try the page with
+  `--demo`. A live check with real models — short (one or two replies, "answer in one sentence") and only when
+  the `claude`/`codex` invocation changes.
+- **Before a commit:** `python -m unittest discover -s tests -v`; `node --check web/app.js` if Node is at hand;
+  for `.ps1` — parses without errors in PowerShell 7 and 5.1 (UTF-8 with BOM, CRLF); `.cmd` — ASCII only;
+  `.sh` — LF.
+- **Docs are part of the change:** README (both languages), `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` (remove
+  or mark what is done), `CHANGELOG.md`.
+- **Git:** branch `main`. Pushing, creating remotes or releases — only with the maintainer's permission.

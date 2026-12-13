@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>CC-CHAT</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="Projects and chats">
+    <div class="side-head">
+      <a class="brand" href="#/"><img src="/icon.svg" alt="" width="20" height="20"><span>CC-CHAT</span></a>
+      <button class="icon-btn hide-wide" id="side-close" type="button" data-i18n-label="close"></button>
+    </div>
+    <button class="btn primary block" id="new-chat" type="button"></button>
+    <nav class="tree" id="tree"></nav>
+    <div class="side-foot">
+      <button class="btn ghost block" id="add-project" type="button"></button>
+      <div class="foot-row">
+        <label class="sr" for="lang-select" data-i18n="language"></label>
+        <select id="lang-select" class="mini-select"></select>
+        <span class="faint" id="version"></span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="bar" id="bar"></header>
+    <div class="offline" id="offline" hidden></div>
+    <section class="view" id="view"></section>
+  </main>
+
+  <aside class="panel" id="panel" aria-label="Participants"></aside>
+  <div class="scrim" id="scrim"></div>
+</div>
+
+<dialog id="project-dialog" class="dialog">
+  <form method="dialog" id="project-form">
+    <h2 data-i18n="addProject"></h2>
+    <p class="muted" data-i18n="addProjectHint"></p>
+    <div class="field-row">
+      <input id="project-path" type="text" autocomplete="off" spellcheck="false">
+      <button class="btn" id="project-browse" type="button" data-i18n="browse"></button>
+    </div>
+    <p class="error" id="project-error" hidden></p>
+    <div class="dialog-actions">
+      <button class="btn ghost" value="cancel" type="submit" formnovalidate data-i18n="cancel"></button>
+      <button class="btn primary" id="project-add" type="button" data-i18n="add"></button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

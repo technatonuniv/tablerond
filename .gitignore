@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+# Portable settings and the project list (personal paths): never published
+data/
+# Old transcripts of version 0.2 (personal notes)
+discussions/
+# Chat materials when CC-CHAT itself is opened as a project
+.cc-chat/
+*.tmp
