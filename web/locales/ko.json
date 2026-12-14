@@ -18,6 +18,8 @@
     "forNew": "새 채팅 기본 설정",
     "model": "모델",
     "effort": "추론 강도",
+    "manualModel": "모델 ID 입력…",
+    "applyModel": "적용",
     "cliDefault": "CLI 기본값",
     "context": "컨텍스트",
     "cliPath": "CLI 경로",

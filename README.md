@@ -51,6 +51,7 @@ The demo simulates replies without an API key or model calls. File operations an
   Tablerond looks for them automatically. If a CLI is missing, press **Rescan**, then use the folder
   button beside its name to select the program or paste the full path. **Find automatically** clears
   a manual choice. The same setting applies to every seat, template and chat that uses that CLI.
+  Open **Model** to choose a model or enter its ID. Extra seats can use different models.
 - **Have an API key?** Choose **Add API**, select the provider and region, enter the model ID
   and check the destination before pasting your key. The [38 connection presets](docs/API_PROVIDERS.md)
   include OpenAI, Anthropic, Gemini, Kimi, GLM, Qwen, DeepSeek and OpenRouter.

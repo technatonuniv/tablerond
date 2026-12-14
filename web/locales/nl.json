@@ -18,6 +18,8 @@
     "forNew": "Standaard voor nieuwe chats",
     "model": "Model",
     "effort": "Denkinspanning",
+    "manualModel": "Model-ID invoeren…",
+    "applyModel": "Toepassen",
     "cliDefault": "Standaard van CLI",
     "context": "Context",
     "cliPath": "CLI-pad",

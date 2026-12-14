@@ -496,3 +496,6 @@ button.share-line:hover { border-color: var(--accent); }
 
 .cli-command > span { display: block; color: var(--muted); margin-bottom: 5px; }
 .cli-command input { direction: ltr; text-align: left; }
+
+.seat .seat-model { flex: 1 0 100%; min-width: 0; }
+.seat-model select { width: 100%; min-width: 0; }

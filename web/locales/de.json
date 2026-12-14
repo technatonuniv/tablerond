@@ -18,6 +18,8 @@
     "forNew": "Vorgaben für neue Chats",
     "model": "Modell",
     "effort": "Denkaufwand",
+    "manualModel": "Modell-ID eingeben…",
+    "applyModel": "Übernehmen",
     "cliDefault": "CLI-Standard",
     "context": "Kontext",
     "cliPath": "CLI-Pfad",

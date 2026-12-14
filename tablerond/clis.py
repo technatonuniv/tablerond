@@ -117,8 +117,8 @@ def detect_agent(who: str, *, override=None) -> dict:
             "verified": True, "name": tr("en", who), "has_effort": True, "has_model": True,
             "version": ".".join(map(str, version)) if version else None}
     if who == "claude":
-        info["models"] = [{"id": "opus", "name": "Opus (latest)"}, {"id": "sonnet", "name": "Sonnet (latest)"},
-                          {"id": "haiku", "name": "Haiku (latest)"}]
+        info["models"] = [{"id": "opus", "name": "Opus"}, {"id": "sonnet", "name": "Sonnet"},
+                          {"id": "haiku", "name": "Haiku"}]
         info["efforts"] = claude_efforts(str(exe)) if exe else ["low", "medium", "high", "xhigh", "max"]
         info["default_model"], info["default_effort"] = "", ""
     else:

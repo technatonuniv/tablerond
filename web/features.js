@@ -96,6 +96,48 @@ function cliSelect(label, sel) {
   return h('div', {class:'kv'}, h('span', {}, label), h('div', {class:'cli-file'}, sel, button));
 }
 
+// A datalist filters by the current value and hides the other models. Keep every choice visible.
+function modelOptions(info, current) {
+  const options = new Map([['', info.default_model ? t('cliDefault') + ' · ' + info.default_model : t('cliDefault')]]);
+  for (const m of info.models || []) if (m.id) options.set(m.id, m.name || m.id);
+  if (current && !options.has(current)) options.set(current, current);
+  return options;
+}
+
+function modelPatch(info, cfg, model) {
+  const next = (info.models || []).find(m => m.id === (model || info.default_model));
+  return next?.efforts?.length && cfg.effort && !next.efforts.includes(cfg.effort)
+    ? {model, effort: ''} : {model};
+}
+
+function modelSelect(info, cfg, save) {
+  const current = cfg.model || '';
+  const pick = h('select', {'aria-label': t('model'), dir:'auto'},
+    Array.from(modelOptions(info, current), ([id, label]) => h('option', {value:id, selected:id === current}, label)),
+    h('option', {value:'@manual'}, t('manualModel')));
+  pick.title = pick.selectedOptions[0].textContent;
+  pick.onchange = async () => {
+    if (pick.value !== '@manual') {
+      pick.disabled = true;
+      try { await save(modelPatch(info, cfg, pick.value)); }
+      finally { pick.disabled = false; }
+      return;
+    }
+    pick.value = current;
+    const field = h('input', {type:'text', dir:'ltr', 'aria-label':t('model'), value:current, maxlength:80,
+      spellcheck:'false', autocomplete:'off', required:true, pattern:'[A-Za-z0-9][A-Za-z0-9_.\\-\\[\\]:\\/@]{0,79}'});
+    const dlg = modal(t('manualModel'), field, [{label:t('applyModel'), cls:'primary', run: async () => {
+      field.value = field.value.trim();
+      if (!field.reportValidity()) return false;
+      return save(modelPatch(info, cfg, field.value));
+    }}]);
+    field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); dlg.querySelector('.primary').click(); } };
+    field.focus();
+    field.select();
+  };
+  return pick;
+}
+
 // --- seats and roles (new-chat form) -----------------------------------------------------------------------------
 // A chat may seat one CLI twice: the second seat is "claude~2". The server gives every seat its own session.
 const ROLE_IDS = ['critic', 'architect', 'tester', 'pragmatist', 'security'];
@@ -123,6 +165,7 @@ function roleSelect(value, set) {
 // The participant list of the new-chat form: a checkbox per CLI, a role per seat, "+" for a second seat.
 function seatsEditor(f, order, rerender) {
   f.roles = f.roles || {};
+  for (const id of Object.keys(f.seatChoices || {})) if (!f.members.includes(id)) delete f.seatChoices[id];
   const setRole = w => r => { if (r) f.roles[w] = r; else delete f.roles[w]; rerender(); };
   const rows = [];
   for (const a of order) {
@@ -140,7 +183,17 @@ function seatsEditor(f, order, rerender) {
     for (const seat of f.members.filter(m => m !== a && baseOf(m) === a)) {
       rows.push(h('div', { class: `seat sub ${tone(a)}` }, h('span', { class: 'member' }, h('span', { class: 'swatch' }), h('span', {}, who(seat))),
         roleSelect(f.roles[seat] || '', setRole(seat)),
-        iconBtn('x', t('removeSeat'), () => { f.members = f.members.filter(x => x !== seat); delete f.roles[seat]; rerender(); })));
+        iconBtn('x', t('removeSeat'), () => {
+          f.members = f.members.filter(x => x !== seat); delete f.roles[seat];
+          if (f.seatChoices) delete f.seatChoices[seat];
+          rerender();
+        }),
+        !info.api && info.has_model ? h('label', {class:'kv seat-model'}, h('span', {}, t('model')),
+          modelSelect(info, seatAgents([seat])[seat], patch => {
+            f.seatChoices ||= {};
+            f.seatChoices[seat] = {...f.seatChoices[seat], ...patch};
+            rerender();
+          })) : null));
     }
   }
   return h('div', { class: 'seats' }, rows);

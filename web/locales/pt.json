@@ -18,6 +18,8 @@
     "forNew": "Predefinições para novas conversas",
     "model": "Modelo",
     "effort": "Esforço",
+    "manualModel": "Introduzir ID do modelo…",
+    "applyModel": "Aplicar",
     "cliDefault": "Predefinição da CLI",
     "context": "Contexto",
     "cliPath": "Caminho da CLI",

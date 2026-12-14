@@ -18,6 +18,8 @@
     "forNew": "По умолчанию для новых чатов",
     "model": "Модель",
     "effort": "Эфорт",
+    "manualModel": "Ввести ID модели…",
+    "applyModel": "Применить",
     "cliDefault": "как в CLI",
     "context": "Контекст",
     "cliPath": "Путь к CLI",

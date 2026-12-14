@@ -6,6 +6,7 @@ The open items below are ideas for future versions.
 
 Desktop discovery checks Windows user and system paths and Codex Desktop installations.
 A shared file picker covers built-in and custom CLI participants, including the Gemini preset.
+Model dropdowns include manual entry and a separate model choice for additional seats.
 
 ## Implemented for 0.8.1
 

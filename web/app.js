@@ -543,7 +543,7 @@ function renderNew() {
     f.draftProject = f.project;
     f.topic = drafts.get(newKey(f.project)) || '';
     f.changes = null;
-    f.roles = {};
+    f.roles = {}; f.seatChoices = {};
   }
   const d = (S.meta && S.meta.defaults) || {};
   const order = (S.meta && S.meta.order) || BUILTIN;
@@ -627,7 +627,7 @@ function refreshNewProjects() {
 // Model and effort for every seat: a second seat starts with the defaults of its CLI.
 function seatAgents(members) {
   const out = {};
-  for (const m of members) out[m] = Object.assign({}, S.meta.defaults.agents[String(m).split('~')[0]] || {});
+  for (const m of members) out[m] = {...S.meta.defaults.agents[baseOf(m)], ...S.newForm.seatChoices?.[m]};
   return out;
 }
 function agentProblems(members, mode) {
@@ -672,7 +672,7 @@ async function startChat() {
     if (drafts.get(draftKey) === f.topic) setDraft(draftKey, '');
     if (S.newForm.project !== f.project || S.route.kind !== 'new') return;
     if (S.newForm.topic === f.topic) S.newForm.topic = '';
-    S.newForm.changes = null; S.newForm.roles = {};
+    S.newForm.changes = null; S.newForm.roles = {}; S.newForm.seatChoices = {};
     stickToBottom = true;
     go(chatHash(r.chat));
   } catch (e) { fail(e); btn.disabled = false; }
@@ -769,17 +769,12 @@ function agentCard(a, cfg, usage, inChat) {
       info.custom && !inChat ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => removeCli(a) }, t('removeCli')) : null));
 
   const models = info.models || [];
-  const listId = 'models-' + a;
   const role = inChat && c && c.roles && c.roles[a];
   const parts = [head, role ? h('div', { class: 'faint' }, `${t('role')}: ${roleLabel(role)}`) : null, authBlock(base)];
   const save = patch => saveAgent(a, patch, inChat);
   const known = models.find(m => m.id === (cfg.model || info.default_model));
   if (info.has_model !== false) {
-    const modelIn = h('input', { type: 'text', list: listId, value: cfg.model || '', spellcheck: 'false', autocomplete: 'off',
-      placeholder: info.default_model ? `${t('cliDefault')}: ${info.default_model}` : t('cliDefault'), 'aria-label': t('model') });
-    modelIn.addEventListener('change', () => save({ model: modelIn.value.trim() }));
-    parts.push(h('datalist', { id: listId }, models.map(m => h('option', { value: m.id }, m.name !== m.id ? m.name : null))),
-      h('label', { class: 'kv' }, h('span', {}, t('model')), modelIn));
+    parts.push(h('label', { class: 'kv' }, h('span', {}, t('model')), modelSelect(info, cfg, save)));
   }
   if (info.has_effort !== false) {
     const efforts = (known && known.efforts && known.efforts.length ? known.efforts : info.efforts) || [];
@@ -863,14 +858,18 @@ function customForm() {
 async function saveAgent(a, patch, inChat) {
   try {
     if (inChat) {
-      await api('/api/chat/settings', { chat: S.route.key, agents: { [a]: patch } });
-      Object.assign(S.chat.agents[a] = S.chat.agents[a] || {}, patch);
+      const chat = S.route.key;
+      await api('/api/chat/settings', { chat, agents: { [a]: patch } });
+      if (!S.chat || S.route.key !== chat) return true;
+      S.chat.agents[a] = {...S.chat.agents[a], ...patch};
     } else {
-      S.meta.defaults.agents[a] = Object.assign(S.meta.defaults.agents[a] || {}, patch);
-      await api('/api/defaults', { agents: S.meta.defaults.agents });
+      await api('/api/defaults', { agents: { [a]: patch } });
+      S.meta.defaults.agents[a] = {...S.meta.defaults.agents[a], ...patch};
     }
+    if (!inChat && S.route.kind === 'new' && S.newForm.members?.some(m => m.startsWith(a + '~'))) renderNew();
     S.panelSig = ''; renderPanel(true);
-  } catch (e) { fail(e); }
+    return true;
+  } catch (e) { renderPanel(true); fail(e); return false; }
 }
 function chatSetting(patch) { return api('/api/chat/settings', Object.assign({ chat: S.route.key }, patch)).then(() => poll(true), fail); }
 function renderPanel(force) {

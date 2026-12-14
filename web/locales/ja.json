@@ -18,6 +18,8 @@
     "forNew": "新しいチャットの初期設定",
     "model": "モデル",
     "effort": "推論の強度",
+    "manualModel": "モデル ID を入力…",
+    "applyModel": "適用",
     "cliDefault": "CLI の既定値",
     "context": "コンテキスト",
     "cliPath": "CLI のパス",

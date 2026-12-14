@@ -150,7 +150,17 @@ class LocalTest(Base):
     def test_cli_changes_and_file_dialog_require_both_proofs(self):
         for url in ("/api/agents/path", "/api/pick-cli"):
             for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):
-                self.assertEqual(self.get(url, headers, {"agent": "codex", "path": ""})[0], 403)
+                # The server rejects headers before reading the body. Send both together to avoid a
+                # Windows TCP reset when a second send races the server closing a rejected connection.
+                body = b'{"agent":"codex","path":""}'
+                fields = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json",
+                          "Content-Length": str(len(body)), **headers}
+                head = f"POST {url} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items())
+                with socket.create_connection(("127.0.0.1", self.port), timeout=4) as conn:
+                    conn.sendall(head.encode("ascii") + b"\r\n" + body)
+                    with http.client.HTTPResponse(conn) as response:
+                        response.begin()
+                        self.assertEqual(response.status, 403)
 
     def test_api_settings_are_private_and_never_serialize_the_key(self):
         from tablerond import providers, api_client

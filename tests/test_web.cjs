@@ -175,6 +175,13 @@ async function testApiConsent() {
   for (const id of ['codex', 'codex~2', 'other']) assert.equal(run("canChooseCli('" + id + "')"), true);
   for (const id of ['cloud', 'missing', 'old']) assert.equal(run("canChooseCli('" + id + "')"), false);
   assert.equal(run("S.meta.demo=true; canChooseCli('codex')"), false);
+  run("S.meta={defaults:{agents:{claude:{model:'opus',effort:'high'}}}}; S.newForm.seatChoices={'claude~2':{model:'sonnet'}}");
+  assert.equal(run("Object.values(seatAgents(['claude','claude~2'])).map(s=>s.model).join()"),'opus,sonnet');
+  sandbox.choices = {models:['opus','sonnet','haiku'].map(id=>({id}))};
+  assert.equal(run("Array.from(modelOptions(choices,'opus').keys()).join()"),',opus,sonnet,haiku');
+  assert.equal(run("Array.from(modelOptions(choices,'private-1').keys()).join()"),',opus,sonnet,haiku,private-1');
+  assert.equal(run("modelPatch({models:[{id:'m',efforts:['low']}]},{effort:'high'},'m').effort"),'');
+  assert.equal(run("modelPatch({models:[{id:'m',efforts:['high']}]},{effort:'high'},'m').effort"),undefined);
   sandbox.sample = '`<one>` ' + String.fromCharCode(0) + '0' + String.fromCharCode(0) + ' **two**';
   assert.equal(run("inline(sample)"), '<code>&lt;one&gt;</code> �0� <strong>two</strong>');
   await testApiConsent();

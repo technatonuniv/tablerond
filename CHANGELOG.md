@@ -5,6 +5,8 @@
 - Find Codex Desktop and standalone installations even when the Windows launcher inherited an outdated PATH.
 - Pick a trusted program or paste its path for Claude Code, Codex, Gemini and custom CLIs.
   One choice covers every seat, role and chat. Switch back to automatic discovery at any time.
+- See every listed CLI model in a dropdown, choose different models for extra seats before a chat,
+  or type an exact model ID. Claude lists Opus, Sonnet and Haiku.
 - Test CLI discovery and switching outside demo mode in the actual installed and portable apps.
 
 ## 0.8.1 — 2026-12-14

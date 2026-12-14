@@ -18,6 +18,8 @@
     "forNew": "新聊天的預設設定",
     "model": "模型",
     "effort": "推理強度",
+    "manualModel": "輸入模型 ID…",
+    "applyModel": "套用",
     "cliDefault": "CLI 預設值",
     "context": "上下文",
     "cliPath": "CLI 路徑",

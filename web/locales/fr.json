@@ -18,6 +18,8 @@
     "forNew": "Réglages par défaut des nouvelles conversations",
     "model": "Modèle",
     "effort": "Effort",
+    "manualModel": "Saisir l’identifiant du modèle…",
+    "applyModel": "Appliquer",
     "cliDefault": "Valeur par défaut de la CLI",
     "context": "Contexte",
     "cliPath": "Chemin de la CLI",

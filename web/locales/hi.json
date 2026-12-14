@@ -18,6 +18,8 @@
     "forNew": "नई चैट की डिफ़ॉल्ट सेटिंग",
     "model": "मॉडल",
     "effort": "विचार का स्तर",
+    "manualModel": "मॉडल आईडी दर्ज करें…",
+    "applyModel": "लागू करें",
     "cliDefault": "CLI की डिफ़ॉल्ट सेटिंग",
     "context": "संदर्भ",
     "cliPath": "CLI का पथ",

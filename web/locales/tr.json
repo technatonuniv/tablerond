@@ -18,6 +18,8 @@
     "forNew": "Yeni sohbetler için varsayılanlar",
     "model": "Model",
     "effort": "Akıl yürütme düzeyi",
+    "manualModel": "Model kimliğini gir…",
+    "applyModel": "Uygula",
     "cliDefault": "CLI varsayılanı",
     "context": "Bağlam",
     "cliPath": "CLI yolu",

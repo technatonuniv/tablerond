@@ -18,6 +18,8 @@
     "forNew": "Стандартні налаштування нових чатів",
     "model": "Модель",
     "effort": "Глибина міркування",
+    "manualModel": "Ввести ID моделі…",
+    "applyModel": "Застосувати",
     "cliDefault": "Як у CLI",
     "context": "Контекст",
     "cliPath": "Шлях до CLI",

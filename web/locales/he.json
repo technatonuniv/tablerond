@@ -18,6 +18,8 @@
     "forNew": "ברירות מחדל לשיחות חדשות",
     "model": "מודל",
     "effort": "עומק החשיבה",
+    "manualModel": "הזנת מזהה מודל…",
+    "applyModel": "החלה",
     "cliDefault": "ברירת המחדל של ה־CLI",
     "context": "הקשר",
     "cliPath": "נתיב CLI",

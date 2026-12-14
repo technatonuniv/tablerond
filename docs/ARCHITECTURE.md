@@ -295,6 +295,12 @@ none). `save_plan` writes `PLAN.md` to the project root as a checklist and never
 `create_issues` runs `gh issue create` in the project once per task (at most 20), only after the user confirms on
 the page.
 
+## CLI model selection
+
+The model dropdown keeps the whole catalog visible, including the selected ID, CLI default and manual entry.
+Model changes clear an incompatible effort when the model declares its supported levels. Additional seats
+can override the base model for one new chat. Each active seat has its own settings.
+
 ## Discovery and sign-in
 
 `detect_all` runs in the background at start, on **Rescan** and when other CLIs change. For Claude and Codex:

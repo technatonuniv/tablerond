@@ -18,6 +18,8 @@
     "forNew": "Defaults for new chats",
     "model": "Model",
     "effort": "Effort",
+    "manualModel": "Enter model ID…",
+    "applyModel": "Apply",
     "cliDefault": "CLI default",
     "context": "Context",
     "cliPath": "CLI path",

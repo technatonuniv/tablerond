@@ -18,6 +18,8 @@
     "forNew": "Domyślne ustawienia nowych czatów",
     "model": "Model",
     "effort": "Intensywność rozumowania",
+    "manualModel": "Wpisz identyfikator modelu…",
+    "applyModel": "Zastosuj",
     "cliDefault": "Domyślne dla CLI",
     "context": "Kontekst",
     "cliPath": "Ścieżka do CLI",

@@ -18,6 +18,8 @@
     "forNew": "Impostazioni predefinite per le nuove chat",
     "model": "Modello",
     "effort": "Impegno",
+    "manualModel": "Inserisci ID modello…",
+    "applyModel": "Applica",
     "cliDefault": "Valore predefinito della CLI",
     "context": "Contesto",
     "cliPath": "Percorso CLI",
