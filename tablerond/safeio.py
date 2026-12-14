@@ -129,18 +129,32 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
                 regular(path)
             except FileNotFoundError:
                 pass
-        target = name.with_name(".tablerond-" + secrets.token_hex(16) + ".tmp") if replace else name
+        elif os.name == "nt":
+            # The Windows CRT can follow a dangling link even with O_CREAT | O_EXCL.
+            # Check the entry itself, then publish a sibling with a no-clobber rename.
+            try:
+                path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise FileExistsError(path)
+        staged = replace or os.name == "nt"
+        target = name.with_name(".tablerond-" + secrets.token_hex(16) + ".tmp") if staged else name
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
         fd = os.open(target, flags, 0o600, dir_fd=parent_fd)
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
-            if replace:
+            if staged:
                 if not os.path.samestat(before, directory(path.parent, root=root).lstat()):
                     raise ValueError("directory changed")
-                os.replace(target, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+                if replace:
+                    os.replace(target, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+                else:
+                    # Only Windows reaches this branch. POSIX rename would overwrite an existing entry.
+                    os.rename(target, name)
         except BaseException:
-            if replace and (parent_fd is not None or os.path.samestat(before, path.parent.lstat())):
+            if staged and (parent_fd is not None or os.path.samestat(before, path.parent.lstat())):
                 os.unlink(target, dir_fd=parent_fd)
             raise
 
@@ -149,8 +163,15 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
 def data_lock(path: Path):
     """Lock a stable sibling while other servers may atomically replace a shared JSON file."""
     directory(path.parent, create=True)
-    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(path, flags, 0o600)
+    # Do not let a dangling lock-file link create a file outside the private data directory.
+    try:
+        regular(path)
+    except FileNotFoundError:
+        try:
+            write_bytes(path, b"", replace=False)
+        except FileExistsError:
+            regular(path)  # another instance may have created the lock first
+    fd = os.open(path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0))
     try:
         if not os.path.samestat(regular(path), os.fstat(fd)):
             raise ValueError("changed lock file")

@@ -224,6 +224,37 @@ class SavedChats(Base):
                 runners.demo_agent("codex")(c, "demo")
         self.assertEqual(self.note.read_text(encoding="utf-8"), "outside fixture")
 
+    def test_lock_never_creates_a_file_through_an_existing_link(self):
+        lock = self.folder / "ledger.lock"
+        missing = self.outside / "missing.lock"
+        try:
+            lock.symlink_to(missing)
+        except OSError:
+            link_directory(lock, self.outside)
+        with self.assertRaises(ValueError):
+            with safeio.data_lock(lock):
+                self.fail("unexpected lock")
+        self.assertFalse(missing.exists())
+
+    def test_exclusive_write_never_replaces_a_competing_entry(self):
+        path = self.folder / "fresh.txt"
+        if os.name == "nt":
+            rename = os.rename
+
+            def concurrent_writer(source, dest):
+                self.assertEqual(dest, path)
+                path.write_bytes(b"first")
+                return rename(source, dest)
+
+            with patch.object(os, "rename", side_effect=concurrent_writer), self.assertRaises(FileExistsError):
+                safeio.write_bytes(path, b"second", replace=False)
+        else:
+            path.write_bytes(b"first")
+            with self.assertRaises(FileExistsError):
+                safeio.write_bytes(path, b"second", replace=False)
+        self.assertEqual(path.read_bytes(), b"first")
+        self.assertFalse(list(self.folder.glob(".tablerond-*.tmp")))
+
     def test_dangling_file_link_cannot_create_an_external_plan(self):
         plan = self.project / "PLAN.md"
         missing = self.outside / "missing.md"

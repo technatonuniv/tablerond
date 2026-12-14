@@ -388,6 +388,14 @@ a changed server, API consent, price display and file-selection callbacks that c
 reservations and an actual loopback stand-in. No provider account is used.
 
 
+### Exclusive file creation
+
+On Windows, the runtime's exclusive open can follow a dangling symlink. For create-only writes, check
+the destination with `lstat`, write a random sibling and publish it with the Windows
+[no-overwrite rename](https://docs.python.org/3.11/library/os.html#os.rename). On POSIX, use exclusive
+creation relative to the checked directory descriptor. Lock files use the same creation path before opening
+without `O_CREAT`. A handle must match the validated directory entry before it can be locked.
+
 ## Portable releases
 
 Run `python tools/package.py <new-directory>` from a clean checkout. It reads the committed Git tree,

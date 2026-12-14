@@ -12,6 +12,7 @@
   participant drawer on small screens.
 - Keep patch permissions intact when shortening filenames. Check the current access rules again after
   connecting. Limit memory use when reading long discussions and isolate damaged chat files.
+- Refuse dangling file links when saving a plan or creating a lock file, including on Windows with Python 3.11.
 - Ship portable Python packages for Windows, macOS and Linux with SHA-256 checksums.
 
 ### API connections (0.7.0 development work included in 0.8.0)
