@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "打开 Tablerond",
+    "desktopQuit": "退出",
+    "desktopFolder": "请选择可以保存 Tablerond 数据的文件夹。",
     "newChat": "新建聊天",
     "addProject": "添加项目",
     "addProjectHint": "选择一个文件夹供参与者读取。聊天资料会保存在该文件夹下的 {dir} 中。",

@@ -1,0 +1,22 @@
+Tablerond
+
+Extract the entire ZIP into a folder you can write to. Keep the runtime folder next to the launchers.
+Python is included. You only need the launcher for your computer.
+
+Windows 64-bit       Double-click Tablerond.exe
+macOS                Open Tablerond-macOS.command
+Linux x86-64         Open Tablerond-Linux
+
+If your file manager drops the executable flag on Linux, open a terminal in this folder and run
+chmod +x Tablerond-Linux
+./Tablerond-Linux
+
+Your browser opens automatically. Use the small launcher window to reopen the page or quit.
+Select ? in the browser for the guide. You can try simulated replies with the --demo option.
+
+The data folder holds your settings and private drafts. Chats stay inside their projects.
+Quit before moving the folder. Saved keys may need to be entered again on another computer
+or after a move. Never share your data folder or add it to a public repository.
+
+The ZIP contains no AI models. Connect a provider or choose an installed CLI or local model.
+Find the latest version at https://github.com/technatonuniv/tablerond/releases/latest

@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Abrir o Tablerond",
+    "desktopQuit": "Sair",
+    "desktopFolder": "Escolha uma pasta onde possa guardar os dados do Tablerond.",
     "newChat": "Nova conversa",
     "addProject": "Adicionar projeto",
     "addProjectHint": "Pasta que os participantes poderão ler. Os materiais da conversa ficam guardados em {dir} dentro desta pasta.",

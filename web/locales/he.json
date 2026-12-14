@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "פתיחת Tablerond",
+    "desktopQuit": "יציאה",
+    "desktopFolder": "יש לבחור תיקייה שאפשר לשמור בה נתוני Tablerond.",
     "newChat": "שיחה חדשה",
     "addProject": "הוספת פרויקט",
     "addProjectHint": "תיקייה שהמשתתפים יקראו את תוכנה. חומרי השיחה יישמרו בתוכה, תחת {dir}.",

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.1 — 2026-12-14
+
+- Launch Tablerond without installing Python. Get the Windows installer, a Mac disk image or the
+  Linux AppImage. The portable ZIP includes Windows, Intel and Apple silicon Macs, and Linux.
+- Reopen the browser or quit from the small launcher window. The Windows installer offers a desktop
+  shortcut. The portable copy keeps its data beside the launchers.
+- Give the launcher, installer and browser tab a matching pair of speech bubbles.
+
 ## 0.8.0 — 2026-12-14
 
 - Optionally remember API keys with Windows DPAPI, macOS Keychain or Linux Secret Service. Session-only

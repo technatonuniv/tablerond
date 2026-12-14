@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Tablerond 열기",
+    "desktopQuit": "종료",
+    "desktopFolder": "Tablerond 데이터를 저장할 수 있는 폴더를 선택하세요.",
     "newChat": "새 채팅",
     "addProject": "프로젝트 추가",
     "addProjectHint": "참여자가 읽을 폴더를 선택하세요. 채팅 자료는 이 폴더 안의 {dir}에 저장됩니다.",

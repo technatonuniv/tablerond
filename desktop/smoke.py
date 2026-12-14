@@ -1,0 +1,89 @@
+"""Start a packaged launcher with no Python on PATH. Use a disposable folder and simulated replies."""
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def check(executable, version, root):
+    root = root.resolve()
+    project = root / "Project № 1"
+    project.mkdir()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "TABLEROND_", "VIRTUAL_ENV"))}
+    env["PATH"] = str(root)
+    env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
+    command = [str(executable), "--demo", "--no-browser", "--port", str(port)]
+    if executable.name == "Tablerond":
+        # A mounted DMG is read-only. Users copy its app to a writable folder.
+        command.extend(["--data", str(root / "data")])
+    data = root / "data" if "--data" in command else executable.parent / "data"
+    assert not data.exists(), "Use a fresh installation for each test"
+    proc = subprocess.Popen(command, cwd=root, env=env, start_new_session=os.name != "nt")
+    headers = {}
+
+    def request(url, body=None, expected=200):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request("GET" if body is None else "POST", url, None if body is None else json.dumps(body), headers)
+            reply = conn.getresponse()
+            assert reply.status == expected, (url.split("?")[0], reply.status)
+            if reply.getheader("Set-Cookie"):
+                headers["Cookie"] = reply.getheader("Set-Cookie").split(";")[0]
+            return reply.read()
+        finally:
+            conn.close()
+
+    try:
+        keyfile = data / f"session-{port}.key"
+        deadline = time.monotonic() + 50
+        while not keyfile.is_file():
+            assert proc.poll() is None, f"launcher exited with {proc.returncode}"
+            assert time.monotonic() < deadline, "launcher did not start"
+            time.sleep(0.2)
+        key = keyfile.read_bytes().strip()
+        request("/api/meta", expected=403)
+        proof = hmac.digest(key, b"static-ui", "sha256").hex()
+        assert b"Tablerond" in request("/?open=" + proof)
+        headers.update({"X-Tablerond-Key": hmac.digest(key, b"private-api", "sha256").hex(),
+                        "Content-Type": "application/json"})
+        meta = json.loads(request("/api/meta"))
+        assert meta["demo"] and meta["version"] == version and len(meta["languages"]) == 18
+        for code in meta["languages"]:
+            guide = json.loads(request("/api/guide?lang=" + code))["text"]
+            assert guide.startswith("# ") and "--demo" in guide and "python run.py" not in guide
+            assert json.loads(request("/api/locale?lang=" + code))["ui"]["desktopOpen"]
+        for file in ("app.js", "session.js", "providers.js", "guide.js", "features.js", "app.css", "icon.svg"):
+            assert request("/" + file)
+        pid = json.loads(request("/api/projects/add", {"path": str(project)}))["project"]["id"]
+        cid = json.loads(request("/api/chats/new", dict(project=pid, topic="Demo", mode="ask",
+                                                         members=["codex"])))["chat"].split("/")[1]
+        state = project / ".tablerond" / cid / "chat.json"
+        for _ in range(80):
+            if any(m["who"] == "codex" for m in json.loads(state.read_bytes())["messages"]):
+                print(executable.name, version, "OK: isolated PATH, launch, access checks, 18 guides and demo turn")
+                return
+            time.sleep(0.2)
+        raise AssertionError("demo response missing")
+    finally:
+        if proc.poll() is None:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], check=True,
+                               stdout=subprocess.DEVNULL)
+            else:
+                os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(timeout=15)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        check(Path(sys.argv[1]).absolute(), sys.argv[2], Path(temp))

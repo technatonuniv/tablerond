@@ -13,7 +13,7 @@ from .room import Room
 from .server import already_running, serve
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None, *, desktop=None) -> None:
     parser = argparse.ArgumentParser(prog="tablerond",
                                      description="Tablerond: AI participants discuss your project, you moderate.")
     parser.add_argument("--data", help="Settings folder (default: ./data next to the program, or $TABLEROND_HOME)")
@@ -22,7 +22,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--open", action="store_true", help="Open the page in the browser")
     parser.add_argument("--version", action="version", version=f"Tablerond {VERSION}")
     parser.add_argument("--demo", action="store_true", help="Stand-in participants: try the page without using quota")
+    if desktop:
+        parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
+    if desktop:
+        args.open = not args.no_browser
     config.SETTINGS_PATH = data_dir(args.data) / "settings.json"
     CFG.clear()
     CFG.update(load_settings(config.SETTINGS_PATH))
@@ -43,21 +47,25 @@ def main(argv: list[str] | None = None) -> None:
         room.add_project(args.project)
     key = access.new_key()
     try:
-        server = serve(room, port, key=key)
+        server = serve(room, port, key=key, picker=desktop.pick if desktop else None)
     except OSError as error:
         raise SystemExit(f"Port {port} is busy ({error}). Use --port or change 'port' in {config.SETTINGS_PATH}.")
     threading.Thread(target=detect_all, args=(room.touch,), daemon=True).start()
-    page = access.save(port, key)
-    print(f"Tablerond {VERSION}: {access.launch_url(port, key)}\n(settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
-          flush=True)
-    if args.open:
-        webbrowser.open(page.as_uri())
     try:
+        page = access.save(port, key)
+        if desktop:
+            desktop.run(page, args.open)
+            return
+        print(f"Tablerond {VERSION}: {access.launch_url(port, key)}\n(settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
+              flush=True)
+        if args.open:
+            webbrowser.open(page.as_uri())
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
-        room.stop_all()
+        pass
     finally:
+        room.stop_all()
         server.shutdown()
         server.server_close()
         access.forget(port)

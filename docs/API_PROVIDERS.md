@@ -1,6 +1,6 @@
 # API connections
 
-This is the built-in catalog for Tablerond 0.8.0. Choose **Add API**, pick the entry matching your
+This is the built-in catalog for Tablerond 0.8.1. Choose **Add API**, pick the entry matching your
 credential and enter a text model ID from that service. The dialog shows the destination before saving.
 Each row links to provider documentation. These are integration targets. Availability depends on your
 account, model, region and the API version.

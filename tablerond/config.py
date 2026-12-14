@@ -7,14 +7,25 @@ import json
 import os
 import re
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
 from . import safeio
 
-VERSION = "0.8.0"
+VERSION = "0.8.1"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
+BUNDLED = bool(getattr(sys, "frozen", False))
+PORTABLE = HOME
+if BUNDLED:
+    exe = Path(sys.executable).resolve()
+    PORTABLE = exe.parent
+    if sys.platform == "darwin" and exe.parent.name == "MacOS" and exe.parents[1].name == "Contents":
+        HOME = exe.parents[1] / "Resources"
+        PORTABLE = exe.parents[3]
+    elif sys.platform.startswith("linux") and os.environ.get("APPIMAGE"):
+        PORTABLE = Path(os.environ["APPIMAGE"]).resolve().parent
 WEB = HOME / "web"
 IS_WIN = os.name == "nt"
 BUILTIN = ("claude", "codex")
@@ -54,11 +65,11 @@ GENERIC_HISTORY_CHARS = 60_000
 
 
 def data_dir(override: str | None = None) -> Path:
-    return Path(override or os.environ.get("TABLEROND_HOME") or HOME / "data").expanduser().resolve()
+    return Path(override or os.environ.get("TABLEROND_HOME") or PORTABLE / "data").expanduser().resolve()
 
 
 def storage() -> Path:
-    return SETTINGS_PATH.parent if SETTINGS_PATH else HOME / "data"
+    return SETTINGS_PATH.parent if SETTINGS_PATH else PORTABLE / "data"
 
 
 def chat_root(project: Path) -> Path:

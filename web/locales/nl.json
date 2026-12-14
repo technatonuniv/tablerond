@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Tablerond openen",
+    "desktopQuit": "Afsluiten",
+    "desktopFolder": "Kies een map waarin je Tablerond-gegevens kunt opslaan.",
     "newChat": "Nieuwe chat",
     "addProject": "Project toevoegen",
     "addProjectHint": "De deelnemers kunnen deze map lezen. Chatmateriaal wordt hierin opgeslagen in {dir}.",

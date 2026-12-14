@@ -1,0 +1,148 @@
+name: Build and verify standalone apps
+on: workflow_dispatch
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+  PYTHONDONTWRITEBYTECODE: '1'
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix: &platforms
+        include:
+          - {os: windows-2025, target: windows-x64}
+          - {os: ubuntu-22.04, target: linux-x64}
+          - {os: macos-15, target: macos-arm64}
+          - {os: macos-15-intel, target: macos-x64}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - id: version
+        shell: bash
+        run: |
+          version=$(python -c "from tablerond import VERSION;print(VERSION)" | tr -d '\r')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Freeze Python and the application
+        run: |
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 certifi==2026.11.20
+          python desktop/build.py out
+      - name: Install on a disposable Windows desktop and check the shortcut
+        if: runner.os == 'Windows'
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$env:VERSION" desktop\setup.iss
+          if ($LASTEXITCODE) { throw 'Inno Setup failed' }
+          $setup = (Get-Item out/stage/*-Setup.exe).FullName
+          $dest = Join-Path $env:RUNNER_TEMP 'Test Tablerond'
+          $install = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dest`"" -Wait -PassThru -WindowStyle Hidden
+          if ($install.ExitCode) { throw 'Installation failed' }
+          $link = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Tablerond.lnk'
+          if (!(Test-Path -LiteralPath $link)) { throw 'Missing shortcut' }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          if ($target -ne (Join-Path $dest 'Tablerond.exe')) { throw 'Unexpected target' }
+          python -I desktop/smoke.py $target $env:VERSION
+          if ($LASTEXITCODE) { throw 'Installed app failed' }
+          $remove = Start-Process -FilePath (Join-Path $dest 'unins000.exe') -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru -WindowStyle Hidden
+          if ($remove.ExitCode -or (Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath (Join-Path $dest 'data/settings.json'))) { throw 'Uninstall failed' }
+      - name: Build and mount the Mac disk image
+        if: runner.os == 'macOS'
+        run: |
+          mkdir disk
+          mv out/bundle/Tablerond.app disk/
+          cp LICENSE out/notices.txt disk/
+          plutil -replace CFBundleShortVersionString -string "$VERSION" disk/Tablerond.app/Contents/Info.plist
+          plutil -replace CFBundleVersion -string "$VERSION" disk/Tablerond.app/Contents/Info.plist
+          codesign --force --sign - disk/Tablerond.app
+          codesign --verify --deep --strict disk/Tablerond.app
+          dmg="out/stage/Tablerond-$VERSION-macOS-$(if [ "$(uname -m)" = arm64 ]; then echo arm64; else echo x64; fi).dmg"
+          hdiutil create -quiet -volname Tablerond -srcfolder disk -format UDZO "$dmg"
+          hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mounted" "$dmg"
+          trap 'hdiutil detach "$RUNNER_TEMP/mounted"' EXIT
+          python -I desktop/smoke.py "$RUNNER_TEMP/mounted/Tablerond.app/Contents/MacOS/Tablerond" "$VERSION"
+      - name: Build and start the Linux AppImage without FUSE
+        if: runner.os == 'Linux'
+        run: |
+          curl --retry 3 -fsSL https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o appimagetool
+          curl --retry 3 -fsSL https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o runtime
+          echo 'e8c1169c4af66c3184d7ee110713d4be04befe671fa358e2c1591ee840553b03  appimagetool' | sha256sum -c
+          echo '617aa77314d57c8b8e4fae9c3f0b35af7b30d5529cb69e98f64f92510ed98a46  runtime' | sha256sum -c
+          chmod +x appimagetool
+          cp out/notices.txt LICENSE out/AppDir/
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run --runtime-file runtime out/AppDir "out/stage/Tablerond-$VERSION-Linux-x64.AppImage"
+          cp out/stage/*.AppImage "$RUNNER_TEMP/"
+          xvfb-run -a python -I desktop/smoke.py "$RUNNER_TEMP"/*.AppImage "$VERSION"
+      - shell: bash
+        run: cp out/notices.txt out/stage/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.target }}
+          path: out/stage/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+      - name: Regression tests
+        run: |
+          node tests/test_web.cjs
+          python -m unittest discover -s tests -v
+  combine:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          path: native
+      - run: python3 desktop/combine.py native "${{ needs.build.outputs.version }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: release
+          path: release/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
+  portable:
+    needs: [build, combine]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix: *platforms
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release
+          path: download
+      - name: Test the actual ZIP from a different working directory
+        shell: bash
+        run: |
+          cd download
+          if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c SHA256SUMS.txt; else sha256sum -c SHA256SUMS.txt; fi
+          unzip -q *Portable.zip -d "Folder with spaces"
+          cd ..
+          dir="download/Folder with spaces/Tablerond"
+          case "$RUNNER_OS" in
+            Windows) python -I desktop/smoke.py "$dir/Tablerond.exe" "$VERSION" ;;
+            macOS) python -I desktop/smoke.py "$dir/Tablerond-macOS.command" "$VERSION" ;;
+            Linux) xvfb-run -a python -I desktop/smoke.py "$dir/Tablerond-Linux" "$VERSION" ;;
+          esac

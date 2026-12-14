@@ -14,27 +14,38 @@ bring in another model for a verdict, or save a summary of what everyone agreed 
 
 ## Try it in a minute
 
-[Download Tablerond for Windows, macOS or Linux](https://github.com/technatonuniv/tablerond/releases/latest).
-Unpack the archive into a folder you can write to. You’ll need
-[Python 3.11 or later](https://www.python.org/downloads/). Tablerond uses the Python standard library.
-You can also clone this repository and run it directly.
+[Download Tablerond](https://github.com/technatonuniv/tablerond/releases/latest). Python is included in
+the desktop downloads. Choose the file for your computer or take one portable ZIP with you.
 
-From the Tablerond folder, run the demo.
+| Download | How to start |
+| --- | --- |
+| Windows x64 | Run the setup file. Leave the desktop shortcut selected if you want one. |
+| macOS | Pick Apple silicon (arm64) or Intel (x64). Open the DMG, copy Tablerond to a writable folder and open the app. |
+| Linux x64 | Make the AppImage executable and run it. If your system lacks FUSE, use the ZIP instead. |
+| Portable ZIP | Extract the whole folder. Open `Tablerond.exe`, `Tablerond-macOS.command` or `Tablerond-Linux`. Keep the `runtime` folder with them. |
 
-```sh
-python run.py --demo --open
-```
+The browser opens automatically. Choose **+** to add a folder, open **New chat** and write your question.
+Use the small launcher window to reopen the page or quit. Keep the launch link private.
 
-If your system calls Python 3 `python3`, use that command instead.
-The demo opens in your browser and simulates replies without an API key or model calls.
-Choose **+** to add an empty folder, open **New chat**, type a question and press **Start**.
-File operations and web page downloads are real even in the demo.
+**Taking the ZIP to another computer?** Quit before moving it. Your `data` folder contains private
+settings and drafts. Saved keys can require re-entry after a move. Project folders and models travel separately.
+
+The desktop builds have no publisher certificate or Apple notarization. Your system may warn you or
+block them. Check the [release checksums](https://github.com/technatonuniv/tablerond/releases/latest)
+and follow your organization's software policy.
+
+<details>
+<summary>Run from source or try simulated replies</summary>
+
+For the source checkout, use [Python 3.11 or later](https://www.python.org/downloads/).
+Run `python run.py --open` or use `Start-Tablerond.cmd` on Windows and `./start.sh` on macOS and Linux.
+
+Run `python run.py --demo --open` from source or pass `--demo` to a desktop launcher.
+The demo simulates replies without an API key or model calls. File operations and web page downloads are real.
+
+</details>
 
 ## Connect your models
-
-Stop the demo with **Ctrl+C**. Start Tablerond with `python run.py --open`, double-click
-`Start-Tablerond.cmd` on Windows or run `./start.sh` on macOS and Linux. The macOS download also
-includes `Start-Tablerond.command`. Keep the launch link private.
 
 - **Already using [Claude Code](https://docs.claude.com/en/docs/claude-code) or [Codex CLI](https://github.com/openai/codex)?**
   Select it under **Participants** and sign in if prompted.

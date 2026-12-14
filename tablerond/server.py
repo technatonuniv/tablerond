@@ -126,7 +126,7 @@ def builtin(data: dict) -> str:
     return who
 
 
-def routes(room: Room) -> tuple[dict, dict]:
+def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
     """GET and POST handlers. A handler raising KeyError/ValueError answers 4xx with the message."""
     def background(fn, *args):
         threading.Thread(target=fn, args=args, daemon=True).start()
@@ -223,7 +223,7 @@ def routes(room: Room) -> tuple[dict, dict]:
         "/api/drafts": drafts.save,
         "/api/projects/add": lambda d: {"project": room.add_project(str(d.get("path", "")))},
         "/api/projects/remove": lambda d: room.remove_project(str(d.get("id", ""))),
-        "/api/pick-folder": lambda d: {"path": pick_folder(str(d.get("title") or "Tablerond"))},
+        "/api/pick-folder": lambda d: {"path": (picker or pick_folder)(str(d.get("title") or "Tablerond"))},
         "/api/rescan": lambda d: rescan(),
         "/api/agents/api": provider,
         "/api/agents/access": sharing,
@@ -297,9 +297,9 @@ class LocalServer(ThreadingHTTPServer):
             self.slots.release()
 
 
-def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None) -> LocalServer:
+def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None, *, picker=None) -> LocalServer:
     """Start the server in a thread. `server.key` is the key the page must present (see access.py)."""
-    get_routes, post_routes = routes(room)
+    get_routes, post_routes = routes(room, picker=picker)
     key = key or access.new_key()
 
     demo = bool(CFG.get("demo"))

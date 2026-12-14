@@ -2,6 +2,11 @@
 
 The open items below are ideas for future versions.
 
+## Implemented for 0.8.1
+
+Standalone downloads include the Python runtime and a desktop launcher. One portable ZIP covers
+all supported desktop systems. The Windows installer offers a shortcut and keeps local data on removal.
+
 ## Implemented for 0.8.0
 
 OS-protected credential persistence is opt-in. Project-specific API access supports exact request review,

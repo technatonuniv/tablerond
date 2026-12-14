@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Tablerond
+Comment=Compare AI reviews and discuss your project
+Exec=Tablerond-Linux
+Icon=Tablerond
+Terminal=false
+Categories=Development;

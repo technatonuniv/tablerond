@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Tablerond’u aç",
+    "desktopQuit": "Çık",
+    "desktopFolder": "Tablerond verilerini kaydedebileceğiniz bir klasör seçin.",
     "newChat": "Yeni sohbet",
     "addProject": "Proje ekle",
     "addProjectHint": "Katılımcılar bu klasörü okuyabilir. Sohbet materyalleri buradaki {dir} alt klasörüne kaydedilir.",

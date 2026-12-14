@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Tablerond खोलें",
+    "desktopQuit": "बंद करें",
+    "desktopFolder": "Tablerond का डेटा सहेजने के लिए कोई फ़ोल्डर चुनें।",
     "newChat": "नई चैट",
     "addProject": "प्रोजेक्ट जोड़ें",
     "addProjectHint": "प्रतिभागी इस फ़ोल्डर की फ़ाइलें पढ़ेंगे। चैट की सामग्री इसके अंदर {dir} में सहेजी जाएगी।",

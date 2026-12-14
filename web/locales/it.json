@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Apri Tablerond",
+    "desktopQuit": "Esci",
+    "desktopFolder": "Scegli una cartella in cui salvare i dati di Tablerond.",
     "newChat": "Nuova chat",
     "addProject": "Aggiungi progetto",
     "addProjectHint": "Cartella che i partecipanti potranno leggere. I materiali della chat saranno salvati nella sottocartella {dir}.",

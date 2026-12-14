@@ -5,6 +5,7 @@ import http.client
 import ipaddress
 import socket
 import ssl
+import sys
 import threading
 import time
 
@@ -73,7 +74,12 @@ def public_connection(parsed, deadline: float):
     try:
         if secure:
             sock.settimeout(remaining(deadline))
-            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host)
+            context = ssl.create_default_context()
+            if sys.platform == "darwin" and getattr(sys, "frozen", False):
+                # The bundled OpenSSL cannot rely on a separate Python installation's CA directory.
+                from .config import HOME
+                context.load_verify_locations(cafile=str(HOME / "cacert.pem"))
+            sock = context.wrap_socket(sock, server_hostname=host)
         conn.sock = sock
         # HTTPConnection with an already connected, verified socket. Never let it resolve a name on its own.
         conn.auto_open = False

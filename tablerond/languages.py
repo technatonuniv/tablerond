@@ -4,10 +4,12 @@ from __future__ import annotations
 import json
 import locale
 import os
+import sys
+from pathlib import Path
 from functools import lru_cache
 
 from . import safeio
-from .config import HOME, IS_WIN, WEB
+from .config import BUNDLED, HOME, IS_WIN, WEB
 
 # BCP 47 tags, self-names for the picker and explicit language instructions for model participants.
 LANGUAGES = {
@@ -69,4 +71,11 @@ def pack(code: str) -> dict:
 def guide(code: str) -> str:
     if code not in LANGUAGES:
         raise ValueError("unsupported language")
-    return safeio.read_bytes(HOME / "guides" / (code + ".md"), 200_000, root=HOME).decode("utf-8")
+    text = safeio.read_bytes(HOME / "guides" / (code + ".md"), 200_000, root=HOME).decode("utf-8")
+    if BUNDLED:
+        command = "Tablerond.exe" if IS_WIN else "./Tablerond-Linux"
+        if sys.platform == "darwin":
+            command = ("open Tablerond.app --args" if Path(sys.executable).parent.name == "MacOS"
+                       else "./Tablerond-macOS.command")
+        text = text.replace("python run.py --demo --open", command + " --demo")
+    return text

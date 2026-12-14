@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Открыть Tablerond",
+    "desktopQuit": "Выйти",
+    "desktopFolder": "Выберите папку, куда можно сохранять данные Tablerond.",
     "newChat": "Новый чат",
     "addProject": "Добавить проект",
     "addProjectHint": "Папка, которую читают участники. Материалы чатов сохраняются внутри, в {dir}.",

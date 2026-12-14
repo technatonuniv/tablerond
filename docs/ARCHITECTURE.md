@@ -396,12 +396,12 @@ the destination with `lstat`, write a random sibling and publish it with the Win
 creation relative to the checked directory descriptor. Lock files use the same creation path before opening
 without `O_CREAT`. A handle must match the validated directory entry before it can be locked.
 
-## Portable releases
+## Python source archives
 
 Run `python tools/package.py <new-directory>` from a clean checkout. It reads the committed Git tree,
 selects only runtime files, documentation, license and launchers, and creates two ZIPs, a Linux tarball
 and `SHA256SUMS.txt`. The macOS ZIP also offers the shell launcher as an executable Finder command.
-Users need Python 3.11 or later. No interpreter, local configuration or credentials are bundled.
+These source archives need Python 3.11 or later. They exclude the interpreter and private data.
 
 Before publication, run **Check release packages** against the exact commit. The manual workflow
 has read-only repository access. It extracts the native archive on each hosted OS, checks the launcher
@@ -409,3 +409,20 @@ version, serves the unpacked demo, loads each guide and exercises native key sto
 credential. It also runs the offline Python and JavaScript suites. For a local smoke test use
 `python -I tools/check_package.py <unpacked-folder>`. Reserve `--vault` for disposable test accounts.
 Compare the downloaded archives with the published SHA-256 file.
+
+
+## Standalone desktop builds
+
+The manual **Build and verify standalone apps** workflow uses PyInstaller only at build time.
+`desktop/build.py` freezes the standard-library app and Tk on each native OS. The desktop entry
+point opens the same authenticated server and routes folder requests to the Tk main thread.
+The browser still loads all assets locally. The macOS package also carries a CA bundle for OpenSSL.
+Runtime resources live under the extraction or bundle directory. Private state goes in a separate
+`data` directory by the executable, app or AppImage. A read-only parent triggers a folder chooser.
+
+Windows Setup runs per user with an optional shortcut. Each Mac disk image contains an ad-hoc
+signed app for one architecture. Linux runs an AppImage or the plain executable in the ZIP.
+`desktop/combine.py` assembles an explicit list of files into one ZIP with Unix execute bits.
+The workflow runs the installed or mounted app and the final extracted ZIP on each platform
+with Python absent from PATH. It checks access control, all locale packs and a simulated chat.
+The workflow has read-only repository access. Publishing is a separate step.

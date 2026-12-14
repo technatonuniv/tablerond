@@ -1,5 +1,8 @@
 {
   "ui": {
+    "desktopOpen": "Tablerond を開く",
+    "desktopQuit": "終了",
+    "desktopFolder": "Tablerond のデータを保存できるフォルダを選んでください。",
     "newChat": "新しいチャット",
     "addProject": "プロジェクトを追加",
     "addProjectHint": "参加者が読み取るフォルダーを選びます。チャットの資料はその中の {dir} に保存されます。",
