@@ -138,7 +138,11 @@ jobs:
         run: |
           cd download
           if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c SHA256SUMS.txt; else sha256sum -c SHA256SUMS.txt; fi
-          unzip -q *Portable.zip -d "Folder with spaces"
+          if [ "$RUNNER_OS" = Windows ]; then
+            pwsh.exe -NoProfile -Command 'Expand-Archive -LiteralPath (Get-Item *Portable.zip).FullName -DestinationPath "Folder with spaces"'
+          else
+            unzip -q *Portable.zip -d "Folder with spaces"
+          fi
           cd ..
           dir="download/Folder with spaces/Tablerond"
           case "$RUNNER_OS" in
