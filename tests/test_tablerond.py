@@ -31,7 +31,8 @@ def wait(condition, seconds=10.0):
 class Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        root = Path(self.tmp.name)
+        # Match data_dir() and Room.add_project() even when TEMP uses an 8.3 alias or /var is a symlink.
+        root = Path(self.tmp.name).resolve(strict=True)
         self.project = root / "project"
         self.project.mkdir()
         config.SETTINGS_PATH = root / "data" / "settings.json"
