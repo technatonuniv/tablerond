@@ -147,6 +147,11 @@ class LocalTest(Base):
         finally:
             conn.close()
 
+    def test_cli_changes_and_file_dialog_require_both_proofs(self):
+        for url in ("/api/agents/path", "/api/pick-cli"):
+            for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):
+                self.assertEqual(self.get(url, headers, {"agent": "codex", "path": ""})[0], 403)
+
     def test_api_settings_are_private_and_never_serialize_the_key(self):
         from tablerond import providers, api_client
         self.addCleanup(providers._KEYS.clear)

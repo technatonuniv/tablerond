@@ -485,3 +485,14 @@ button.share-line:hover { border-color: var(--accent); }
   .label-row > .field-row { flex-wrap: wrap; }
   .form .field-row.wrap > button { padding-inline: 6px; }
 }
+
+
+.cli-file { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.cli-file input, .cli-file select { min-width: 0; flex: 1 1 0; }
+.cli-file button[hidden] { display: none; }
+.seat.off:has(.tool-control) { opacity: 1; }
+.seat.off:has(.tool-control) .member { color: var(--muted); }
+
+
+.cli-command > span { display: block; color: var(--muted); margin-bottom: 5px; }
+.cli-command input { direction: ltr; text-align: left; }

@@ -6,14 +6,14 @@ from __future__ import annotations
 import json
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import BUILTIN, CFG, IS_WIN, NO_WINDOW
+from .cli_paths import chosen_path, custom_executable, find_candidates
+from .config import BUILTIN, CFG, IS_WIN, NO_WINDOW, SETTINGS_LOCK, save_settings
 from .i18n import tr
 from .registry import cli_ids, custom_spec
 from .procs import kill_tree
@@ -25,39 +25,7 @@ AGENT_INFO: dict = {a: {"found": False, "scanning": True} for a in BUILTIN}
 DETECTED = threading.Event()
 STATE_LOCK = threading.Lock()
 AGENTS_REV = [0]
-
-
-def extra_dirs(name: str) -> list[Path]:
-    home = Path.home()
-    dirs = [home / ".local" / "bin", home / ".claude" / "local", home / f".{name}" / "bin",
-            home / ".npm-global" / "bin", home / ".bun" / "bin", home / ".volta" / "bin"]
-    if IS_WIN:
-        for var, sub in (("APPDATA", "npm"), ("LOCALAPPDATA", "Programs/OpenAI/Codex/bin"),
-                         ("LOCALAPPDATA", "Programs/claude"), ("LOCALAPPDATA", "Microsoft/WinGet/Links")):
-            if os.environ.get(var):
-                dirs.append(Path(os.environ[var]) / sub)
-    else:
-        dirs += [Path("/usr/local/bin"), Path("/opt/homebrew/bin"), Path("/usr/bin"), home / "bin"]
-    return dirs
-
-
-def find_candidates(name: str) -> list[Path]:
-    exts = [".exe", ".cmd", ".bat"] if IS_WIN else [""]
-    dirs = [Path(d.strip('"')) for d in os.environ.get("PATH", "").split(os.pathsep) if d.strip()]
-    found, seen = [], set()
-    for folder in dirs + extra_dirs(name):
-        for ext in exts:
-            path = folder / (name + ext)
-            try:
-                if not path.is_file() or (not IS_WIN and not os.access(path, os.X_OK)):
-                    continue
-                key = os.path.normcase(str(path.resolve()))
-            except OSError:
-                continue
-            if key not in seen:
-                seen.add(key)
-                found.append(path)
-    return found
+_SCAN_LOCK = threading.Lock()
 
 
 def probe_version(path: Path) -> tuple[int, ...] | None:
@@ -65,6 +33,8 @@ def probe_version(path: Path) -> tuple[int, ...] | None:
         done = subprocess.run([str(path), "--version"], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=20, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError):
+        return None
+    if done.returncode:
         return None
     match = VERSION_RE.search(done.stdout or "") or VERSION_RE.search(done.stderr or "")
     return tuple(int(x) for x in match.groups()) if match else None
@@ -120,7 +90,7 @@ def codex_models() -> tuple[list[dict], str, str]:
 EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
 
 
-def detect_agent(who: str) -> dict:
+def detect_agent(who: str, *, override=None) -> dict:
     spec = custom_spec(who)
     if CFG.get("demo"):
         return {"found": True, "scanning": False, "exe": "", "custom": bool(spec), "verified": True,
@@ -130,18 +100,20 @@ def detect_agent(who: str) -> dict:
         if spec.get("prompt", "stdin") != "stdin":
             return {"found": False, "scanning": False, "exe": "", "custom": True, "needs_stdin": True,
                     "name": spec.get("name") or who, "models": [], "efforts": []}
-        first = os.path.expandvars(os.path.expanduser(spec["argv"][0]))
-        exe = first if Path(first).is_file() else shutil.which(first)
+        first = spec["argv"][0] if override is None else override
+        exe = custom_executable(first)
         version = probe_version(Path(exe)) if exe else None
         return {"found": bool(exe), "scanning": False, "exe": exe or "", "custom": True,
-                "verified": bool(spec.get("verified")), "version": ".".join(map(str, version)) if version else None,
+                "manual": Path(first).is_absolute(), "verified": bool(spec.get("verified")),
+                "version": ".".join(map(str, version)) if version else None,
                 "name": spec.get("name") or who, "models": [], "efforts": [], "has_effort": bool(spec.get("effort_flag")),
-                "has_model": bool(spec.get("model_flag")), "command": " ".join(spec["argv"]),
+                "has_model": bool(spec.get("model_flag")), "command": " ".join([first, *spec["argv"][1:]]),
                 "default_model": "", "default_effort": ""}
-    override = (CFG.get(who) or {}).get("exe") or ""
+    if override is None:
+        override = (CFG.get(who) or {}).get("exe") or ""
     paths = [Path(os.path.expandvars(os.path.expanduser(override)))] if override else find_candidates(who)
     exe, version, listed = pick_latest(paths)
-    info = {"found": bool(exe), "scanning": False, "exe": str(exe or ""), "candidates": listed, "custom": False,
+    info = {"found": bool(exe), "scanning": False, "exe": str(exe or ""), "candidates": listed, "custom": False, "manual": bool(override),
             "verified": True, "name": tr("en", who), "has_effort": True, "has_model": True,
             "version": ".".join(map(str, version)) if version else None}
     if who == "claude":
@@ -255,21 +227,69 @@ def login_view(who: str) -> dict | None:
             "code": entry["proc"].returncode}
 
 
+def _full(who: str, *, override=None) -> dict:
+    info = detect_agent(who, override=override)
+    if info["exe"] and who in BUILTIN:
+        info["auth"] = auth_status(who, info["exe"])
+    return info
+
+
+def set_path(who: str, path: str) -> dict:
+    """Change one installation for all its seats. Never persist an unverified built-in CLI."""
+    if CFG.get("demo") or not isinstance(path, str) or not isinstance(who, str):
+        raise ValueError("invalid CLI selection")
+    with _SCAN_LOCK:
+        spec = custom_spec(who)
+        if who not in BUILTIN and (not spec or spec.get("prompt", "stdin") != "stdin"):
+            raise ValueError("unknown CLI")
+        try:
+            target = str(chosen_path(who, path, custom=bool(spec))) if path else ""
+        except (ValueError, OSError):
+            return {"invalid": True}
+        if spec and not target:
+            # Remember the original command name even if a different binary is chosen later.
+            target = spec.get("auto_command") or Path(spec["argv"][0]).name
+        info = _full(who, override=target)
+        if path and not info["found"]:
+            return {"invalid": True}
+        with SETTINGS_LOCK:
+            if spec and custom_spec(who) is not spec:
+                raise ValueError("CLI removed")
+            record = spec if spec else CFG[who]
+            before = dict(record)
+            if spec:
+                record.setdefault("auto_command", Path(record["argv"][0]).name)
+                record["argv"] = [target, *record["argv"][1:]]
+                record["verified"] = info["verified"] = False
+            else:
+                record["exe"] = target
+            try:
+                save_settings()
+            except Exception:
+                record.clear()
+                record.update(before)
+                raise
+        with STATE_LOCK:
+            AGENT_INFO[who] = info
+            AGENTS_REV[0] += 1
+        return {"found": info["found"]}
+
+
 def detect_all(on_done=None) -> None:
+    # A slow startup scan must not overwrite a newer manual choice.
+    with _SCAN_LOCK:
+        _detect_all(on_done)
+
+
+def _detect_all(on_done) -> None:
     DETECTED.clear()
     ids = cli_ids()
     with STATE_LOCK:
         for who in ids:
             AGENT_INFO[who] = dict(AGENT_INFO.get(who) or {"found": False}, scanning=True)
 
-    def full(who: str) -> dict:
-        info = detect_agent(who)
-        if info["exe"]:
-            info["auth"] = auth_status(who, info["exe"])
-        return info
-
     with ThreadPoolExecutor(max_workers=4) as pool:
-        results = dict(zip(ids, pool.map(full, ids)))
+        results = dict(zip(ids, pool.map(_full, ids)))
     with STATE_LOCK:
         for gone in [k for k in AGENT_INFO if k not in ids]:
             AGENT_INFO.pop(gone)

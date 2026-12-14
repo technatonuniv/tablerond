@@ -21,6 +21,8 @@ Een CLI is een programma op je computer. Met een API kan Tablerond rechtstreeks 
 
 Bij het opslaan van een profiel wordt geen verzoek verzonden. **Testen** kan geld kosten. Een abonnement op een chatapp geeft niet altijd toegang tot de API.
 
+Tablerond zoekt automatisch naar geïnstalleerde CLI’s. Ontbreekt er een? Klik op de map naast de deelnemer en kies het programma of plak het volledige pad. Kies **Automatisch zoeken** om de instelling te herstellen.
+
 ## Kiezen wat je deelt
 
 Kies **Projecttoegang** voor een API-deelnemer. Controleer de map en het model. Je keuzes gelden voor dit profiel in dit project.

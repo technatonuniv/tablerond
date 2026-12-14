@@ -54,23 +54,28 @@ class Desktop:
                 raise SystemExit(0)
             os.environ["TABLEROND_HOME"] = str(Path(folder) / "Tablerond-data")
 
-    def pick(self, title):
+    def pick(self, title, *, file=False):
         # HTTP handlers run on worker threads. Only the main thread may open a Tk dialog.
         future = Future()
         try:
-            self.requests.put_nowait((title, future))
+            self.requests.put_nowait((title, file, future))
         except queue.Full:
             return ""
         return future.result(timeout=900)
 
     def check_dialogs(self):
         try:
-            title, future = self.requests.get_nowait()
+            title, file, future = self.requests.get_nowait()
         except queue.Empty:
             pass
         else:
             try:
-                future.set_result(filedialog.askdirectory(parent=self.root, title=title, mustexist=True))
+                if file:
+                    filters = [("CLI", "*.exe *.cmd *.bat")] if os.name == "nt" else []
+                    result = filedialog.askopenfilename(parent=self.root, title=title, filetypes=filters)
+                else:
+                    result = filedialog.askdirectory(parent=self.root, title=title, mustexist=True)
+                future.set_result(result or "")
             except tk.TclError:
                 future.set_result("")
         self.root.after(150, self.check_dialogs)

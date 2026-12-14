@@ -21,6 +21,8 @@ Une CLI est un programme installé sur votre ordinateur. Une API permet à Table
 
 Enregistrer un profil n’envoie aucune requête. **Tester** peut entraîner des frais. L’abonnement à une application de discussion n’inclut pas forcément l’accès à l’API.
 
+Tablerond détecte automatiquement les CLI installées. Si une CLI manque, cliquez sur le dossier à côté du participant et choisissez le programme ou collez son chemin complet. Pour rétablir la détection, choisissez **Recherche automatique**.
+
 ## Choisir les données à partager
 
 Sélectionnez **Accès au projet** pour un participant qui utilise une API. Vérifiez le dossier et le modèle. Vos choix s’appliquent à ce profil dans ce projet.

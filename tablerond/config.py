@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import safeio
 
-VERSION = "0.8.1"
+VERSION = "0.8.2"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 BUNDLED = bool(getattr(sys, "frozen", False))
@@ -55,7 +55,7 @@ DEFAULTS: dict = {
 
 CFG: dict = {}
 SETTINGS_PATH: Path | None = None
-SETTINGS_LOCK = threading.Lock()
+SETTINGS_LOCK = threading.RLock()
 SAFE_VALUE = re.compile(r"^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$")  # model / effort values passed to a CLI
 SAFE_ID = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
 MAX_TEXT_ATTACHMENT = 300_000

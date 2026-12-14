@@ -764,7 +764,8 @@ function agentCard(a, cfg, usage, inChat) {
       try { await api('/api/agents/custom', { op: 'stdin', id: base }); S.scanning = true; poll(true); } catch (e) { fail(e); }
     } }, t('useStdin')), !inChat ? h('button', { type: 'button', class: 'btn small ghost danger', onclick: () => removeCli(a) }, t('removeCli')) : null));
   if (!info.found) return h('section', { class: `agent ${tone(a)}` }, head, h('div', { class: 'missing-cli' }, t('notFound')),
-    h('div', { class: 'field-row' }, h('button', { class: 'btn small', type: 'button', onclick: rescan }, icon('refresh'), t('rescan')),
+    h('div', { class: 'field-row wrap' }, h('button', { class: 'btn small', type: 'button', onclick: rescan }, icon('refresh'), t('rescan')),
+      cliPathButton(base, true),
       info.custom && !inChat ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => removeCli(a) }, t('removeCli')) : null));
 
   const models = info.models || [];
@@ -818,6 +819,7 @@ function agentCard(a, cfg, usage, inChat) {
     buttons.append(tb);
     if (info.custom) buttons.append(h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => removeCli(a) }, t('removeCli')));
   }
+  if (canChooseCli(base)) buttons.append(cliPathButton(base));
   parts.push(buttons);
   return h('section', { class: `agent ${tone(a)}` }, parts);
 }
@@ -843,7 +845,13 @@ function customForm() {
   };
   return h('div', { class: 'agent' }, h('p', { class: 'faint small' }, t('customLead')),
     h('label', { class: 'kv' }, h('span', {}, t('cliName')), name),
-    h('label', { class: 'kv' }, h('span', {}, t('cliCommand')), cmd),
+    h('div', { class: 'cli-command' }, h('span', {}, t('cliCommand')), h('div', {class:'cli-file'}, cmd,
+      iconBtn('folder', t('cliPath'), async () => {
+        try {
+          const path = await browseCli();
+          if (path) { cmd.value = withProgram(cmd.value, path); cmd.focus(); }
+        } catch { toast(t('cliInvalid')); }
+      }, 'tool-control'))),
     h('p', { class: 'faint' }, t('privatePrompt')),
     h('label', { class: 'kv' }, h('span', {}, t('cliOutput')), out),
     h('label', { class: 'kv' }, h('span', {}, t('cliModelFlag')), flag),

@@ -21,6 +21,8 @@ Opcja **Zapamiętaj klucz na tym komputerze** korzysta z zabezpieczeń systemu o
 
 Zapis profilu nie wysyła żądania. Użycie opcji **Testuj** może być płatne. Abonament na aplikację do czatu nie zawsze obejmuje dostęp do API.
 
+Tablerond automatycznie wykrywa zainstalowane CLI. Jeśli któregoś brakuje, kliknij ikonę folderu obok uczestnika i wybierz program lub wklej pełną ścieżkę. Aby przywrócić wyszukiwanie, wybierz **Znajdź automatycznie**.
+
 ## Wybór udostępnianych danych
 
 Wybierz **Dostęp do projektu** dla uczestnika API. Sprawdź folder i model. Ustawienia dotyczą tego profilu w tym projekcie.

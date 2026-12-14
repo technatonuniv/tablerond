@@ -18,6 +18,84 @@ function modal(title, body, actions = []) {
   return dlg;
 }
 
+// An installation belongs to a CLI, not a particular seat, chat or role.
+function canChooseCli(id) {
+  const info = S.meta?.agents?.[baseOf(id)];
+  return !!info && !S.meta.demo && !info.api && !info.needs_stdin && (info.custom || BUILTIN.includes(baseOf(id)));
+}
+
+async function browseCli() {
+  const result = await api('/api/pick-cli', {title: t('cliPath')});
+  return result.path;
+}
+
+function withProgram(command, path) {
+  const args = command.trimStart().replace(/^(?:"[^"]*"|\S+)/, '');
+  return '"' + path + '"' + args;
+}
+
+function cliPathButton(id, label = false) {
+  if (!canChooseCli(id)) return null;
+  const open = () => editCliPath(baseOf(id));
+  return label ? h('button', { type: 'button', class: 'btn small ghost', onclick: open }, icon('folder'), t('cliPath'))
+    : iconBtn('folder', t('cliPath') + ' · ' + who(id), open, 'tool-control');
+}
+
+function editCliPath(id, changed) {
+  const info = S.meta.agents[id];
+  const field = h('input', {type:'text', dir:'ltr', spellcheck:'false', autocomplete:'off',
+    value: info.exe || info.candidates?.[0]?.exe || '', 'aria-label': t('cliPath')});
+  const error = h('p', {class:'missing-cli', role:'alert', hidden:true});
+  function warn(message) { error.hidden = false; error.textContent = message; return false; }
+  const browse = iconBtn('folder', t('browse'), async () => {
+    browse.disabled = true;
+    try {
+      const path = await browseCli();
+      if (path) { field.value = path; error.hidden = true; field.focus(); }
+    } catch { warn(t('cliInvalid')); }
+    finally { browse.disabled = false; }
+  }, 'tool-control');
+  const alternatives = (info.candidates || []).filter(p => p.version);
+  const copies = alternatives.length > 1 ? h('select', {dir:'ltr', 'aria-label':t('cliPath'),
+    onchange: e => { field.value = e.target.value; error.hidden = true; }},
+    alternatives.map(p => h('option', {value:p.exe, selected:p.exe === field.value}, 'v' + p.version + ' · ' + p.exe))) : null;
+  const body = h('div', {class:'stack'}, h('p', {class:'muted'}, t('cliHint')), copies,
+    h('div', {class:'cli-file'}, field, browse), error);
+  const apply = async (dlg, automatic) => {
+    if (!automatic && !field.value.trim()) return warn(t('cliInvalid'));
+    const controls = dlg.querySelectorAll('button,input,select');
+    controls.forEach(el => { el.disabled = true; });
+    try {
+      const result = await api('/api/agents/path', {agent:id, path:automatic ? '' : field.value.trim()});
+      if (result.invalid) return warn(t('cliInvalid'));
+      S.meta = await api('/api/meta');
+      S.auth[id] = S.meta.agents[id]?.auth;
+      if (S.route.kind === 'new') renderNew();
+      renderPanel(true);
+      if (changed) changed();
+      poll(true);
+      if (!result.found) toast(t('notFound'));
+    } catch (e) { return warn(t('errorPrefix', {e:e.message})); }
+    finally { controls.forEach(el => { el.disabled = false; }); }
+  };
+  const dlg = modal(who(id) + ' · ' + t('cliPath'), body, [
+    {label:t('cliAuto'), run: d => apply(d, true)},
+    {label:t('cliUse'), cls:'primary', run: d => apply(d, false)}
+  ]);
+  field.focus();
+  field.select();
+  field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); dlg.querySelector('.primary').click(); } };
+}
+
+function cliSelect(label, sel) {
+  const button = iconBtn('folder', t('cliPath'), () => editCliPath(baseOf(sel.value), update), 'tool-control');
+  const update = () => { button.hidden = !canChooseCli(sel.value); };
+  sel.setAttribute('aria-label', label);
+  sel.addEventListener('change', update);
+  update();
+  return h('div', {class:'kv'}, h('span', {}, label), h('div', {class:'cli-file'}, sel, button));
+}
+
 // --- seats and roles (new-chat form) -----------------------------------------------------------------------------
 // A chat may seat one CLI twice: the second seat is "claude~2". The server gives every seat its own session.
 const ROLE_IDS = ['critic', 'architect', 'tester', 'pragmatist', 'security'];
@@ -55,6 +133,7 @@ function seatsEditor(f, order, rerender) {
         h('input', { type: 'checkbox', checked: on, disabled: !on && !found(a) && !S.scanning,
           onchange: e => { f.selected = true; f.members = e.target.checked ? [...f.members, a] : f.members.filter(x => x !== a && baseOf(x) !== a); rerender(); } }),
         h('span', { class: 'swatch' }), h('span', {}, who(a)), info.api ? h('span', { class: 'faint' }, 'API · ' + info.model) : null, info.custom && !info.verified ? h('span', { class: 'faint' }, t('unverified')) : null),
+      !info.api && !info.found && !S.scanning ? cliPathButton(a) : null,
       info.api && !info.found ? apiButton('apiUnlock', () => editProfile(info)) : null,
       on && (f.moreSeats || f.roles[a]) ? roleSelect(f.roles[a] || '', setRole(a)) : null,
       on && f.moreSeats && nextSeat(a, f.members) ? iconBtn('plus', t('addSeat', { who: who(a) }), () => { f.members.push(nextSeat(a, f.members)); rerender(); }) : null));
@@ -151,14 +230,15 @@ function pickProjectFile(pid, list, onchange) {
 // --- arbiter verdict -----------------------------------------------------------------------------------------------
 function openVerdict() {
   const c = S.chat, chat = S.route.key; if (!c) return;
-  const ids = [...new Set([...c.members, ...((S.meta && S.meta.order) || []).filter(found)])];
+  const ids = [...new Set([...c.members, ...((S.meta && S.meta.order) || []).filter(a => found(a) || canChooseCli(a))])];
   const sel = h('select', {}, ids.map(a => h('option', { value: a }, who(a) + (c.members.includes(a) ? '' : ' ★'))));
-  const outsider = ids.find(a => !c.members.includes(a) && !apiInfo(a));  // an outsider is the most neutral default
+  const outsider = ids.find(a => !c.members.includes(a) && !apiInfo(a) && found(a));  // an outsider is the most neutral default
   if (outsider) sel.value = outsider;
   modal(t('verdictTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('verdictLead')),
-    h('label', { class: 'kv' }, h('span', {}, t('arbiter')), sel)),
+    cliSelect(t('arbiter'), sel)),
   [{ label: t('askArbiter'), cls: 'primary', run: () => {
     const id = baseOf(sel.value), rule = apiRule(id);
+    if (canChooseCli(id) && !found(id)) { editCliPath(id); return false; }
     const needs = apiInfo(id) && !S.meta.demo && rule.level === 'chat' && c.api_approved?.[id] !== rule.revision;
     if (needs && !confirm(apiNotice([sel.value]) + '\n\n' + t('apiVerdict'))) return false;
     return chat === S.route.key && act('verdict', { chat, agent: sel.value, consent: needs ? rule.revision : '' });
@@ -298,8 +378,9 @@ function openImplement() {
   const sel = h('select', {}, workers.map(a => h('option', { value: a }, who(a))));
   const note = h('textarea', { rows: 3, placeholder: t('workNote') });
   modal(t('implementTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('implementLead')),
-    h('label', { class: 'kv' }, h('span', {}, t('implementer')), sel), note),
+    cliSelect(t('implementer'), sel), note),
   [{ label: t('implementStart'), cls: 'primary', run: async () => {
+    if (canChooseCli(sel.value) && !found(baseOf(sel.value))) { editCliPath(baseOf(sel.value)); return false; }
     try { await api('/api/chat/work', { chat, agent: sel.value, note: note.value }); poll(true); } catch (e) { fail(e); return false; }
   } }]);
 }

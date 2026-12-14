@@ -25,7 +25,7 @@ from . import access, api_access, catalog, drafts, key_store, providers, safeio
 from .attachments import read_attachment
 from .chat import clean_agents, clean_members
 from .clis import (AGENT_INFO, AGENTS_REV, DETECTED, STATE_LOCK, cancel_login, detect_all, login_input, login_view,
-                   refresh_auth, start_login)
+                   refresh_auth, set_path, start_login)
 from .config import BUILTIN, CFG, MAX_CHAT, MODES, VERSION, WEB, save_settings
 from .i18n import MARKS, system_language
 from .languages import LANGUAGES, RTL, guide, pack
@@ -46,14 +46,16 @@ CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script
        "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 MAX_BODY = 48_000_000  # attachments arrive as base64 inside the JSON body
 
-# A native folder dialog: tkinter in a child process, so a missing Tk or a crash never touches the server.
-PICK_FOLDER = """import sys, tkinter, tkinter.filedialog as fd
+# A native file or folder dialog: tkinter in a child process, so a missing Tk or a crash never touches the server.
+PICK_PATH = """import sys, tkinter, tkinter.filedialog as fd
 root = tkinter.Tk(); root.withdraw(); root.attributes('-topmost', True)
-print(fd.askdirectory(title=sys.argv[1], mustexist=True) or '')"""
+print((fd.askopenfilename(title=sys.argv[1]) if sys.argv[2] == "file"
+       else fd.askdirectory(title=sys.argv[1], mustexist=True)) or '')"""
 
 
-def pick_folder(title: str) -> str:
-    done = subprocess.run([sys.executable, "-c", PICK_FOLDER, title], capture_output=True, text=True,
+def pick_folder(title: str, *, file=False) -> str:
+    done = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", PICK_PATH, title,
+                           "file" if file else "folder"], capture_output=True, text=True,
                           encoding="utf-8", timeout=900)
     if done.returncode:
         raise RuntimeError("folder dialog is not available (tkinter)")
@@ -223,6 +225,8 @@ def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
         "/api/drafts": drafts.save,
         "/api/projects/add": lambda d: {"project": room.add_project(str(d.get("path", "")))},
         "/api/projects/remove": lambda d: room.remove_project(str(d.get("id", ""))),
+        "/api/agents/path": lambda d: set_path(d.get("agent"), d.get("path")),
+        "/api/pick-cli": lambda d: {"path": (picker or pick_folder)(str(d.get("title") or "CLI"), file=True)},
         "/api/pick-folder": lambda d: {"path": (picker or pick_folder)(str(d.get("title") or "Tablerond"))},
         "/api/rescan": lambda d: rescan(),
         "/api/agents/api": provider,

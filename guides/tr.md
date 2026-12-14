@@ -21,6 +21,8 @@ CLI, bilgisayarınızda kurulu bir programdır. API ise Tablerond’un bir model
 
 Profil kaydetmek istek göndermez. **Dene** düğmesine basmak ücret doğurabilir. Sohbet uygulaması aboneliğiniz API erişimini kapsamayabilir.
 
+Tablerond yüklü CLI araçlarını otomatik olarak arar. Bulunmayan bir araç için katılımcının yanındaki klasör simgesine tıklayıp programı seçin veya tam yolu yapıştırın. Otomatik aramaya dönmek için **Otomatik bul** seçeneğini kullanın.
+
 ## Paylaşılacak bilgileri seçme
 
 Bir API katılımcısı için **Proje erişimi** seçeneğini açın. Klasörü ve modeli kontrol edin. Seçimleriniz bu projedeki bu profil için geçerlidir.

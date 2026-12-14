@@ -34,6 +34,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `api_runner` | Connects an API turn to the chat budget, usage, daily limits and localized errors. |
 | `procs` | `run` (a CLI as a child process, live output, timeout, stop) and `kill_tree`; `SEAT`, the seat a call is made for. |
 | `usage` | Context and plan limits (Claude stream, Codex session files), daily call counts. |
+| `cli_paths` | OS-specific discovery, absolute executable paths and validation of manual selections. |
 | `clis` | Finding the CLIs, their models and efforts, sign-in state and sign-in. |
 | `repo` | Read-only Git and file access: changes to discuss, commits since a chat ran, project files. |
 | `attachments` | Text, image, project-file and web-page attachments, with size and address checks. |
@@ -297,10 +298,18 @@ the page.
 ## Discovery and sign-in
 
 `detect_all` runs in the background at start, on **Rescan** and when other CLIs change. For Claude and Codex:
-every copy in `PATH` plus the usual install folders is run with `--version` in parallel; the newest version
-wins; a fixed `exe` in settings skips the search. Claude's effort levels come from `claude --help`; Codex's
-models and efforts from `$CODEX_HOME/models_cache.json`, its defaults from `config.toml`. Other CLIs: the first
-word of the command is looked up on `PATH`.
+the scanner checks absolute PATH entries and known installation directories. It deduplicates resolved
+paths and probes versions in parallel. The newest successful version wins. With a fixed path the scanner
+probes only that file. Windows also reads persisted user and machine paths on each scan, and checks
+the Codex Desktop bin folder and its versioned children. A missing process CODEX_HOME can be inherited
+from the Windows user setting. The app does not change Windows settings.
+
+Manual changes share the scan lock with discovery. Built-in selections must name the expected program
+and pass a version probe. Custom CLIs can omit version support. Changing their executable resets verification
+and keeps the rest of the argument list. An empty path restores automatic selection. Path settings live in
+private settings, never in the project or chat. The file picker only returns a selection to the dialog.
+Claude's effort levels come from `claude --help`. Codex reads model metadata from
+`$CODEX_HOME/models_cache.json` and defaults from `config.toml`.
 
 Sign-in: `claude auth status --json`, `codex login status`. **Sign in** runs `claude auth login` / `codex login`
 with piped output: the first `https://` link is shown on the page, a code can be sent to its stdin, it is killed
@@ -354,6 +363,8 @@ base URLs and external loads in the document itself.
 | `POST /api/agents/access {project, id, revision, level, attachments, git}` | Change sharing rules for one project and profile. |
 | `POST /api/chat/review-api {chat, token, action}` | Preview, approve or deny one prepared request. |
 | `POST /api/chat/allow-api {chat, ids, consent}` | Approve the exact set of profiles in a restored chat. No turn is started. |
+| `POST /api/pick-cli {title}` | Choose an executable in the native file dialog. |
+| `POST /api/agents/path {agent, path}` | Check and remember one CLI path, or clear a manual selection. |
 | `POST /api/agents/custom {name, command, prompt: stdin, output, model_flag, resume?, session_field?}` or `{op: remove\|stdin, id}` | Other CLIs. |
 | `POST /api/agents/test {agent}`, `/api/agents/limit {agent, limit}` | One short test call; daily limit. |
 | `POST /api/rescan`; `/api/auth/login`, `/input`, `/cancel`, `/check {agent}` | Discovery and sign-in. |

@@ -169,6 +169,12 @@ async function testApiConsent() {
 (async () => {
   testLanguages();
   const {run, sandbox} = fixture();
+  assert.equal(run("withProgram('gemini --output-format json', '/some folder/gemini')"), '"/some folder/gemini" --output-format json');
+  assert.equal(run("withProgram('\\\"old file\\\" --resume', '/other/tool')"), '"/other/tool" --resume');
+  run("S.meta={demo:false,agents:{codex:{found:false},other:{custom:true},cloud:{api:true},old:{custom:true,needs_stdin:true}}}");
+  for (const id of ['codex', 'codex~2', 'other']) assert.equal(run("canChooseCli('" + id + "')"), true);
+  for (const id of ['cloud', 'missing', 'old']) assert.equal(run("canChooseCli('" + id + "')"), false);
+  assert.equal(run("S.meta.demo=true; canChooseCli('codex')"), false);
   sandbox.sample = '`<one>` ' + String.fromCharCode(0) + '0' + String.fromCharCode(0) + ' **two**';
   assert.equal(run("inline(sample)"), '<code>&lt;one&gt;</code> �0� <strong>two</strong>');
   await testApiConsent();

@@ -21,6 +21,8 @@ A CLI is a program installed on your computer. An API lets Tablerond contact a m
 
 Saving a profile sends no request. **Test** can cost money. A subscription to a chat app may not include API access.
 
+Tablerond looks for installed CLIs automatically. If it misses one, use the folder button next to the participant to choose the program or paste its full path. Choose **Find automatically** to undo this choice.
+
 ## Choose what to share
 
 Select **Project access** for an API participant. Check the folder and model. Your choices apply to this profile in this project.

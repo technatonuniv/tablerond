@@ -51,7 +51,7 @@ jobs:
           if (!(Test-Path -LiteralPath $link)) { throw 'Missing shortcut' }
           $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
           if ($target -ne (Join-Path $dest 'Tablerond.exe')) { throw 'Unexpected target' }
-          python -I desktop/smoke.py $target $env:VERSION
+          python -I desktop/smoke.py $target $env:VERSION --discovery
           if ($LASTEXITCODE) { throw 'Installed app failed' }
           $remove = Start-Process -FilePath (Join-Path $dest 'unins000.exe') -ArgumentList '/VERYSILENT /NORESTART' -Wait -PassThru -WindowStyle Hidden
           if ($remove.ExitCode -or (Test-Path -LiteralPath $link) -or !(Test-Path -LiteralPath (Join-Path $dest 'data/settings.json'))) { throw 'Uninstall failed' }
@@ -69,7 +69,7 @@ jobs:
           hdiutil create -quiet -volname Tablerond -srcfolder disk -format UDZO "$dmg"
           hdiutil attach -quiet -nobrowse -readonly -mountpoint "$RUNNER_TEMP/mounted" "$dmg"
           trap 'hdiutil detach "$RUNNER_TEMP/mounted"' EXIT
-          python -I desktop/smoke.py "$RUNNER_TEMP/mounted/Tablerond.app/Contents/MacOS/Tablerond" "$VERSION"
+          python -I desktop/smoke.py "$RUNNER_TEMP/mounted/Tablerond.app/Contents/MacOS/Tablerond" "$VERSION" --discovery
       - name: Build and start the Linux AppImage without FUSE
         if: runner.os == 'Linux'
         run: |
@@ -81,7 +81,7 @@ jobs:
           cp out/notices.txt LICENSE out/AppDir/
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run --runtime-file runtime out/AppDir "out/stage/Tablerond-$VERSION-Linux-x64.AppImage"
           cp out/stage/*.AppImage "$RUNNER_TEMP/"
-          xvfb-run -a python -I desktop/smoke.py "$RUNNER_TEMP"/*.AppImage "$VERSION"
+          xvfb-run -a python -I desktop/smoke.py "$RUNNER_TEMP"/*.AppImage "$VERSION" --discovery
       - shell: bash
         run: cp out/notices.txt out/stage/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -146,7 +146,7 @@ jobs:
           cd ..
           dir="download/Folder with spaces/Tablerond"
           case "$RUNNER_OS" in
-            Windows) python -I desktop/smoke.py "$dir/Tablerond.exe" "$VERSION" ;;
-            macOS) python -I desktop/smoke.py "$dir/Tablerond-macOS.command" "$VERSION" ;;
-            Linux) xvfb-run -a python -I desktop/smoke.py "$dir/Tablerond-Linux" "$VERSION" ;;
+            Windows) python -I desktop/smoke.py "$dir/Tablerond.exe" "$VERSION" --discovery ;;
+            macOS) python -I desktop/smoke.py "$dir/Tablerond-macOS.command" "$VERSION" --discovery ;;
+            Linux) xvfb-run -a python -I desktop/smoke.py "$dir/Tablerond-Linux" "$VERSION" --discovery ;;
           esac

@@ -21,6 +21,8 @@ Eine CLI ist ein Programm auf deinem Computer. Über eine API kann Tablerond ein
 
 Das Speichern eines Profils sendet keine Anfrage. **Testen** kann Geld kosten. Ein Chat-Abo umfasst nicht unbedingt den API-Zugriff.
 
+Tablerond sucht automatisch nach installierten CLIs. Fehlt eine, klicke beim Teilnehmer auf das Ordnersymbol und wähle die Programmdatei oder füge den vollständigen Pfad ein. Mit **Automatisch suchen** setzt du die Auswahl zurück.
+
 ## Daten freigeben
 
 Öffne **Projektzugriff** für einen API-Teilnehmer. Prüfe Ordner und Modell. Deine Auswahl gilt für dieses Profil in diesem Projekt.

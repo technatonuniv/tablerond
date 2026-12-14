@@ -2,6 +2,11 @@
 
 The open items below are ideas for future versions.
 
+## Implemented for 0.8.2
+
+Desktop discovery checks Windows user and system paths and Codex Desktop installations.
+A shared file picker covers built-in and custom CLI participants, including the Gemini preset.
+
 ## Implemented for 0.8.1
 
 Standalone downloads include the Python runtime and a desktop launcher. One portable ZIP covers

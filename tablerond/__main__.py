@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import argparse
+import os
 import threading
 import time
 import webbrowser
 
 from . import access, config, providers
 from .clis import detect_all
+from .cli_paths import windows_value
 from .config import CFG, VERSION, data_dir, load_settings
 from .room import Room
 from .server import already_running, serve
@@ -27,6 +29,10 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
     args = parser.parse_args(argv)
     if desktop:
         args.open = not args.no_browser
+    if config.IS_WIN and not args.demo and not os.environ.get("CODEX_HOME"):
+        home = windows_value("CODEX_HOME")
+        if home and os.path.isabs(home) and os.path.isdir(home):
+            os.environ["CODEX_HOME"] = home
     config.SETTINGS_PATH = data_dir(args.data) / "settings.json"
     CFG.clear()
     CFG.update(load_settings(config.SETTINGS_PATH))

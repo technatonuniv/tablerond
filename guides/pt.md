@@ -21,6 +21,8 @@ Uma CLI é um programa instalado no seu computador. Uma API permite ao Tablerond
 
 Guardar um perfil não envia pedidos. **Testar** pode ter custos. A subscrição de uma aplicação de conversa pode não incluir o acesso à API.
 
+O Tablerond procura automaticamente as CLI instaladas. Se faltar alguma, clique no ícone de pasta junto ao participante e selecione o programa ou cole o caminho completo. Para voltar à deteção automática, escolha **Procurar automaticamente**.
+
 ## Escolher o que partilhar
 
 Selecione **Acesso ao projeto** para um participante que use uma API. Verifique a pasta e o modelo. As opções aplicam-se a este perfil neste projeto.

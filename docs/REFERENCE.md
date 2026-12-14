@@ -121,6 +121,16 @@ sending. Reported token counts adjust the charge. Missing usage or an uncertain 
 in place. Stopping cannot cancel charges already incurred. Prices, discounts and extra fees can differ.
 Set a billing limit with the provider where available.
 
+## Finding a CLI
+
+Tablerond checks the usual installation folders and command search path at startup. On Windows,
+**Rescan** also checks newly saved paths and versioned Codex Desktop folders. When several versions
+of Claude Code or Codex are available, Tablerond picks the newest one that reports a version successfully.
+
+Use the folder button next to a CLI to choose a trusted executable or paste its absolute path.
+This changes the program for all seats, chats and roles using that CLI. Choose **Find automatically**
+to remove the override. Other CLI arguments, including the Gemini preset's output format, stay in place.
+
 ## Other CLIs
 
 In **Other CLIs**, enter the name and command, output format (text or a JSON field such as `json:response`)
@@ -176,7 +186,7 @@ removed only after a successful save. If another draft already exists, the older
 | --- | --- |
 | "The Tablerond server is not running" | Start it again from the [launcher](../README.md#connect-your-models). |
 | A participant shows "Not signed in" | Press **Sign in** and finish in the browser, or run `claude auth login` / `codex login`. |
-| "CLI not found" | Install it, then press the refresh button in the Participants panel. |
+| "CLI not found" | Press **Rescan** or use the folder button to [select the program](#finding-a-cli). |
 | Port is busy | `--port 8800` or change `port` in `data/settings.json`. |
 | Folder dialog does not open | Type the path. On Linux install `python3-tk` for the dialog. |
 

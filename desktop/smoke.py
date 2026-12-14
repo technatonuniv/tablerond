@@ -12,7 +12,7 @@ import tempfile
 import time
 
 
-def check(executable, version, root):
+def check(executable, version, root, *, discovery=False):
     root = root.resolve()
     project = root / "Project № 1"
     project.mkdir()
@@ -23,10 +23,22 @@ def check(executable, version, root):
     env["PATH"] = str(root)
     env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
     command = [str(executable), "--demo", "--no-browser", "--port", str(port)]
-    if executable.name == "Tablerond":
+    if discovery:
+        # Exercise the installed binary outside demo mode. No live model or personal account is needed.
+        command.remove("--demo")
+        command.extend(["--data", str(root / "discovery")])
+        env.update(HOME=str(root), USERPROFILE=str(root), CODEX_HOME=str(root), APPDATA=str(root))
+        folder = root / ("npm" if os.name == "nt" else ".local/bin")
+        folder.mkdir(parents=True)
+        for directory, number in ((folder, "90.1.0"), (project, "90.2.0")):
+            program = directory / ("codex.cmd" if os.name == "nt" else "codex")
+            program.write_text((f"@echo codex-cli {number}\n" if os.name == "nt" else
+                                f"#!/bin/sh\necho codex-cli {number}\n"), encoding="ascii", newline="\n")
+            program.chmod(0o755)
+    elif executable.name == "Tablerond":
         # A mounted DMG is read-only. Users copy its app to a writable folder.
         command.extend(["--data", str(root / "data")])
-    data = root / "data" if "--data" in command else executable.parent / "data"
+    data = Path(command[-1]) if "--data" in command else executable.parent / "data"
     assert not data.exists(), "Use a fresh installation for each test"
     proc = subprocess.Popen(command, cwd=root, env=env, start_new_session=os.name != "nt")
     headers = {}
@@ -57,6 +69,20 @@ def check(executable, version, root):
         headers.update({"X-Tablerond-Key": hmac.digest(key, b"private-api", "sha256").hex(),
                         "Content-Type": "application/json"})
         meta = json.loads(request("/api/meta"))
+        if discovery:
+            assert not meta["demo"]
+            for _ in range(120):
+                if not meta["scanning"]:
+                    break
+                time.sleep(0.25)
+                meta = json.loads(request("/api/meta"))
+            assert meta["agents"]["codex"]["version"] == "90.1.0"
+            for target, expected in ((str(program), "90.2.0"), ("", "90.1.0")):
+                assert json.loads(request("/api/agents/path", {"agent": "codex", "path": target}))["found"]
+                current = json.loads(request("/api/meta"))["agents"]["codex"]
+                assert current["version"] == expected and current["manual"] == bool(target)
+            print(executable.name, "OK: real CLI discovery, manual path with spaces and automatic reset")
+            return
         assert meta["demo"] and meta["version"] == version and len(meta["languages"]) == 18
         for code in meta["languages"]:
             guide = json.loads(request("/api/guide?lang=" + code))["text"]
@@ -87,3 +113,6 @@ def check(executable, version, root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         check(Path(sys.argv[1]).absolute(), sys.argv[2], Path(temp))
+    if "--discovery" in sys.argv:
+        with tempfile.TemporaryDirectory() as temp:
+            check(Path(sys.argv[1]).absolute(), sys.argv[2], Path(temp), discovery=True)
