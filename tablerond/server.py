@@ -7,36 +7,43 @@ tables below: GET handlers take the query, POST handlers take the JSON body; bot
 """
 from __future__ import annotations
 
+import http.client
 import json
+import os
+import re
+import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from . import access
+from . import access, api_access, catalog, drafts, key_store, providers, safeio
+from .attachments import read_attachment
 from .chat import clean_agents, clean_members
 from .clis import (AGENT_INFO, AGENTS_REV, DETECTED, STATE_LOCK, cancel_login, detect_all, login_input, login_view,
                    refresh_auth, start_login)
-from .config import BUILTIN, CFG, MODES, VERSION, WEB, save_settings
-from .i18n import system_language
+from .config import BUILTIN, CFG, MAX_CHAT, MODES, VERSION, WEB, save_settings
+from .i18n import MARKS, system_language
+from .languages import LANGUAGES, RTL, guide, pack
 from .outputs import chat_tasks, create_issues, export_html, save_plan
-from .registry import (GEMINI_PRESET, add_custom_agent, agent_defaults, agent_name, all_agent_ids,
+from .registry import (GEMINI_PRESET, add_custom_agent, agent_defaults, agent_name, all_agent_ids, custom_spec,
                        remove_custom_agent)
 from .repo import git_info, project_files
-from .room import Room
+from .room import Room, project_id
 from .runners import test_agent
 from .usage import QUOTAS, calls_today, limit_of
 
 JS = "text/javascript; charset=utf-8"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/i18n.js": ("i18n.js", JS), "/app.js": ("app.js", JS),
-          "/features.js": ("features.js", JS),
+          "/features.js": ("features.js", JS), "/providers.js": ("providers.js", JS), "/guide.js": ("guide.js", JS), "/session.js": ("session.js", JS),
           "/app.css": ("app.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 CSP = ("default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self'; "
-       "frame-ancestors 'none'")
+       "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'")
 MAX_BODY = 48_000_000  # attachments arrive as base64 inside the JSON body
 
 # A native folder dialog: tkinter in a child process, so a missing Tk or a crash never touches the server.
@@ -58,7 +65,21 @@ def meta() -> dict:
         agents = json.loads(json.dumps({k: v for k, v in AGENT_INFO.items() if k in all_agent_ids()}))
     for who in agents:
         agents[who].update(name=agent_name(who), limit=limit_of(who), calls_today=calls_today(who))
-    return {"version": VERSION, "lang": system_language(), "platform": sys.platform,
+    agents.update({k: providers.public_info(p) for k, p in providers.profiles().items()})
+    policies = {}
+    if providers.profiles():
+        for path in CFG.get("projects", []):
+            try:
+                scope = api_access.scope(Path(path))
+            except (OSError, ValueError):
+                continue
+            policies[project_id(path)] = {ident: api_access.lookup(p, scope) for ident, p in providers.profiles().items()
+                                          if scope in p.get("access", {})}
+    return {"languages": {k: LANGUAGES[k][0] for k in MARKS}, "rtl": sorted(RTL),
+            "decisions": sorted({m["decision"] for m in MARKS.values()}),
+            "api_access": policies, "key_store": key_store.backend(), "providers": catalog.choices(),
+            "version": VERSION, "lang": system_language(),
+            "platform": sys.platform, "demo": bool(CFG.get("demo")),
             "agents": agents, "order": all_agent_ids(), "scanning": not DETECTED.is_set(), "gemini": GEMINI_PRESET,
             "gh": bool(shutil.which("gh")),
             "defaults": {"first": CFG.get("first", "claude"), "max_run": CFG.get("max_run", 10),
@@ -74,7 +95,7 @@ def set_defaults(data: dict) -> None:
         for who, values in agents.items():
             if who in BUILTIN:
                 CFG[who].update(values)
-            elif who in all_agent_ids():
+            elif who in all_agent_ids() and not providers.profile(who):
                 CFG.setdefault("custom_defaults", {})[who] = values
     if data.get("first") in all_agent_ids():
         CFG["first"] = data["first"]
@@ -92,7 +113,7 @@ def set_defaults(data: dict) -> None:
 
 def set_limit(data: dict) -> None:
     who = str(data.get("agent", ""))
-    if who not in all_agent_ids():
+    if who not in all_agent_ids() or providers.profile(who):
         raise ValueError("unknown agent")
     CFG.setdefault("daily_limits", {})[who] = max(0, min(10000, int(data.get("limit") or 0)))
     save_settings()
@@ -116,13 +137,42 @@ def routes(room: Room) -> tuple[dict, dict]:
             out = {"rev": room.rev, "agents_rev": AGENTS_REV[0], "quotas": {a: QUOTAS.get(a) for a in ids},
                    "scanning": not DETECTED.is_set(), "auth": {a: (AGENT_INFO.get(a) or {}).get("auth") for a in ids},
                    "logins": {a: login_view(a) for a in BUILTIN}}
+        out["api_usage"] = providers.usage_view()
         if q.get("chat"):
             out["chat"] = room.peek(q["chat"]).view(int(q.get("since") or 0))
         return out
 
+    def provider(data: dict) -> dict:
+        warnings = []
+        ident = providers.configure(data, warnings=warnings)
+        with STATE_LOCK:
+            AGENTS_REV[0] += 1
+        room.touch()
+        return {"id": ident, "warnings": warnings}
+
+    def sharing(data: dict):
+        providers.set_access(room.project(str(data.get("project", ""))), data)
+        with STATE_LOCK:
+            AGENTS_REV[0] += 1
+        room.touch()
+
+    def decision(data: dict):
+        chat = room.peek(key(data))
+        return chat.api_reviews.respond(chat, str(data.get("token", "")), data.get("action"))
+
+    def rescan():
+        providers.reload_profiles()
+        background(detect_all, room.touch)
+
     def custom(data: dict) -> dict:
         if data.get("op") == "remove":
             remove_custom_agent(str(data.get("id", "")))
+        elif data.get("op") == "stdin":
+            spec = custom_spec(str(data.get("id", "")))
+            if not spec:
+                raise ValueError("unknown agent")
+            spec.update(prompt="stdin", verified=False)
+            save_settings()
         else:
             add_custom_agent(data)
         background(detect_all, room.touch)
@@ -138,7 +188,8 @@ def routes(room: Room) -> tuple[dict, dict]:
                              max_run=data.get("max_run"), agents=data.get("agents"), members=data.get("members"),
                              mode=str(data.get("mode") or "discuss"), web=bool(data.get("web")),
                              brief=bool(data.get("brief")), attachments=data.get("attachments"),
-                             roles=data.get("roles"), budget=data.get("budget"), changes=changes)
+                             roles=data.get("roles"), budget=data.get("budget"), changes=changes,
+                             api_consent=data.get("api_consent") or {})
         return {"chat": f"{data['project']}/{chat.dir.name}"}
 
     def say(data: dict) -> None:
@@ -157,6 +208,9 @@ def routes(room: Room) -> tuple[dict, dict]:
 
     get = {
         "/api/meta": lambda q: meta(),
+        "/api/guide": lambda q: {"text": guide(q.get("lang", "en"))},
+        "/api/locale": lambda q: pack(q.get("lang", "en")),
+        "/api/drafts": lambda q: drafts.load(),
         "/api/tree": lambda q: room.tree(),
         "/api/poll": poll,
         "/api/search": lambda q: {"hits": room.search(q.get("q", ""), q.get("project") or None)},
@@ -166,15 +220,20 @@ def routes(room: Room) -> tuple[dict, dict]:
                                             "gh": meta()["gh"]})(room.peek(q.get("chat", ""))),
     }
     post = {
+        "/api/drafts": drafts.save,
         "/api/projects/add": lambda d: {"project": room.add_project(str(d.get("path", "")))},
         "/api/projects/remove": lambda d: room.remove_project(str(d.get("id", ""))),
         "/api/pick-folder": lambda d: {"path": pick_folder(str(d.get("title") or "Tablerond"))},
-        "/api/rescan": lambda d: background(detect_all, room.touch),
+        "/api/rescan": lambda d: rescan(),
+        "/api/agents/api": provider,
+        "/api/agents/access": sharing,
+        "/api/chat/review-api": decision,
+        "/api/chat/allow-api": lambda d: room.active(key(d)).allow_api(d.get("ids"), d.get("consent") or {}),
         "/api/auth/login": lambda d: {"login": start_login(builtin(d), room.touch)},
         "/api/auth/input": lambda d: login_input(builtin(d), str(d.get("text", ""))[:2000]),
         "/api/auth/cancel": lambda d: cancel_login(builtin(d)),
         "/api/auth/check": lambda d: refresh_auth(builtin(d), room.touch),
-        "/api/agents/test": lambda d: test_agent(str(d.get("agent", ""))),
+        "/api/agents/test": lambda d: test_agent(str(d.get("agent", "")), str(d.get("lang", "en"))),
         "/api/agents/custom": custom,
         "/api/agents/limit": set_limit,
         "/api/defaults": set_defaults,
@@ -186,29 +245,86 @@ def routes(room: Room) -> tuple[dict, dict]:
         "/api/chat/ask": lambda d: room.active(key(d)).ask(str(d.get("agent", ""))),
         "/api/chat/redo": lambda d: room.active(key(d)).redo(int(d.get("id", -1))),
         "/api/chat/summary": lambda d: room.active(key(d)).summarize(str(d.get("agent") or "") or None),
-        "/api/chat/verdict": lambda d: room.active(key(d)).judge(str(d.get("agent", ""))),
-        "/api/chat/pin": lambda d: room.peek(key(d)).toggle_pin(int(d.get("id", -1))),
+        "/api/chat/verdict": lambda d: room.active(key(d)).judge(str(d.get("agent", "")), d.get("consent") or ""),
+        "/api/chat/pin": lambda d: room.edit(key(d), lambda c: c.toggle_pin(int(d.get("id", -1)))),
         "/api/chat/fork": lambda d: {"chat": room.fork(key(d), int(d.get("id", -1)))},
         "/api/chat/rename": lambda d: room.rename(key(d), str(d.get("title", ""))),
-        "/api/chat/delete": lambda d: room.delete(key(d)),
+        "/api/chat/delete": lambda d: room.delete(key(d), str(d.get("review") or "")),
         "/api/chat/work": lambda d: room.active(key(d)).start_work(str(d.get("agent", "")), str(d.get("note") or "")),
-        "/api/chat/work/resolve": lambda d: room.peek(key(d)).resolve_work(str(d.get("action", ""))),
+        "/api/chat/work/resolve": lambda d: room.resolve_work(key(d), str(d.get("action", "")), str(d.get("review") or "")),
         "/api/chat/plan": lambda d: {"path": save_plan(room.peek(key(d)), d.get("tasks"), bool(d.get("overwrite")))},
         "/api/chat/issues": lambda d: {"issues": create_issues(room.peek(key(d)), d.get("tasks"))},
         # a live chat applies it from the next reply; a saved one keeps it in its file
-        "/api/chat/settings": lambda d: room.peek(key(d)).update(
+        "/api/chat/settings": lambda d: room.edit(key(d), lambda c: c.update(
             d.get("agents"), d.get("max_run"), d.get("mode"), d.get("web"), d.get("brief"),
-            d.get("budget"), d.get("roles")),
+            d.get("budget"), d.get("roles"))),
     }
     return get, post
 
 
-def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None) -> ThreadingHTTPServer:
+class LocalServer(ThreadingHTTPServer):
+    """Bound accepted work before ThreadingMixIn allocates a thread, even for unauthenticated peers."""
+    daemon_threads = True
+    allow_reuse_address = os.name != "nt"
+    max_clients = 32
+    request_queue_size = 32
+
+    def __init__(self, address, handler):
+        if address[0] != "127.0.0.1":
+            raise ValueError("only IPv4 loopback is supported")
+        self.slots = threading.BoundedSemaphore(self.max_clients)
+        super().__init__(address, handler)
+
+    def server_bind(self):
+        if os.name == "nt":
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None) -> LocalServer:
     """Start the server in a thread. `server.key` is the key the page must present (see access.py)."""
     get_routes, post_routes = routes(room)
     key = key or access.new_key()
 
+    demo = bool(CFG.get("demo"))
+
     class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def handle_one_request(self):
+            # A socket timeout alone resets after each read. Bound the total time up to body completion.
+            def expire():
+                try:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+            self.deadline = threading.Timer(self.timeout, expire)
+            self.deadline.daemon = True
+            self.deadline.start()
+            try:
+                super().handle_one_request()
+            except (TimeoutError, ConnectionError):
+                self.close_connection = True
+            finally:
+                self.deadline.cancel()
+
         def log_message(self, *args):
             pass
 
@@ -229,8 +345,17 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
         def send_json(self, data, code: int = 200) -> None:
             self.reply(code, json.dumps(data if data is not None else {}, ensure_ascii=False).encode("utf-8"))
 
-        def allowed(self) -> bool:
-            return access.has_key(self.headers.get("Cookie"), self.server.server_address[1], key)
+        def own_request(self) -> bool:
+            hosts = self.headers.get_all("Host", [])
+            origins = self.headers.get_all("Origin", [])
+            return (len(hosts) == 1 and hosts[0] in self.own_origins()
+                    and (not origins or origins == ["http://" + hosts[0]]))
+
+        def allowed(self, *, static: bool = False) -> bool:
+            if not access.has_key(self.headers.get("Cookie"), self.server.server_address[1], key):
+                return False
+            proofs = self.headers.get_all(access.HEADER, [])
+            return static or (len(proofs) == 1 and access.matches(proofs[0], access.api_token(key)))
 
         def own_origins(self) -> tuple[str, ...]:
             port_now = self.server.server_address[1]
@@ -241,40 +366,55 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             fmt = q.get("fmt", "md")
             if fmt == "html":
                 body, kind, name = export_html(chat).encode("utf-8"), "text/html; charset=utf-8", "chat.html"
+            elif fmt == "work":
+                body = chat.reviewed_patch(q.get("review", ""))
+                kind, name = "application/octet-stream", "work.diff"
             else:
                 files = {"md": (chat.md_path, "text/markdown; charset=utf-8"), "json": (chat.json_path, "application/json"),
                          "summary": (chat.dir / "summary.md", "text/markdown; charset=utf-8"),
                          "verdict": (chat.dir / "verdict.md", "text/markdown; charset=utf-8")}
                 path, kind = files.get(fmt, files["md"])
-                body, name = path.read_bytes(), path.name
+                body, name = safeio.read_bytes(path, MAX_CHAT, root=chat.project), path.name
             name = f"{chat.dir.name}-{name}"
             # attachment + nosniff: an exported HTML file is downloaded, never rendered under our origin
-            self.reply(200, body, kind, {"Content-Disposition": f"attachment; filename=\"{name}\"; "
+            self.reply(200, body, kind, {"Content-Disposition": f"attachment; filename=\"{quote(name)}\"; "
                                                                 f"filename*=UTF-8''{quote(name)}"})
 
         def attachment(self, q: dict) -> None:
             chat = room.peek(q.get("chat", ""))
             rel = q.get("f", "")
-            target = (chat.dir / rel).resolve()
-            if not rel.startswith("attachments/") or chat.dir.resolve() not in target.parents:
+            record = next((a for m in chat.state["messages"] for a in m.get("attachments") or []
+                           if a.get("file") == rel), None)
+            if not record:
                 raise KeyError("bad file")
-            self.reply(200, target.read_bytes(), IMAGE_TYPES.get(target.suffix.lower(), "text/plain; charset=utf-8"))
+            path, data = read_attachment(chat.dir, chat.project, record)
+            mime = IMAGE_TYPES[path.suffix.lower()] if record.get("kind") == "image" else "text/plain; charset=utf-8"
+            self.reply(200, data, mime)
 
         def do_GET(self):
-            if self.headers.get("Host", "") not in self.own_origins():  # DNS rebinding
+            self.deadline.cancel()
+            if not self.own_request():
                 return self.reply(403, b"", "text/plain")
             url = urlparse(self.path)
             q = {k: v[0] for k, v in parse_qs(url.query).items()}
             port_now = self.server.server_address[1]
-            if url.path == "/api/hello":  # lets a second launcher see that Tablerond runs here; tells nothing else
+            if url.path == "/api/hello":
+                # A second launcher checks the running instance without sending it a reusable secret.
+                nonce = q.get("challenge", "")
+                if re.fullmatch(r"[a-f0-9]{32}", nonce):
+                    return self.send_json({"app": "tablerond", "demo": demo,
+                                           "proof": access.proof(key, f"instance:{nonce}:{int(demo)}")})
                 return self.send_json({"app": "tablerond"})
             if url.path == "/icon.svg":
                 return self.reply(200, (WEB / "icon.svg").read_bytes(), "image/svg+xml")
-            if url.path == "/" and "k" in q:  # the launcher's link: key → cookie, then a clean address
-                if not access.matches(q["k"], key):
+            if url.path == "/" and ("open" in q or "k" in q):
+                if not access.matches(q.get("open"), access.page_token(key)):
                     return self.reply(403, access.LOCKED_PAGE, "text/html; charset=utf-8")
-                return self.reply(303, b"", "text/plain", {"Location": "/", "Set-Cookie": access.set_cookie(port_now, key)})
-            if not self.allowed():
+                # The launch starts at file://. A cross-site redirect chain may omit a Strict cookie on
+                # the next navigation. The authenticated page can load its own assets immediately.
+                return self.reply(200, (WEB / "index.html").read_bytes(), "text/html; charset=utf-8",
+                                  {"Set-Cookie": access.set_cookie(port_now, key)})
+            if not self.allowed(static=url.path in STATIC):
                 if url.path == "/":
                     return self.reply(403, access.LOCKED_PAGE, "text/html; charset=utf-8")
                 return self.send_json({"error": "locked"}, 403)
@@ -293,9 +433,7 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             self.reply(404, b"", "text/plain")
 
         def do_POST(self):
-            origin = self.headers.get("Origin", "")
-            if self.headers.get("Host", "") not in self.own_origins() or (
-                    origin and origin not in tuple("http://" + o for o in self.own_origins())):
+            if not self.own_request():
                 return self.reply(403, b"", "text/plain")
             if not self.allowed():
                 return self.send_json({"error": "locked"}, 403)
@@ -303,10 +441,20 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             if not handler:
                 return self.send_json({"error": "unknown action"}, 404)
             try:
-                size = int(self.headers.get("Content-Length") or 0)
-                if size > MAX_BODY:
+                lengths = self.headers.get_all("Content-Length", [])
+                if ("Transfer-Encoding" in self.headers or len(lengths) != 1
+                        or not re.fullmatch(r"[0-9]{1,9}", lengths[0])):
+                    raise ValueError("invalid body length")
+                size = int(lengths[0])
+                if size > MAX_BODY or (handler is post_routes["/api/agents/api"] and size > 16_384):
                     raise ValueError("request too large")
-                data = json.loads(self.rfile.read(size) or b"{}")
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("expected JSON")
+                raw = self.rfile.read(size)
+                self.deadline.cancel()
+                if len(raw) != size:
+                    raise ValueError("incomplete body")
+                data = safeio.load_json(raw or b"{}")
                 if not isinstance(data, dict):
                     raise ValueError("bad body")
                 return self.send_json(handler(data) or {})
@@ -315,16 +463,41 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             except Exception as error:  # never drop the connection without an answer
                 return self.send_json({"error": str(error)}, 500)
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = LocalServer((host, port), Handler)
     server.key = key
-    server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
 
-def already_running(port: int) -> bool:
+def already_running(port: int, *, demo: bool = False) -> bool:
+    nonce = secrets.token_hex(16)
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+    timer = None
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/hello", timeout=2) as r:
-            return json.loads(r.read()).get("app") == "tablerond"
-    except Exception:
+        conn.connect()
+        def expire(sock):
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        timer = threading.Timer(2, expire, args=(conn.sock,))
+        timer.daemon = True
+        timer.start()
+        conn.request("GET", "/api/hello?challenge=" + nonce)
+        result = json.loads(conn.getresponse().read(1024))
+    except (OSError, ValueError, http.client.HTTPException):
         return False
+    finally:
+        if timer:
+            timer.cancel()
+        conn.close()
+    if not isinstance(result, dict) or result.get("app") != "tablerond":
+        return False
+    key = access.saved_key(port)
+    mode = result.get("demo")
+    if (not key or type(mode) is not bool or not access.opener_file(port).is_file()
+            or not access.matches(result.get("proof"), access.proof(key, f"instance:{nonce}:{int(mode)}"))):
+        raise SystemExit("Cannot verify the running Tablerond instance. Use another --port or its original launcher.")
+    if mode != demo:
+        raise SystemExit("Tablerond is running in a different mode. Use another --port for a separate instance.")
+    return True

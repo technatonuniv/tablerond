@@ -8,10 +8,12 @@ import re
 import subprocess
 from pathlib import Path
 
-from .config import CFG, MAX_TEXT_ATTACHMENT, NO_WINDOW
+from . import safeio
+from .config import CFG, MAX_TEXT_ATTACHMENT, NO_WINDOW, chat_root
 
 
 SAFE_REF = re.compile(r"^(?!-)[\w./@^~{}+-]{1,100}$")
+COMMIT = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})")
 SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".idea", ".vscode", "target"}
 MAX_DIFF = 290_000
 
@@ -33,7 +35,7 @@ def not_chats() -> list[str]:
 
 def git_head(project: Path) -> str | None:
     out = git(project, "rev-parse", "HEAD")
-    return out.strip() if out else None
+    return out.strip() if out and COMMIT.fullmatch(out.strip()) else None
 
 
 def git_info(project: Path) -> dict:
@@ -51,7 +53,7 @@ def git_info(project: Path) -> dict:
 def git_changes(project: Path, base: str = "", head: str = "") -> str:
     """Changes to discuss as one text: commits, files, diff. No base: uncommitted; no head: up to the working tree."""
     for ref in (base, head):
-        if ref and not SAFE_REF.match(ref):
+        if ref and not SAFE_REF.fullmatch(ref):
             raise ValueError("bad revision")
     if head and not base:
         raise ValueError("choose a base revision")
@@ -82,7 +84,16 @@ def project_files(project: Path, query: str = "", limit: int = 200) -> list[str]
     else:
         files = []
         for root, dirs, names in os.walk(project):
-            dirs[:] = [d for d in dirs if d not in SKIP_DIRS and d != chat_dir and not d.startswith(".")]
+            allowed = []
+            for d in dirs:
+                if d in SKIP_DIRS or d == chat_dir or d.startswith("."):
+                    continue
+                try:
+                    safeio.directory(Path(root) / d, root=project)
+                    allowed.append(d)
+                except (OSError, ValueError):
+                    continue
+            dirs[:] = allowed
             rel = Path(root).relative_to(project)
             files += [(rel / n).as_posix() for n in names]
             if len(files) > 20000:
@@ -93,18 +104,21 @@ def project_files(project: Path, query: str = "", limit: int = 200) -> list[str]
 
 
 def read_project_file(project: Path, rel: str) -> bytes:
-    root = project.resolve()
-    target = (root / rel).resolve()
-    if root not in target.parents or not target.is_file():
-        raise ValueError(f"{rel}: not a file of the project")
-    parts = target.relative_to(root).parts
-    if CFG.get("chat_dir", ".tablerond") in parts:
-        raise ValueError(f"{rel}: chat materials cannot be attached")
-    if ".git" in parts:  # .git/config may hold credentials in remote URLs
-        raise ValueError(f"{rel}: files of the Git repository itself cannot be attached")
-    if target.stat().st_size > MAX_TEXT_ATTACHMENT:
-        raise ValueError(f"{rel}: larger than 300 KB")
-    data = target.read_bytes()
+    parts = [safeio.component(p) for p in rel.replace("\\", "/").split("/")]
+    target = project.joinpath(*parts)
+    try:
+        safeio.directory(target.parent, root=project)
+        safeio.regular(target)
+        # Compare long names too: NTFS may expose a second, short spelling of a private folder.
+        actual = target.resolve(strict=True).relative_to(project.resolve(strict=True))
+        names = {p.casefold() for p in (*parts, *actual.parts)}
+        if chat_root(project).name.casefold() in names:
+            raise ValueError(f"{rel}: chat materials cannot be attached")
+        if ".git" in names:  # .git/config may hold credentials in remote URLs
+            raise ValueError(f"{rel}: files of the Git repository itself cannot be attached")
+        data = safeio.read_bytes(target, MAX_TEXT_ATTACHMENT, root=project)
+    except OSError as exc:
+        raise ValueError(f"{rel}: not a readable project file") from exc
     if b"\0" in data[:8192]:
         raise ValueError(f"{rel}: not a text file")
     return data

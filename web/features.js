@@ -52,11 +52,12 @@ function seatsEditor(f, order, rerender) {
     const on = f.members.includes(a);
     rows.push(h('div', { class: `seat ${tone(a)}${found(a) ? '' : ' off'}` },
       h('label', { class: 'member' },
-        h('input', { type: 'checkbox', checked: on, disabled: !found(a) && !S.scanning,
-          onchange: e => { f.members = e.target.checked ? [...f.members, a] : f.members.filter(x => x !== a && baseOf(x) !== a); rerender(); } }),
-        h('span', { class: 'swatch' }), h('span', {}, who(a)), info.custom && !info.verified ? h('span', { class: 'faint' }, t('unverified')) : null),
-      on ? roleSelect(f.roles[a] || '', setRole(a)) : null,
-      on && nextSeat(a, f.members) ? iconBtn('plus', t('addSeat', { who: who(a) }), () => { f.members.push(nextSeat(a, f.members)); rerender(); }) : null));
+        h('input', { type: 'checkbox', checked: on, disabled: !on && !found(a) && !S.scanning,
+          onchange: e => { f.selected = true; f.members = e.target.checked ? [...f.members, a] : f.members.filter(x => x !== a && baseOf(x) !== a); rerender(); } }),
+        h('span', { class: 'swatch' }), h('span', {}, who(a)), info.api ? h('span', { class: 'faint' }, 'API · ' + info.model) : null, info.custom && !info.verified ? h('span', { class: 'faint' }, t('unverified')) : null),
+      info.api && !info.found ? apiButton('apiUnlock', () => editProfile(info)) : null,
+      on && (f.moreSeats || f.roles[a]) ? roleSelect(f.roles[a] || '', setRole(a)) : null,
+      on && f.moreSeats && nextSeat(a, f.members) ? iconBtn('plus', t('addSeat', { who: who(a) }), () => { f.members.push(nextSeat(a, f.members)); rerender(); }) : null));
     for (const seat of f.members.filter(m => m !== a && baseOf(m) === a)) {
       rows.push(h('div', { class: `seat sub ${tone(a)}` }, h('span', { class: 'member' }, h('span', { class: 'swatch' }), h('span', {}, who(seat))),
         roleSelect(f.roles[seat] || '', setRole(seat)),
@@ -80,8 +81,8 @@ function templateSelect(f, rerender) {
     Object.keys(TEMPLATES).map(id => h('option', { value: id }, t('tpl_' + id))));
   sel.addEventListener('change', () => {
     const tpl = TEMPLATES[sel.value]; if (!tpl) return;
-    if (!f.topic.trim() || confirm(t('tplReplace'))) { f.topic = t('tplTopic_' + sel.value); store.set('tablerond.draft.new', f.topic); }
-    f.mode = tpl.mode;
+    if (!f.topic.trim() || confirm(t('tplReplace'))) { f.topic = t('tplTopic_' + sel.value); setDraft(newKey(f.project), f.topic); }
+    f.mode = tpl.mode; f.modeChosen = true;
     f.roles = {};
     f.members.forEach((m, i) => (f.roles[m] = tpl.roles[i % tpl.roles.length]));
     rerender();
@@ -93,21 +94,26 @@ function templateSelect(f, rerender) {
 function budgetFields(value, set) {
   const b = Object.assign({ tokens: 0, usd: 0 }, value || {});
   const tokensIn = h('input', { class: 'num wide', type: 'number', min: 0, step: 10000, value: b.tokens || '', placeholder: '∞', 'aria-label': t('tokensShort') });
-  const usdIn = h('input', { class: 'num', type: 'number', min: 0, step: 0.5, value: b.usd || '', placeholder: '∞', 'aria-label': '$' });
+  const usdIn = h('input', { class: 'num', type: 'number', min: 0, step: 0.000001, value: b.usd || '', placeholder: '∞', 'aria-label': '$' });
   const changed = () => set({ tokens: +tokensIn.value || 0, usd: +usdIn.value || 0 });
   tokensIn.addEventListener('change', changed); usdIn.addEventListener('change', changed);
   return h('div', { class: 'field-row', title: t('budgetHelp') }, tokensIn, h('span', { class: 'muted' }, t('tokensShort')), h('span', { class: 'muted' }, '$'), usdIn);
 }
+function usdText(value) {
+  return Number(value || 0).toFixed(12).replace(/(\.\d{2,}?)0+$/, '$1');
+}
 function spentText(spent) {
   const s = spent || {};
-  return t('spentVal', { tokens: tokens(s.tokens || 0), usd: (s.usd || 0).toFixed(2) });
+  return t('spentVal', { tokens: tokens(s.tokens || 0), usd: usdText(s.usd) });
 }
 
 // --- "discuss changes": pick a Git range for the new chat ----------------------------------------------------------
 function changesLabel(c) { return c.base ? `${c.base} → ${c.head || t('workingTree')}` : t('uncommitted'); }
 async function pickChanges(f, rerender) {
+  const project = f.project;
   let info;
-  try { info = await api('/api/git?project=' + encodeURIComponent(f.project)); } catch (e) { return fail(e); }
+  try { info = await api('/api/git?project=' + encodeURIComponent(project)); } catch (e) { return fail(e); }
+  if (f.project !== project || S.route.kind !== 'new') return;
   if (!info.repo) return toast(t('notRepo'));
   const refs = [...info.branches.map(b => [b, b]), ...info.commits.map(c => [c.sha, `${c.sha} ${c.subject}`.slice(0, 70)])];
   const base = h('select', {}, h('option', { value: '' }, t('uncommitted')), refs.map(([v, l]) => h('option', { value: v }, l)));
@@ -115,7 +121,9 @@ async function pickChanges(f, rerender) {
   base.addEventListener('change', () => { head.disabled = !base.value; if (!base.value) head.value = ''; });
   modal(t('changes'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('changesLead')),
     h('label', { class: 'kv' }, h('span', {}, t('base')), base), h('label', { class: 'kv' }, h('span', {}, t('head')), head)),
-  [{ label: t('use'), cls: 'primary', run: () => { f.changes = { base: base.value, head: head.value }; rerender(); } }]);
+  [{ label: t('use'), cls: 'primary', run: () => {
+    if (f.project === project && S.route.kind === 'new') { f.changes = { base: base.value, head: head.value }; rerender(); }
+  } }]);
 }
 
 // --- project files as attachments ----------------------------------------------------------------------------------
@@ -131,7 +139,7 @@ function pickProjectFile(pid, list, onchange) {
       const r = await api(`/api/files?project=${encodeURIComponent(pid)}&q=${encodeURIComponent(input.value)}`);
       if (mine !== seq) return;  // a newer filter is already on its way
       out.replaceChildren(...(r.files.length ? r.files.map(p => h('li', {}, h('button', { type: 'button', class: 'link',
-        onclick: () => { if (!list.some(a => a.path === p)) list.push({ kind: 'file', name: p, path: p }); onchange(); toast(t('fileAdded', { p })); } }, p)))
+        onclick: () => { if (!list.some(a => a.path === p)) list.push({ kind: 'file', project: pid, name: p, path: p }); onchange(); toast(t('fileAdded', { p })); } }, p)))
         : [h('li', { class: 'muted' }, t('filesNone'))]));
     } catch (e) { fail(e); }
   };
@@ -142,34 +150,41 @@ function pickProjectFile(pid, list, onchange) {
 
 // --- arbiter verdict -----------------------------------------------------------------------------------------------
 function openVerdict() {
-  const c = S.chat; if (!c) return;
+  const c = S.chat, chat = S.route.key; if (!c) return;
   const ids = [...new Set([...c.members, ...((S.meta && S.meta.order) || []).filter(found)])];
   const sel = h('select', {}, ids.map(a => h('option', { value: a }, who(a) + (c.members.includes(a) ? '' : ' ★'))));
-  const outsider = ids.find(a => !c.members.includes(a));  // an outsider is the most neutral default
+  const outsider = ids.find(a => !c.members.includes(a) && !apiInfo(a));  // an outsider is the most neutral default
   if (outsider) sel.value = outsider;
   modal(t('verdictTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('verdictLead')),
     h('label', { class: 'kv' }, h('span', {}, t('arbiter')), sel)),
-  [{ label: t('askArbiter'), cls: 'primary', run: () => act('verdict', { agent: sel.value }) }]);
+  [{ label: t('askArbiter'), cls: 'primary', run: () => {
+    const id = baseOf(sel.value), rule = apiRule(id);
+    const needs = apiInfo(id) && !S.meta.demo && rule.level === 'chat' && c.api_approved?.[id] !== rule.revision;
+    if (needs && !confirm(apiNotice([sel.value]) + '\n\n' + t('apiVerdict'))) return false;
+    return chat === S.route.key && act('verdict', { chat, agent: sel.value, consent: needs ? rule.revision : '' });
+  } }]);
 }
 
 // --- tasks from the summary: PLAN.md or GitHub issues ---------------------------------------------------------------
 async function openTasks() {
+  const chat = S.route.key;
   let r;
-  try { r = await api('/api/tasks?chat=' + encodeURIComponent(S.route.key)); } catch (e) { return fail(e); }
+  try { r = await api('/api/tasks?chat=' + encodeURIComponent(chat)); } catch (e) { return fail(e); }
+  if (S.route.key !== chat) return;
   if (!r.tasks.length) return toast(t('noTasks'));
   const boxes = r.tasks.map(task => ({ task, box: h('input', { type: 'checkbox', checked: true }) }));
   const picked = () => boxes.filter(b => b.box.checked).map(b => b.task);
   const savePlan = async () => {
     const overwrite = r.plan_exists && confirm(t('planExists'));
     if (r.plan_exists && !overwrite) return false;
-    try { const x = await api('/api/chat/plan', { chat: S.route.key, tasks: picked(), overwrite }); toast(t('planSaved', { p: x.path }), 6000); }
+    try { const x = await api('/api/chat/plan', { chat, tasks: picked(), overwrite }); toast(t('planSaved', { p: x.path }), 6000); }
     catch (e) { fail(e); return false; }
   };
   const issues = async () => {
     const tasks = picked();
     if (!confirm(t('issuesConfirm', { n: tasks.length }))) return false;
     try {
-      const x = await api('/api/chat/issues', { chat: S.route.key, tasks });
+      const x = await api('/api/chat/issues', { chat, tasks });
       const ok = x.issues.filter(i => i.url);
       toast(t('issuesDone', { n: ok.length, all: tasks.length }) + (ok.length < tasks.length ? ' ' + (x.issues.find(i => i.error) || {}).error : ''), 9000);
     } catch (e) { fail(e); return false; }
@@ -190,9 +205,15 @@ async function renameChat() {
   await act('rename', { title: title.trim() }); loadTree();
 }
 async function deleteChat() {
+  const chat = S.route.key, w = S.chat && S.chat.work;
   const dir = (S.meta && S.meta.defaults.chat_dir) || '.tablerond';
-  if (!confirm(t('deleteConfirm', { n: S.chat ? S.chat.title : '', dir }))) return;
-  try { await api('/api/chat/delete', { chat: S.route.key }); store.set('tablerond.draft.' + S.route.key, null); await loadTree(); go('#/'); } catch (e) { fail(e); }
+  const warning = w && w.status === 'ready' ? '\n' + t('workDropConfirm', { b: w.branch }) : '';
+  if (!confirm(t('deleteConfirm', { n: S.chat ? S.chat.title : '', dir }) + warning)) return;
+  try {
+    await api('/api/chat/delete', { chat, review: w && w.review });
+    setDraft(chat, ''); S.pending.delete(chat);
+    await loadTree(); if (S.route.key === chat) go('#/');
+  } catch (e) { fail(e); }
 }
 
 // --- notifications ---------------------------------------------------------------------------------------------------
@@ -224,16 +245,17 @@ function beep() {
 }
 function watchChats(tree) {
   const now = {};
-  for (const p of tree.projects) for (const c of p.chats) now[c.key] = { status: c.status, title: c.title, project: p.name };
+  for (const p of tree.projects) for (const c of p.chats) now[c.key] = { status: c.waiting ? 'waiting' : c.status, title: c.title, project: p.name };
   const before = NOTE.last; NOTE.last = now;
   if (!before || !NOTE.on) return;
   for (const [key, c] of Object.entries(now)) {
     const was = before[key] && before[key].status;
-    if (!(was === 'running' || was === 'busy') || !(c.status === 'paused' || c.status === 'idle')) continue;
+    if (c.status === 'waiting' ? was === 'waiting' :
+      !(was === 'running' || was === 'busy') || !(c.status === 'paused' || c.status === 'idle')) continue;
     if (!document.hidden && S.route.key === key) continue;  // the user is looking at it
     beep();
     if ('Notification' in window && Notification.permission === 'granted') {
-      const n = new Notification(`${c.title}`, { body: `${c.project} · ${t(c.status === 'paused' ? 'notifyPaused' : 'notifyStopped')}`, tag: key, icon: '/icon.svg' });
+      const n = new Notification(`${c.title}`, { body: `${c.project} · ${t(c.status === 'waiting' ? 'requestPending' : c.status === 'paused' ? 'notifyPaused' : 'notifyStopped')}`, tag: key, icon: '/icon.svg' });
       n.onclick = () => { focus(); go(chatHash(key)); n.close(); };
     }
   }
@@ -257,7 +279,7 @@ addEventListener('DOMContentLoaded', () => {
 // Entry points: workSettings() in the defaults panel, workBarButton(c) in the top bar, workCard(c) in the chat panel.
 // The server does the real work and re-checks everything (work.py); the page only offers the choices.
 const workOn = () => !!(S.meta && S.meta.defaults.work_mode);
-const workWaiting = c => !!(c && c.work && c.work.status === 'ready' && !c.work_pending && !c.busy.includes(c.work.by));
+const workWaiting = c => !!(c && c.work && c.work.review && c.work.status === 'ready' && !c.work_pending && !c.busy.length);
 function workSettings() {
   const set = async on => {
     if (on && !confirm(t('workModeConfirm'))) { renderPanel(true); return; }
@@ -267,36 +289,60 @@ function workSettings() {
 }
 function workBarButton(c) {
   if (!workOn() || !c.members.some(m => BUILTIN.includes(String(m).split('~')[0]))) return null;
-  if (c.work_pending || (c.work && (c.work.status === 'running' || c.work.status === 'ready'))) return null;
+  if (c.work_pending || (c.work && ['running', 'ready', 'interrupted', 'error'].includes(c.work.status))) return null;
   return barButton('edit', t('implement'), openImplement);
 }
 function openImplement() {
-  const c = S.chat; if (!c) return;
+  const c = S.chat, chat = S.route.key; if (!c) return;
   const workers = c.members.filter(m => BUILTIN.includes(String(m).split('~')[0]));
   const sel = h('select', {}, workers.map(a => h('option', { value: a }, who(a))));
   const note = h('textarea', { rows: 3, placeholder: t('workNote') });
   modal(t('implementTitle'), h('div', { class: 'stack' }, h('p', { class: 'muted' }, t('implementLead')),
     h('label', { class: 'kv' }, h('span', {}, t('implementer')), sel), note),
   [{ label: t('implementStart'), cls: 'primary', run: async () => {
-    try { await api('/api/chat/work', { chat: S.route.key, agent: sel.value, note: note.value }); poll(true); } catch (e) { fail(e); return false; }
+    try { await api('/api/chat/work', { chat, agent: sel.value, note: note.value }); poll(true); } catch (e) { fail(e); return false; }
   } }]);
 }
-async function resolveWork(action) {
-  const c = S.chat;
-  if (action === 'apply' && !confirm(t('workApplyConfirm'))) return;
-  if (action === 'drop' && !confirm(t('workDropConfirm', { b: c.work.branch }))) return;
-  try { await api('/api/chat/work/resolve', { chat: S.route.key, action }); poll(true); } catch (e) { fail(e); }
+async function resolveWork(chat, work, action) {
+  if (action === 'drop' && !confirm(t('workDropConfirm', { b: work.branch }))) return false;
+  try {
+    await api('/api/chat/work/resolve', { chat, action, review: work.review || work.discard });
+    poll(true);
+  } catch (e) { fail(e); poll(true); return false; }
 }
+
+function reviewChanges(chat, work, action) {
+  const path = '/api/export?fmt=work&chat=' + encodeURIComponent(chat) + '&review=' + encodeURIComponent(work.review);
+  const submit = async () => {
+    if (action === 'apply' && !confirm(t('workApplyConfirm'))) return false;
+    return resolveWork(chat, work, action);
+  };
+  request(path).then(r => r.text()).then(text => {
+    if (chat !== S.route.key || S.chat?.work?.review !== work.review) return toast(t('previewExpired'));
+    modal(t('reviewChanges'), h('div', { class: 'stack' }, h('p', {}, t('workBranch', { b: work.branch })),
+      h('pre', { class: 'review-patch', tabindex: 0 }, text)), [
+      { label: t('downloadDiff'), run: () => { downloadFile(path); return false; } },
+      { label: t(action === 'apply' ? 'workApply' : 'workKeep'), cls: 'primary', run: submit },
+    ]);
+  }).catch(fail);
+}
+
 function workCard(c) {
-  if (!c.work || !['running', 'ready'].includes(c.work.status)) return null;
-  const waiting = workWaiting(c);
+  const w = c.work, chat = S.route.key;
+  if (!w || !['running', 'ready', 'interrupted', 'error', 'unverified'].includes(w.status)) return null;
+  const button = (label, run, cls = '') => h('button', { type: 'button', class: 'btn small ' + cls, onclick: run }, t(label));
+  const pending = ['error', 'interrupted'].includes(w.status);
+  const choices = workWaiting(c) || (pending && !c.busy.length);
   return h('div', { class: 'agent work-card' },
-    h('div', { class: 'agent-head' }, icon('branch'), h('b', {}, t('workTitle')), h('span', { class: 'ver' }, who(c.work.by))),
-    h('div', { class: 'path' }, h('span', {}, t('workBranch', { b: c.work.branch }))),
-    c.work.stat ? h('pre', { class: 'work-stat' }, c.work.stat) : null,
-    waiting ? h('div', { class: 'field-row wrap' },
-      h('button', { class: 'btn small primary', type: 'button', onclick: () => resolveWork('keep') }, t('workKeep')),
-      h('button', { class: 'btn small', type: 'button', onclick: () => resolveWork('apply') }, t('workApply')),
-      h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => resolveWork('drop') }, t('workDrop')))
-      : h('div', { class: 'faint' }, t('workRunningNote')));
+    h('div', { class: 'agent-head' }, icon('branch'), h('b', {}, t('workTitle')), h('span', { class: 'ver' }, who(w.by))),
+    h('div', { class: 'path' }, h('span', {}, t('workBranch', { b: w.branch }))),
+    w.status === 'ready' && w.stat ? h('pre', { class: 'work-stat' }, w.stat) : null,
+    pending ? h('p', { class: 'muted' }, t('workInterrupted'), ' ', w.error || '') : null,
+    w.status === 'unverified' ? h('p', { class: 'muted' }, t('workUnverified')) : null,
+    choices ? h('div', { class: 'field-row wrap' },
+      pending ? button('refreshDiff', () => resolveWork(chat, w, 'refresh'), 'primary') : [
+        button('workKeep', () => reviewChanges(chat, w, 'keep'), 'primary'),
+        button('workApply', () => reviewChanges(chat, w, 'apply'))],
+      button('workDrop', () => resolveWork(chat, w, 'drop'), 'ghost danger'))
+      : w.status === 'running' ? h('div', { class: 'faint' }, t('workRunningNote')) : null);
 }

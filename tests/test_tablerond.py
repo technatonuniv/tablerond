@@ -4,6 +4,7 @@ Run: python -m unittest discover -s tests -v   (from the project folder)
 """
 import http.client
 import json
+import socket
 import subprocess
 import sys
 import tempfile
@@ -533,7 +534,9 @@ class WorkModeTest(Base):
         self.assertTrue(chat.paused)
         with self.assertRaises(ValueError):
             chat.start_work("codex")  # one decision at a time
-        chat.resolve_work("apply")
+        with self.assertRaises(ValueError):
+            chat.resolve_work("apply")
+        chat.resolve_work("apply", chat.view(0)["work"]["review"])
         self.assertEqual((self.project / "a.py").read_text(encoding="utf-8"), "print(3)\n")
         self.assertTrue((self.project / "new.txt").exists())
         self.assertFalse(Path(w["path"]).exists())
@@ -544,7 +547,7 @@ class WorkModeTest(Base):
         config.CFG["work_mode"] = True
         chat, _ = self.ready_chat()
         w = self.work(chat)
-        chat.resolve_work("keep")
+        chat.resolve_work("keep", chat.view(0)["work"]["review"])
         self.assertEqual((self.project / "a.py").read_text(encoding="utf-8"), "print(2)\n")
         self.assertIn("print(3)", repo.git(self.project, "show", f"{w['branch']}:a.py"))
         self.assertIn("Tablerond:", repo.git(self.project, "log", "-1", "--format=%s", w["branch"]))
@@ -554,11 +557,11 @@ class WorkModeTest(Base):
         config.CFG["work_mode"] = True
         chat, key = self.ready_chat()
         w = self.work(chat)
-        chat.resolve_work("drop")
+        chat.resolve_work("drop", chat.view(0)["work"]["review"])
         self.assertFalse(Path(w["path"]).exists())
         self.assertIsNone(repo.git(self.project, "rev-parse", "--verify", "--quiet", w["branch"]))
         w2 = self.work(chat)
-        self.room.delete(key)
+        self.room.delete(key, chat.view(0)["work"]["review"])
         self.assertFalse(Path(w2["path"]).exists())
 
     def test_no_change_removes_the_branch_and_other_clis_cannot_work(self):
@@ -588,14 +591,14 @@ class SecurityTest(unittest.TestCase):
             procs.IS_WIN = saved
 
     def test_page_fetch_checks_the_address_it_connects_to(self):
-        real = attachments.socket.getaddrinfo
+        real = socket.getaddrinfo
         answers = iter([[(2, 1, 6, "", ("93.184.215.14", 0))], [(2, 1, 6, "", ("127.0.0.1", 80))]])
-        attachments.socket.getaddrinfo = lambda *a, **k: next(answers)  # public for the check, local afterwards
+        socket.getaddrinfo = lambda *a, **k: next(answers)  # public for the check, local afterwards
         try:
             with self.assertRaisesRegex(ValueError, "only public"):  # refused before connecting, not "refused by 127.0.0.1"
                 attachments.fetch_page("http://rebind.example/")
         finally:
-            attachments.socket.getaddrinfo = real
+            socket.getaddrinfo = real
 
     def test_git_files_cannot_be_attached(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -620,7 +623,8 @@ class HttpTest(Base):
     def request(self, path, body=None, headers=None, key=True):
         url = f"http://127.0.0.1:{self.port}{path}"
         data = None if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
-        cookie = {"Cookie": f"{access.cookie_name(self.port)}={self.server.key}"} if key else {}
+        cookie = {"Cookie": access.set_cookie(self.port, self.server.key).split(";")[0],
+                  access.HEADER: access.api_token(self.server.key)} if key else {}
         req = urllib.request.Request(url, data=data, method="POST" if body is not None else "GET",
                                      headers={"Content-Type": "application/json", **cookie, **(headers or {})})
         try:
@@ -650,15 +654,22 @@ class HttpTest(Base):
             conn.request("GET", "/?k=wrong")
             self.assertEqual(conn.getresponse().status, 403)
             conn.close()
-            conn.request("GET", f"/?k={self.server.key}")
+            conn.request("GET", f"/?open={access.page_token(self.server.key)}")
             r = conn.getresponse()
             cookie = r.getheader("Set-Cookie")
-            self.assertEqual((r.status, r.getheader("Location")), (303, "/"))  # the key leaves the address bar
+            self.assertEqual(r.status, 200)  # session.js removes both launch parameters before the first API call
+            body = r.read()
+            self.assertIn(b"session.js", body)
+            self.assertNotIn(self.server.key.encode(), body)
             self.assertIn("HttpOnly", cookie)
             self.assertIn("SameSite=Strict", cookie)
         finally:
             conn.close()
-        self.assertEqual(self.request("/api/meta", headers={"Cookie": cookie.split(";")[0]}, key=False)[0], 200)
+        self.assertNotIn(self.server.key, cookie)
+        ui = {"Cookie": cookie.split(";")[0]}
+        self.assertEqual(self.request("/", headers=ui, key=False)[0], 200)
+        self.assertEqual(self.request("/api/meta", headers=ui, key=False)[0], 403)
+        self.assertEqual(self.request("/api/meta", headers={**ui, access.HEADER: access.api_token(self.server.key)}, key=False)[0], 200)
 
     def test_full_flow_over_http(self):
         status, page = self.request("/")
@@ -761,8 +772,8 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(config.data_dir(None).parent if "TABLEROND_HOME" not in __import__("os").environ else None,
                          config.HOME if "TABLEROND_HOME" not in __import__("os").environ else None)
 
-    def test_system_language_is_ru_or_en(self):
-        self.assertIn(i18n.system_language(), ("ru", "en"))
+    def test_system_language_is_supported(self):
+        self.assertIn(i18n.system_language(), i18n.LANGUAGES)
         self.assertTrue(i18n.has_owner_mark("x\nВОПРОС ВЛАДЕЛЬЦУ: ?"))
         self.assertTrue(i18n.has_owner_mark("QUESTION FOR USER: ?"))
 

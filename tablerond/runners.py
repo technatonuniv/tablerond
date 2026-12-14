@@ -1,4 +1,4 @@
-"""How each participant is called: Claude Code, Codex CLI, other CLIs from settings, the demo stand-in and a
+"""How participants are called: built-ins, other CLIs, direct API profiles, the demo stand-in and a
 one-call self-test. Each runner takes (chat, prompt), returns the reply text and records usage and spend.
 """
 from __future__ import annotations
@@ -6,16 +6,17 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .config import save_settings
+from . import providers, safeio
+from .api_runner import ask_api
+from .config import CFG, SAFE_VALUE, save_settings
 from .registry import agent_defaults, all_agent_ids, base_of, custom_spec
 from .procs import SEAT, current_member, current_workdir, live_of, run
-from .usage import QUOTAS, claude_context, claude_limits, codex_rollout, parse_claude_stream, parse_codex_rollout
+from .usage import QUOTAS, claude_context, claude_limits, codex_rollout, parse_claude_stream, parse_codex_rollout, reserve_call
 from .clis import AGENT_INFO, STATE_LOCK, agent_exe
 
 if TYPE_CHECKING:  # type hints only: importing chat at run time would be circular
@@ -75,22 +76,37 @@ def codex_line(live: dict, line: str) -> None:
         live["text"] = str(item.get("text") or "")
 
 
-SESSION_ID = re.compile(r"^[\w.:-]{1,200}$")
-READ_TOOLS = "Read Grep Glob Bash(git log:*) Bash(git show:*) Bash(git diff:*) Bash(git status:*)"
+SESSION_ID = re.compile(r"\w[\w.:-]{0,199}")
+# Grant only fixed invocations. Even nominally read-only Git subcommands accept file-writing options.
+GIT_READS = ("git --no-optional-locks status --short", "git log --oneline -n 30",
+             "git show --no-ext-diff --no-textconv HEAD", "git diff --no-ext-diff --no-textconv HEAD")
+
+
+def _options(chat: Chat, who: str) -> dict:
+    options = chat.state["agents"].get(who, {})
+    for field in ("model", "effort"):
+        if options.get(field) and not SAFE_VALUE.fullmatch(options[field]):
+            raise ValueError("invalid CLI option")
+    session = chat.state["sessions"].get(who)
+    if session and not SESSION_ID.fullmatch(session):
+        raise ValueError("invalid session id")
+    return options
 
 
 def ask_claude(chat: Chat, prompt: str) -> str:
     me = current_member("claude")
-    agent = chat.state["agents"].get(me, {})
+    agent = _options(chat, me)
     workdir = current_workdir()
-    tools = READ_TOOLS + (" WebSearch WebFetch" if chat.state.get("web") else "")
-    if workdir:  # work mode: it may edit files, but only in its own worktree; still no shell beyond git reads
-        tools += " Edit Write MultiEdit"
-        deny = "NotebookEdit"
-    else:
-        deny = "Edit Write MultiEdit NotebookEdit"
+    tools = ["Read", "Grep", "Glob"]
+    if chat.state.get("web"):
+        tools.extend(["WebSearch", "WebFetch"])
+    if workdir:
+        tools.extend(["Edit", "Write", "MultiEdit"])
+    allowed = tools + [f"Bash({command})" for command in GIT_READS]
+    deny = ["NotebookEdit", "PowerShell"] + ([] if workdir else ["Edit", "Write", "MultiEdit"])
     cmd = [agent_exe("claude"), "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-           "--permission-mode", "dontAsk", "--allowedTools", tools, "--disallowedTools", deny]
+           "--setting-sources", "user", "--strict-mcp-config", "--permission-mode", "dontAsk",
+           "--tools", ",".join(tools + ["Bash"]), "--allowedTools", *allowed, "--disallowedTools", *deny]
     if agent.get("model"):
         cmd += ["--model", agent["model"]]
     if agent.get("effort"):
@@ -108,7 +124,7 @@ def ask_claude(chat: Chat, prompt: str) -> str:
     if result.get("is_error"):
         raise RuntimeError(str(result.get("result") or result.get("subtype"))[:800])
     session = str(result.get("session_id") or "")
-    if not workdir and SESSION_ID.match(session):  # it goes back on a command line: keep only a plain id
+    if not workdir and SESSION_ID.fullmatch(session):  # it goes back on a command line: keep only a plain id
         chat.state["sessions"][me] = session
     chat.set_usage(me, claude_context(result, model))
     usage = result.get("usage") or {}
@@ -123,7 +139,7 @@ def ask_codex(chat: Chat, prompt: str) -> str:
     os.close(handle)  # Windows: Codex must be able to write it and we must be able to delete it
     out = Path(name)
     try:
-        agent = chat.state["agents"].get(me, {})
+        agent = _options(chat, me)
         common = ["--json", "--skip-git-repo-check", "-o", str(out)]
         if agent.get("model"):
             common += ["-m", agent["model"]]
@@ -145,7 +161,7 @@ def ask_codex(chat: Chat, prompt: str) -> str:
         for line in done.stdout.splitlines():
             if '"thread.started"' in line:
                 thread = str(json.loads(line).get("thread_id") or "")
-                if not SESSION_ID.match(thread):  # used on the command line and in a file search
+                if not SESSION_ID.fullmatch(thread):  # used on the command line and in a file search
                     thread = None
                     continue
                 if not workdir:
@@ -186,7 +202,9 @@ def ask_generic(chat: Chat, prompt: str, who: str) -> str:
     spec = custom_spec(base_of(who))
     if not spec:
         raise RuntimeError(f"{who}: unknown participant")
-    agent = chat.state["agents"].get(who, {})
+    if spec.get("prompt", "stdin") != "stdin":
+        raise RuntimeError("private prompts require stdin")
+    agent = _options(chat, who)
     cmd = [agent_exe(base_of(who))] + list(spec["argv"][1:])
     if spec.get("model_flag") and agent.get("model"):
         cmd += [spec["model_flag"], agent["model"]]
@@ -195,9 +213,6 @@ def ask_generic(chat: Chat, prompt: str, who: str) -> str:
     session = chat.state["sessions"].get(who)
     if session and spec.get("resume_args") and spec.get("session_field"):
         cmd += [a.replace("{session}", session) for a in spec["resume_args"]]
-    stdin = prompt
-    if spec.get("prompt") == "arg":
-        cmd, stdin = cmd + [prompt], ""
     output = str(spec.get("output") or "text")
 
     def on_line(line: str) -> None:
@@ -205,7 +220,7 @@ def ask_generic(chat: Chat, prompt: str, who: str) -> str:
         if output == "text":
             live["text"] = (live.get("text", "") + ANSI_RE.sub("", line) + "\n")[-20000:]
 
-    done = run(chat, cmd, stdin, who, on_line)
+    done = run(chat, cmd, prompt, who, on_line)
     text = ANSI_RE.sub("", done.stdout).strip()
     if output.startswith("json:") and text:
         try:
@@ -214,7 +229,7 @@ def ask_generic(chat: Chat, prompt: str, who: str) -> str:
             data = {}
         text = str(dig(data, output[5:]) or "").strip()
         new = dig(data, spec["session_field"]) if spec.get("session_field") else None
-        if new is not None and SESSION_ID.match(str(new)):
+        if new is not None and SESSION_ID.fullmatch(str(new)):
             chat.state["sessions"][who] = str(new)
     if not text:
         raise RuntimeError((done.stderr or f"no answer, exit code {done.returncode}")[-800:])
@@ -224,19 +239,33 @@ def ask_generic(chat: Chat, prompt: str, who: str) -> str:
 AGENTS = {"claude": ask_claude, "codex": ask_codex}
 
 
+def participant(who: str):
+    base = base_of(who)
+    if CFG.get("demo"):
+        return demo_agent(base)
+    if providers.PROFILE_ID.fullmatch(base):
+        return lambda chat, prompt: ask_api(chat, prompt, who)
+    return AGENTS.get(base) or (lambda chat, prompt: ask_generic(chat, prompt, who))
+
+
 def demo_agent(who: str):
     """Stand-in participant for --demo: tries the page without calling models or spending quota."""
     def answer(chat: Chat, prompt: str) -> str:
         me = current_member(who)
         n = sum(1 for m in chat.state["messages"] if m["who"] == me) + 1
         live = live_of(chat, me)
-        for step in ("Read: README.md", "Grep: TODO", "$ git log --oneline -5"):
+        api = providers.profile(who)
+        steps = (api["model"],) if api else ("Read: README.md", "Grep: TODO", "$ git log --oneline -5")
+        for step in steps:
             add_activity(live, step)
-            run(chat, [sys.executable, "-c", "import time; time.sleep(0.6)"], "", me)
+            with chat.lock:
+                if chat.lock.wait_for(lambda: chat.stopped, timeout=0.6):
+                    raise RuntimeError("stopped")
         workdir = current_workdir()
         if workdir:  # work mode: really change a file, so the page can show a diff
             note = workdir / "TABLEROND_DEMO.md"
-            note.write_text(f"# Demo change\n\nWritten by {me} in work mode.\n", encoding="utf-8")
+            safeio.write_bytes(note, f"# Demo change\n\nWritten by {me} in work mode.\n".encode(),
+                               root=workdir, replace=False)
             reply = "Changed `TABLEROND_DEMO.md`: added a demo note. Nothing left undone."
         elif "final summary" in prompt or "итог всего чата" in prompt:
             reply = ("## Agreed decisions\n- Keep the page dependency-free\n\n## Disagreements\n- None\n\n"
@@ -244,6 +273,8 @@ def demo_agent(who: str):
                      "3. Publish a release")
         elif "arbiter" in prompt or "арбитр" in prompt:
             reply = "## Verdict\nBoth positions agree.\n\n## Recommendation\nShip it."
+        elif api:
+            reply = f"**{chat.name(me)} — demo reply {n}.**"
         else:
             reply = (f"**{me} — demo reply {n}.**\n\n- Read `README.md`, lines 1-20\n- Proposal: keep it simple\n\n"
                      f"DECISION: keep the page dependency-free\n\n| Point | Status |\n| --- | --- |\n| Scope | agreed |\n\n"
@@ -260,27 +291,37 @@ def demo_agent(who: str):
     return answer
 
 
-def test_agent(who: str) -> dict:
-    """One short real call in an empty folder: proves the CLI answers. Uses a little quota."""
+def test_agent(who: str, lang: str = "en") -> dict:
+    """One short request without project data. Real calls count against daily limits."""
     from .chat import Chat  # here, not at the top: chat imports this module
     if who not in all_agent_ids():
         raise ValueError("unknown participant")
+    if CFG.get("demo"):
+        return {"ok": True, "reply": "OK (demo)", "seconds": 0}
+    if (custom_spec(who) or {}).get("prompt", "stdin") != "stdin":
+        raise ValueError("private prompts require stdin")
+    api = providers.profile(who)
+    if not api and not reserve_call(who):
+        raise ValueError("daily limit reached")
     with tempfile.TemporaryDirectory(prefix="tablerond-test-") as tmp:
         folder = Path(tmp)
         cheap = {"claude": {"model": "haiku", "effort": "low"}, "codex": {"model": "", "effort": "low"}}
-        state = {"title": "test", "lang": "en", "members": [who], "agents": {who: cheap.get(who, agent_defaults(who))},
+        state = {"title": "test", "lang": lang, "members": [who], "agents": {who: cheap.get(who, agent_defaults(who))},
                  "sessions": {}, "messages": [], "seen": {who: 0}}
         chat = Chat(folder, folder, state)
         chat.live[who] = {"text": "", "activity": []}
         started = time.time()
-        fn = AGENTS.get(who) or (lambda c, p: ask_generic(c, p, who))
+        fn = participant(who)
         SEAT.who = who
         try:
-            reply = fn(chat, "Reply with exactly one word: OK")
+            prompt = "Reply with exactly one word: OK"
+            reply = ask_api(chat, prompt, who, test=True) if api else fn(chat, prompt)
         except Exception as error:
             return {"ok": False, "error": str(error)[:500], "seconds": round(time.time() - started, 1)}
         finally:
             SEAT.who = None
+    if api:
+        return {"ok": bool(reply), "seconds": round(time.time() - started, 1)}
     ok = "ok" in reply.lower()
     spec = custom_spec(who)
     if spec and ok:

@@ -1,6 +1,5 @@
 /* Tablerond page: vanilla JS, no build step, no external requests.
-   Scripts (all deferred, in this order, sharing the global scope): i18n.js texts, app.js core views and polling,
-   features.js the tools added in 0.5 (dialogs, templates, roles, Git changes, project files, tasks, notifications). */
+   Scripts (deferred): i18n.js texts, session.js private transfers, app.js core views, features.js tools, providers.js API settings. */
 'use strict';
 
 const BUILTIN = ['claude', 'codex'];
@@ -39,6 +38,8 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const ICONS = {
+  check: 'M2.8 8.3l3.3 3.2L13.3 4.5',
+  help: 'M14.4 8A6.4 6.4 0 1 1 1.6 8a6.4 6.4 0 0 1 12.8 0M6 6a2 2 0 1 1 3.3 1.5C8.5 8 8 8.3 8 9.2M8 11.6h.01',
   plus: 'M8 3v10M3 8h10', chev: 'M4 6l4 4 4-4', x: 'M4 4l8 8M12 4l-8 8', menu: 'M2.5 4.5h11M2.5 8h11M2.5 11.5h11',
   pause: 'M5.5 3.5v9M10.5 3.5v9', play: 'M5 3.2l7.5 4.8L5 12.8z', stop: 'M4 4h8v8H4z', send: 'M2.5 8h10M8.5 4l4 4-4 4',
   panel: 'M2.5 3.5h11v9h-11zM10 3.5v9', copy: 'M5.5 5.5h7v7h-7zM3.5 10.5v-7h7', folder: 'M2 4.5h4l1.5 1.5H14v6.5H2z',
@@ -62,13 +63,6 @@ function icon(name) {
   svg.append(p); return svg;
 }
 const iconBtn = (name, label, onclick, cls = '') => h('button', { class: `icon-btn ${cls}`, type: 'button', title: label, 'aria-label': label, onclick }, icon(name));
-async function api(path, body) {
-  const opts = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
-  const r = await fetch(path, opts);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `HTTP ${r.status}`);
-  return data;
-}
 let toastTimer;
 function toast(text, ms = 3500) {
   const el = $('toast'); el.textContent = text; el.hidden = false;
@@ -84,10 +78,9 @@ function tokens(n) {
 function duration(sec) {
   sec = Math.max(0, Math.round(sec));
   const d = Math.floor(sec / 86400), hh = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
-  const u = LANG === 'ru' ? ['д', 'ч', 'мин'] : ['d', 'h', 'm'];
-  if (d) return `${d}${u[0]} ${hh}${u[1]}`;
-  if (hh) return `${hh}${u[1]} ${m}${LANG === 'ru' ? ' ' : ''}${u[2]}`;
-  return `${m}${LANG === 'ru' ? ' ' : ''}${u[2]}`;
+  if (d) return unit(d, 'day') + ' ' + unit(hh, 'hour');
+  if (hh) return unit(hh, 'hour') + ' ' + unit(m, 'minute');
+  return unit(m, 'minute');
 }
 function clock(sec) { const s = Math.max(0, Math.floor(sec)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function when(ts) {
@@ -97,9 +90,9 @@ function when(ts) {
 }
 function ago(ts) {
   const s = Date.now() / 1000 - ts;
-  if (s < 3600) return Math.max(1, Math.round(s / 60)) + (LANG === 'ru' ? ' мин' : 'm');
-  if (s < 86400) return Math.round(s / 3600) + (LANG === 'ru' ? ' ч' : 'h');
-  if (s < 86400 * 7) return Math.round(s / 86400) + (LANG === 'ru' ? ' д' : 'd');
+  if (s < 3600) return unit(Math.max(1, Math.round(s / 60)), 'minute');
+  if (s < 86400) return unit(Math.round(s / 3600), 'hour');
+  if (s < 86400 * 7) return unit(Math.round(s / 86400), 'day');
   return new Date(ts * 1000).toLocaleDateString(LANG, { day: 'numeric', month: 'short' });
 }
 async function copyText(text) {
@@ -114,13 +107,14 @@ const store = {
 const esc = s => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 function inline(src) {
   const codes = [];
-  let s = src.replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
+  // Only the markers created below may refer to a code span.
+  let s = src.replace(/\u0000/g, '\ufffd').replace(/`([^`\n]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; });
   s = esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
-  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${esc(codes[+i])}</code>`);
+  return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${esc(codes[+i] || '')}</code>`);
 }
 function markdown(text) {
   const lines = text.replace(/\r/g, '').split('\n');
@@ -168,16 +162,16 @@ function markdown(text) {
   flush();
   return out.join('');
 }
-function mdEl(text, cls = 'md') { const el = h('div', { class: cls }); el.innerHTML = markdown(text); return el; }  // markdown() escapes all it does not make
+function mdEl(text, cls = 'md') { const el = h('div', { class: cls, dir: 'auto' }); el.innerHTML = markdown(text); return el; }  // markdown() escapes all it does not make
 
 // --- state -------------------------------------------------------------------------------------------------
 const S = {
   meta: null, tree: { projects: [] }, rev: -1, agentsRev: -1, quotas: {}, auth: {}, logins: {}, scanning: true, online: true,
   route: { kind: 'home' }, chat: null, since: 0, msgs: [], extrasSig: '',
   closed: store.get('tablerond.closed', {}),
-  newForm: { project: store.get('tablerond.project', ''), topic: store.get('tablerond.draft.new', ''), first: null, max_run: null, lang: null,
+  newForm: { project: store.get('tablerond.project', ''), topic: '', first: null, max_run: null, lang: null,
              mode: null, members: null, web: null, brief: null },
-  pending: { chat: [], new: [] }, panelSig: '', pollTimer: 0, pollSeq: 0,
+  pending: new Map(), panelSig: '', pollTimer: 0, pollSeq: 0,
 };
 
 function routeFromHash() {
@@ -189,22 +183,11 @@ function routeFromHash() {
 }
 const chatHash = (key, focus) => '#/c/' + key.split('/').map(encodeURIComponent).join('/') + (focus != null ? '/' + focus : '');
 
-function chooseLang() {
-  const pref = store.get('tablerond.lang', 'auto');
-  let lang = pref;
-  if (pref === 'auto') {
-    const sys = S.meta && S.meta.lang;
-    const nav = (navigator.languages && navigator.languages[0]) || navigator.language || 'en';
-    lang = sys || (nav.toLowerCase().startsWith('ru') ? 'ru' : 'en');
-  }
-  LANG = I18N[lang] ? lang : 'en';
-  document.documentElement.lang = LANG;
-}
-
 // --- static texts --------------------------------------------------------------------------------------------
 function renderStatic() {
   document.querySelectorAll('[data-i18n]').forEach(el => (el.textContent = t(el.dataset.i18n)));
   document.querySelectorAll('[data-i18n-label]').forEach(el => el.setAttribute('aria-label', t(el.dataset.i18nLabel)));
+  notifyButton();
   $('side-close').replaceChildren(icon('x'));
   $('new-chat').replaceChildren(icon('plus'), t('newChat'));
   $('add-project').replaceChildren(icon('folder'), t('addProject'));
@@ -212,9 +195,11 @@ function renderStatic() {
   $('search-icon').replaceChildren(icon('search'));
   const sel = $('lang-select');
   const pref = store.get('tablerond.lang', 'auto');
-  sel.replaceChildren(...[['auto', t('langAuto')], ['en', 'English'], ['ru', 'Русский']]
+  $('side').setAttribute('aria-label', t('chatsLabel'));
+  $('panel').setAttribute('aria-label', t('participants'));
+  sel.replaceChildren(...[['auto', t('langAuto')], ...languageOptions()]
     .map(([v, l]) => h('option', { value: v, selected: v === pref }, l)));
-  $('version').textContent = S.meta ? 'v' + S.meta.version : '';
+  $('version').textContent = S.meta ? 'v' + S.meta.version + (S.meta.demo ? ' · ' + t('demo') : '') : '';
   $('project-path').placeholder = t('pathPh', { ex: S.meta && S.meta.platform === 'win32' ? 'C:\\code\\my-app' : '~/code/my-app' });
 }
 
@@ -233,9 +218,9 @@ function renderTree() {
         iconBtn('x', `${t('remove')}: ${p.name}`, () => removeProject(p))),
       h('ul', { class: 'chats' }, p.chats.length ? p.chats.map(c =>
         h('li', {}, h('a', { class: `chat-link${c.key === activeKey ? ' active' : ''}`, href: chatHash(c.key), title: c.title, onclick: closeDrawers },
-          h('span', { class: `dot ${c.status}`, title: t('st_' + c.status, { who: who(c.busy) }) }),
+          h('span', { class: `dot ${c.waiting ? 'paused' : c.status}`, title: c.waiting ? t('requestPending') : t('st_' + c.status, { who: who(c.busy) }) }),
           h('span', { class: 'title' }, c.forked ? icon('fork') : null, c.title),
-          c.usd >= 0.01 ? h('span', { class: 'spend' }, '$' + c.usd.toFixed(2)) : null, h('time', {}, ago(c.updated))))) :
+          c.usd > 0 ? h('span', { class: 'spend' }, '$' + usdText(c.usd)) : null, h('time', {}, ago(c.updated))))) :
         h('li', { class: 'empty-chats' }, t('noChats'))));
   }));
 }
@@ -252,20 +237,22 @@ async function loadTree() {
 
 // --- top bar -------------------------------------------------------------------------------------------------
 function barButton(name, label, onclick, cls = '') {
-  return h('button', { class: `btn small ${cls}`, type: 'button', onclick, title: label }, icon(name), h('span', { class: 'label' }, label));
+  if (['play', 'pause', 'stop'].includes(name)) return iconBtn(name, label, onclick, 'tool-control ' + cls);
+  return h('button', { class: `btn small ${cls}`, type: 'button', onclick, title: label, 'aria-label': label }, icon(name), h('span', { class: 'label' }, label));
 }
 function renderBar() {
   const bar = $('bar');
-  const menu = h('button', { class: 'icon-btn hide-wide', type: 'button', 'aria-label': t('menu'), onclick: () => toggleDrawer('side-open') }, icon('menu'));
-  const panelBtn = iconBtn('panel', t('panel'), () => toggleDrawer('panel-open'), 'show-panel-btn');
+  const menu = h('button', { class: 'icon-btn hide-wide', type: 'button', title: t('menu'), 'aria-label': t('menu'), onclick: () => toggleDrawer('side-open') }, icon('menu'));
+  const panelBtn = iconBtn('panel', t('panel'), () => toggleDrawer('panel-open'), 'show-panel-btn tool-control');
   if (S.route.kind !== 'chat' || !S.chat) {
     const title = S.route.kind === 'search' ? t('searchTitle', { q: S.route.q }) : S.route.kind === 'chat' ? '' : t('newTitle');
-    bar.replaceChildren(menu, h('div', { class: 'bar-title' }, h('h1', {}, title)), panelBtn);
+    bar.replaceChildren(menu, h('div', { class: 'bar-title' }, h('h1', {}, title)), iconBtn('help', t('guide'), () => openGuide(), 'tool-control'), panelBtn);
     return;
   }
   const c = S.chat, project = S.tree.projects.find(p => p.id === S.route.pid);
   const status = c.status;
-  const pill = h('span', { class: 'pill' }, h('span', { class: `dot ${status}` }), h('span', { class: 'label' }, t('st_' + status, { who: who(c.busy) })));
+  const waiting = c.api_requests?.length;
+  const pill = h('span', { class: 'pill' }, h('span', { class: `dot ${status}` }), h('span', { class: 'label' }, waiting ? t('requestPending') : t('st_' + status, { who: who(c.busy) })));
   const actions = h('div', { class: 'bar-actions' }, pill);
   if (!c.summary_pending) actions.append(barButton('doc', t('summary'), () => summarize()));
   if (!c.verdict_pending) actions.append(barButton('scale', t('verdict'), openVerdict));
@@ -278,10 +265,17 @@ function renderBar() {
     h('div', { class: 'sub', title: project ? project.path : '' }, sub)), actions, panelBtn);
 }
 async function act(what, extra) {
-  try { await api('/api/chat/' + what, Object.assign({ chat: S.route.key }, extra || {})); poll(true); } catch (e) { fail(e); }
+  const chat = S.route.key;
+  try {
+    if (['resume', 'ask', 'summary', 'redo'].includes(what) && S.chat?.api_pending?.length && !await allowApi()) return false;
+    if (chat !== S.route.key) return false;
+    await api('/api/chat/' + what, Object.assign({ chat }, extra || {})); poll(true); return true;
+  }
+  catch (e) { fail(e); return false; }
 }
 async function redo(m) {
-  await act('redo', { id: m.id });
+  const key = S.route.key;
+  if (!await act('redo', { id: m.id }) || S.route.key !== key || S.msgs[m.id] !== m) return;
   m.superseded = true;  // the server marks it too; old messages are not sent again, so redraw it here
   const el = $('m-' + m.id); if (el) el.replaceWith(messageEl(m));
   S.extrasSig = ''; renderStrip();
@@ -302,15 +296,31 @@ function readFile(file) {
   });
 }
 const ATT_ICON = { url: 'link', page: 'link', file: 'doc' };
-function attachBar(slot, onchange) {
-  const list = S.pending[slot];
+function pendingFor(key) {
+  if (!S.pending.has(key)) S.pending.set(key, []);
+  return S.pending.get(key);
+}
+function removeSent(key, sent) {
+  const list = pendingFor(key);
+  for (const item of sent) {
+    const index = list.indexOf(item);
+    if (index >= 0) list.splice(index, 1);
+  }
+}
+function attachBar(slot, refresh) {
+  const pid = slot === 'new' ? S.newForm.project : S.route.pid;
+  const key = slot === 'new' ? newKey(pid) : S.route.key;
+  const list = pendingFor(key);
+  // A file read or a picker may complete after a route change. It belongs to its original form.
+  const onchange = () => {
+    if (S.route.kind === slot && (slot === 'new' ? S.newForm.project === pid : S.route.key === key)) refresh();
+  };
   const input = h('input', { type: 'file', multiple: true, hidden: true });
   input.addEventListener('change', async () => {
     for (const f of input.files) { try { list.push(await readFile(f)); } catch (e) { fail(e); } }
     input.value = ''; onchange();
   });
   const addUrl = () => { const url = prompt(t('urlPrompt')); if (url && /^https?:\/\//i.test(url.trim())) { list.push({ kind: 'url', name: url.trim(), url: url.trim() }); onchange(); } };
-  const pid = slot === 'new' ? S.newForm.project : S.route.pid;
   const chips = list.map((a, i) => h('span', { class: 'chip' }, icon(ATT_ICON[a.kind] || 'clip'), h('span', { class: 'chip-name', title: a.name }, a.name),
     h('button', { type: 'button', 'aria-label': t('remove'), onclick: () => { list.splice(i, 1); onchange(); } }, icon('x'))));
   return { input, chips, buttons: [iconBtn('clip', t('attach'), () => input.click()), iconBtn('doc', t('projectFile'), () => pickProjectFile(pid, list, onchange)),
@@ -321,16 +331,19 @@ function attachBar(slot, onchange) {
 function renderChatShell() {
   const log = h('div', { class: 'log', id: 'log' },
     h('div', { class: 'log-inner', id: 'log-inner' }), h('div', { class: 'log-inner', id: 'typing-slot' }));
-  const ta = h('textarea', { id: 'msg', rows: 1, 'aria-label': t('send'), value: store.get('tablerond.draft.' + S.route.key, '') });
+  const key = S.route.key;
+  const ta = h('textarea', { id: 'msg', rows: 1, dir: 'auto', 'aria-label': t('ownInput'), value: drafts.get(key) || '' });
   const send = h('button', { class: 'btn primary', type: 'submit', 'aria-label': t('send'), title: t('send') }, icon('send'));
   const tools = h('div', { class: 'composer-tools', id: 'composer-tools' });
   const chips = h('div', { class: 'chips', id: 'composer-chips' });
   const form = h('form', { class: 'composer', onsubmit: e => { e.preventDefault(); sendMessage(); } },
     h('div', { class: 'composer-box' }, h('div', { class: 'composer-main' }, chips, ta), tools, send),
     h('div', { class: 'hint' }, h('span', {}, t('hintSend')), h('span', { id: 'pause-hint' })));
-  ta.addEventListener('input', e => { autosize(e); store.set('tablerond.draft.' + S.route.key, ta.value); });
+  ta.addEventListener('input', e => { autosize(e); setDraft(key, ta.value); });
+  ta.addEventListener('blur', () => { if (draftTimers.has(key)) flushDraft(key); });
   ta.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); sendMessage(); } });
-  $('view').replaceChildren(h('div', { class: 'strip', id: 'strip', hidden: true }), log, form);
+  $('view').replaceChildren(h('div', { class: 'strip', id: 'requests', hidden: true, 'aria-live': 'polite' }),
+    h('div', { class: 'strip', id: 'strip', hidden: true }), log, form);
   renderComposerAttach();
   requestAnimationFrame(() => autosize(ta));
 }
@@ -351,36 +364,52 @@ function autosize(e) {
   ta.style.height = Math.min(need, innerHeight * 0.4) + 'px';
 }
 async function sendMessage() {
-  const ta = $('msg'); const text = ta.value.trim();
-  const attachments = S.pending.chat;
+  const key = S.route.key, ta = $('msg');
+  if (!ta || ta.disabled || !key) return;
+  const original = ta.value, text = original.trim();
+  const attachments = [...pendingFor(key)];
   if (!text && !attachments.length) return;
   ta.disabled = true;
   try {
-    await api('/api/chat/say', { chat: S.route.key, text, attachments });
-    ta.value = ''; store.set('tablerond.draft.' + S.route.key, null); S.pending.chat = []; renderComposerAttach();
-    autosize(ta); stickToBottom = true; poll(true);
+    if (S.chat?.api_pending?.length && !await allowApi()) return;
+    if (key !== S.route.key) return;
+    await api('/api/chat/say', { chat: key, text, attachments });
+    removeSent(key, attachments);
+    if ((drafts.get(key) || '') === original) setDraft(key, '');
+    if (S.route.key !== key) return;
+    const current = $('msg');
+    if (current && current.value === original) current.value = '';
+    renderComposerAttach();
+    if (current) autosize(current);
+    stickToBottom = true; poll(true);
   } catch (e) { fail(e); }
-  finally { ta.disabled = false; ta.focus(); }
+  finally { ta.disabled = false; if (ta.isConnected) ta.focus(); }
 }
 function quoteInto(m) {
   const ta = $('msg'); if (!ta) return;
   const quoted = m.text.split('\n').slice(0, 12).map(l => '> ' + l).join('\n');
   const mention = S.chat && S.chat.members.includes(m.who) ? `@${m.who.replace('~', '-')} ` : '';  // @claude-2 for a second seat
   ta.value = `${quoted}\n\n${mention}${ta.value}`; ta.focus(); autosize(ta);
-  store.set('tablerond.draft.' + S.route.key, ta.value);
+  setDraft(S.route.key, ta.value);
 }
 let stickToBottom = true;
 function attachmentsEl(m) {
   if (!m.attachments || !m.attachments.length) return null;
-  const url = a => `/api/file?chat=${encodeURIComponent(S.route.key)}&f=${encodeURIComponent(a.file)}`;
-  return h('div', { class: 'atts' }, m.attachments.map(a => a.kind === 'image'
-    ? h('a', { href: url(a), target: '_blank', class: 'thumb' }, h('img', { src: url(a), alt: a.name, loading: 'lazy' }))
-    : h('a', { class: 'chip', href: a.url || url(a), target: '_blank', rel: 'noopener noreferrer', title: a.url || a.path || a.name }, icon(ATT_ICON[a.kind] || 'clip'), h('span', { class: 'chip-name' }, a.path || a.name))));
+  const key = encodeURIComponent(S.route.key);
+  return h('div', { class: 'atts' }, m.attachments.map(a => {
+    const path = '/api/file?chat=' + key + '&f=' + encodeURIComponent(a.file);
+    const image = a.kind === 'image' ? h('img', { alt: a.name, loading: 'lazy' }) : null;
+    const link = h('a', { class: image ? 'thumb' : 'chip', target: '_blank', rel: 'noopener noreferrer',
+      title: a.url || a.path || a.name }, image || [icon(ATT_ICON[a.kind] || 'clip'), h('span', { class: 'chip-name' }, a.path || a.name)]);
+    if (!image && typeof a.url === 'string' && /^https?:\/\//i.test(a.url)) link.href = a.url;
+    else loadAttachment(link, path, image);
+    return link;
+  }));
 }
 function messageEl(m) {
   if (m.who === 'system') {
     const tpl = m.key && SYS_KEYS[LANG] && SYS_KEYS[LANG][m.key];
-    const text = tpl ? fill(tpl, m.args || {}) : m.text;
+    const text = typeof tpl === 'string' && m.key !== 'changes_since' ? fill(tpl, m.args || {}) : m.text;
     return h('div', { class: `sys${m.key === 'failed' ? ' error' : ''}`, id: 'm-' + m.id }, text, ' · ', h('time', {}, when(m.t)), sysDetails(m));
   }
   const c = S.chat || {};
@@ -401,13 +430,12 @@ function messageEl(m) {
     h('div', { class: 'msg-head' }, h('span', { class: 'who' }, who(m.who)), badges, h('time', {}, when(m.t)), actions),
     mdEl(m.text), attachmentsEl(m));
 }
-const DECISION_RE = /^\s*(?:[-*]\s*)?\**(?:DECISION|РЕШЕНИЕ)\**\s*:\s*(.+)$/gim;
 function renderStrip() {
   const strip = $('strip'); if (!strip || !S.chat) return;
-  const decisions = [];
+  const decisions = [], pattern = decisionPattern();
   for (const m of S.msgs) {
     if (!m || m.superseded || m.who === 'system' || m.who === 'owner') continue;
-    for (const x of m.text.matchAll(DECISION_RE)) {
+    for (const x of m.text.matchAll(pattern)) {
       const text = x[1].replace(/\*+$/, '').trim();
       const same = decisions.findIndex(d => d.text.toLowerCase() === text.toLowerCase());
       if (same >= 0) decisions.splice(same, 1);  // the same decision repeated: keep its latest mention
@@ -436,6 +464,7 @@ function applyChat(c) {
   const inner = $('log-inner');
   const was = S.chat;
   S.chat = c;
+  if (!was || JSON.stringify(was.api_requests) !== JSON.stringify(c.api_requests)) renderRequests(c.api_requests || []);
   if (was && JSON.stringify(was.pins) !== JSON.stringify(c.pins)) {  // re-draw the pin state of changed messages
     for (const id of new Set([...(was.pins || []), ...(c.pins || [])])) { const el = $('m-' + id); if (el && S.msgs[id]) el.replaceWith(messageEl(S.msgs[id])); }
   }
@@ -445,7 +474,7 @@ function applyChat(c) {
   }
   renderTyping();
   renderStrip();
-  if (!was || was.status !== c.status || String(was.busy) !== String(c.busy) || was.title !== c.title || was.mode !== c.mode
+  if (!was || was.status !== c.status || was.api_requests?.length !== c.api_requests?.length || String(was.busy) !== String(c.busy) || was.title !== c.title || was.mode !== c.mode
       || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending || was.verdict_pending !== c.verdict_pending
       || was.work_pending !== c.work_pending || JSON.stringify(was.work) !== JSON.stringify(c.work)) renderBar();
   const ta = $('msg');
@@ -462,7 +491,7 @@ function renderTyping() {
   if (!c || !c.busy.length || c.status === 'idle') { slot.replaceChildren(); return; }
   const log = $('log');
   const atEnd = log && log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-  slot.replaceChildren(...c.busy.map(w => {
+  slot.replaceChildren(...c.busy.filter(w => !c.api_requests?.some(item => item.who === w)).map(w => {
     const live = (c.live && c.live[w]) || {};
     const secs = live.t ? Date.now() / 1000 - live.t : 0;
     const activity = (live.activity || []).slice(-4);
@@ -509,20 +538,40 @@ function renderNew() {
   const f = S.newForm;
   if (S.route.pid) f.project = S.route.pid;
   if (!projects.some(p => p.id === f.project)) f.project = projects[0].id;
+  if (f.draftProject !== f.project) {
+    if (f.draftProject && f.members) f.members = f.members.filter(a => !apiInfo(a));
+    f.draftProject = f.project;
+    f.topic = drafts.get(newKey(f.project)) || '';
+    f.changes = null;
+    f.roles = {};
+  }
   const d = (S.meta && S.meta.defaults) || {};
   const order = (S.meta && S.meta.order) || BUILTIN;
   f.mode = f.mode || d.mode || 'discuss';
-  f.members = (f.members || d.members || BUILTIN).filter(a => order.includes(String(a).split('~')[0]));
+  f.members = (f.members || (d.members || BUILTIN).filter(a => !apiInfo(a))).filter(a => order.includes(String(a).split('~')[0]));
+  // Do not enroll unavailable CLIs or carry API seats over when switching projects.
+  if (!S.scanning && !f.selected) f.members = f.members.filter(a => found(baseOf(a)));
+  if (!f.modeChosen && f.members.length === 1 && f.mode !== 'ask') {
+    f.previousMode = f.mode; f.mode = 'ask';
+  } else if (f.members.length > 1 && f.previousMode && !f.modeChosen) {
+    f.mode = f.previousMode; f.previousMode = null;
+  }
   f.first = f.members.includes(f.first) ? f.first : (f.members.includes(d.first) ? d.first : f.members[0]);
   f.max_run = f.max_run || d.max_run || 10;
   f.lang = f.lang || LANG;
   if (f.web == null) f.web = !!d.web;
   if (f.brief == null) f.brief = !!d.brief;
 
-  const projectSel = h('select', { id: 'new-project', onchange: e => { f.project = e.target.value; store.set('tablerond.project', f.project); } },
+  const projectSel = h('select', { id: 'new-project', onchange: e => {
+    f.project = e.target.value;
+    store.set('tablerond.project', f.project);
+    go('#/new/' + f.project);
+  } },
     projects.map(p => h('option', { value: p.id, selected: p.id === f.project, title: p.path }, p.name)));
-  const topic = h('textarea', { id: 'new-topic', class: 'topic', placeholder: t('topicPh'), value: f.topic,
-    oninput: e => { f.topic = e.target.value; store.set('tablerond.draft.new', f.topic); } });
+  const draftKey = newKey(f.project);
+  const topic = h('textarea', { id: 'new-topic', class: 'topic', dir: 'auto', placeholder: t('topicPh'), value: f.topic,
+    oninput: e => { f.topic = e.target.value; setDraft(draftKey, f.topic); } });
+  topic.addEventListener('blur', () => { if (draftTimers.has(draftKey)) flushDraft(draftKey); });
   topic.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); startChat(); } });
   const att = attachBar('new', () => { const pos = topic.selectionStart; renderNew(); const tt = $('new-topic'); if (tt) { tt.focus(); tt.selectionStart = tt.selectionEnd = pos; } });
   const memberBoxes = seatsEditor(f, order, renderNew);
@@ -532,18 +581,24 @@ function renderNew() {
     : h('button', { class: 'btn small ghost', type: 'button', onclick: () => pickChanges(f, renderNew) }, icon('branch'), t('changesPick'));
   const problems = agentProblems(f.members, f.mode);
   const start = h('button', { class: 'btn primary', type: 'submit', id: 'start-btn' }, t('start'));
-  const privacy = store.get('tablerond.privacy', false) ? null : h('div', { class: 'notice info' }, h('span', {}, t('privacy')),
-    h('button', { class: 'btn small', type: 'button', onclick: () => { store.set('tablerond.privacy', true); renderNew(); } }, t('gotIt')));
+  const privacy = S.meta?.demo ? h('div', { class: 'notice info' }, t('demoPrivacy')) :
+    store.get('tablerond.privacy', false) ? null : h('div', { class: 'notice info' }, h('span', {}, t('privacy')),
+    iconBtn('check', t('gotIt'), () => { store.set('tablerond.privacy', true); renderNew(); $('new-topic')?.focus(); }, 'tool-control acknowledge'));
   const form = h('form', { class: 'form', onsubmit: e => { e.preventDefault(); startChat(); } },
     privacy,
     h('div', { class: 'field' }, h('label', { for: 'new-project' }, t('project')),
-      h('div', { class: 'field-row' }, projectSel, h('button', { class: 'btn', type: 'button', onclick: openProjectDialog }, icon('plus'), t('add')))),
+      h('div', { class: 'field-row project-row' }, projectSel, iconBtn('plus', t('addProject'), openProjectDialog, 'tool-control'))),
     h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('label', { for: 'new-topic' }, t('topic')), templateSelect(f, renderNew)), topic,
       h('div', { class: 'attach-row' }, att.input, att.buttons, h('div', { class: 'chips' }, att.chips, changes))),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('mode')),
-      seg(f.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => { f.mode = v; renderNew(); }, t('mode')),
+      seg(f.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => { f.mode = v; f.modeChosen = true; renderNew(); }, t('mode')),
       h('div', { class: 'help' }, t('modeHelp_' + f.mode))),
-    h('div', { class: 'field' }, h('span', { class: 'label' }, t('members')), memberBoxes),
+    h('div', { class: 'field' }, h('div', { class: 'label-row' }, h('span', { class: 'label' }, t('members')),
+      h('div', { class: 'field-row wrap' }, apiButton('rolesButton', () => { f.moreSeats = !f.moreSeats; renderNew(); }, 'ghost'),
+        apiButton('apiAdd', () => editProfile()))), memberBoxes),
+    accessSummary(f.members),
+    h('details', { class: 'fold', open: !!f.advanced, ontoggle: e => { if (e.target.isConnected) f.advanced = e.target.open; } },
+      h('summary', {}, t('advancedChat')), h('div', { class: 'stack' },
     h('div', { class: 'options' },
       f.mode === 'discuss' && f.members.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'label' }, t('firstSpeaker')),
         seg(f.first, f.members.map(a => [a, who(a)]), v => (f.first = v), t('firstSpeaker'))) : null,
@@ -551,16 +606,17 @@ function renderNew() {
         h('div', { class: 'field-row' }, h('input', { id: 'new-max', class: 'num', type: 'number', min: 1, max: 100, value: f.max_run,
           oninput: e => (f.max_run = +e.target.value || 10) }), h('span', { class: 'muted' }, t('replies')))) : null,
       h('div', { class: 'field' }, h('span', { class: 'label' }, t('discussionLang')),
-        seg(f.lang, [['en', 'English'], ['ru', 'Русский']], v => (f.lang = v), t('discussionLang')))),
+        h('select', { 'aria-label': t('discussionLang'), onchange: e => { f.lang = e.target.value; f.langChosen = true; } },
+          languageOptions().map(([id, name]) => h('option', { value: id, selected: id === f.lang }, name))))),
     h('div', { class: 'options' }, toggle(t('web'), f.web, v => (f.web = v), t('webHelp')), toggle(t('brief'), f.brief, v => (f.brief = v), t('briefHelp'))),
     h('div', { class: 'field' }, h('span', { class: 'label' }, t('budget')), budgetFields(f.budget, v => (f.budget = v)),
-      h('div', { class: 'help' }, t('budgetHelp'))),
+      h('div', { class: 'help' }, t('budgetHelp'))))),
     problems ? h('div', { class: 'notice warn' }, problems) : null,
     h('div', { class: 'form-actions' }, start, h('span', { class: 'faint' }, t('ctrlEnter'))));
   const active = document.activeElement && document.activeElement.id;
   $('view').replaceChildren(h('div', { class: 'page' }, h('div', { class: 'page-inner' },
-    h('h2', {}, t('newTitle')), h('p', { class: 'lead' }, t('newLead')), form)));
-  if (!f.topic || active === 'new-topic') topic.focus();
+    h('p', { class: 'lead' }, t('newLead')), form)));
+  if (active === 'new-topic') topic.focus({ preventScroll: true });
 }
 function refreshNewProjects() {
   const sel = $('new-project');
@@ -576,6 +632,7 @@ function seatAgents(members) {
 }
 function agentProblems(members, mode) {
   if (!S.meta) return '';
+  if (!members.length) return t('needOne');
   if (mode !== 'ask' && members.length < 2) return t('needTwo');
   if (S.scanning) return '';
   const bases = [...new Set(members.map(a => String(a).split('~')[0]))];
@@ -585,18 +642,37 @@ function agentProblems(members, mode) {
   return out.length ? t('agentsSignedOut', { list: out.join(', ') }) : '';
 }
 async function startChat() {
-  const f = S.newForm;
+  const f = { ...S.newForm };
+  if (f.draftProject !== f.project || S.route.kind !== 'new') return;
+  const draftKey = newKey(f.project);
+  const attachments = [...pendingFor(draftKey)];
   if (!f.topic.trim()) { $('new-topic').focus(); return; }
+  if (!f.members.length) { toast(t('needOne')); return; }
   if (f.mode !== 'ask' && f.members.length < 2) { toast(t('needTwo')); return; }
-  const btn = $('start-btn'); btn.disabled = true;
+  if (f.members.length > 8) { toast(t('apiEight')); return; }
+  const profiles = apiProfiles(f.members);
+  if (profiles.some(p => !p.found)) { toast(t('apiNeedKey')); return; }
+  const api_consent = apiConsent(f.members);
+  const review = Object.keys(api_consent);
+  if (!S.meta.demo && review.length && !confirm(apiNotice(review) + '\n\n' + t('apiConfirm'))) return;
+  const btn = $('start-btn'); if (!btn || btn.disabled) return;
+  btn.disabled = true;
   try {
-    const r = await api('/api/chats/new', { project: f.project, topic: f.topic, first: f.first, max_run: f.max_run, lang: f.lang,
-      mode: f.mode, members: f.members, web: f.web, brief: f.brief, attachments: S.pending.new, agents: seatAgents(f.members),
+    const r = await api('/api/chats/new', { api_consent, project: f.project, topic: f.topic, first: f.first, max_run: f.max_run, lang: f.lang,
+      mode: f.mode, members: f.members, web: f.web, brief: f.brief, attachments, agents: seatAgents(f.members),
       roles: f.roles || {}, budget: f.budget || null, changes: f.changes || null });
     store.set('tablerond.project', f.project);
-    api('/api/defaults', { mode: f.mode, members: f.members, web: f.web, brief: f.brief }).catch(() => {});  // remembered for next time
-    Object.assign(S.meta.defaults, { mode: f.mode, members: f.members, web: f.web, brief: f.brief });
-    f.topic = ''; f.changes = null; f.roles = {}; store.set('tablerond.draft.new', null); S.pending.new = [];
+    // A project grant never automatically enrolls an API in the next conversation.
+    const defaults = { mode: f.mode, web: f.web, brief: f.brief };
+    if (!profiles.length) defaults.members = f.members;
+    api('/api/defaults', defaults).catch(() => {});
+    Object.assign(S.meta.defaults, defaults);
+    if (profiles.length) S.newForm.members = f.members.filter(a => !apiInfo(a));
+    removeSent(draftKey, attachments);
+    if (drafts.get(draftKey) === f.topic) setDraft(draftKey, '');
+    if (S.newForm.project !== f.project || S.route.kind !== 'new') return;
+    if (S.newForm.topic === f.topic) S.newForm.topic = '';
+    S.newForm.changes = null; S.newForm.roles = {};
     stickToBottom = true;
     go(chatHash(r.chat));
   } catch (e) { fail(e); btn.disabled = false; }
@@ -663,7 +739,7 @@ function authBlock(a) {
 async function testAgent(a, btn) {
   btn.disabled = true; btn.textContent = t('testing');
   try {
-    const r = await api('/api/agents/test', { agent: a });
+    const r = await api('/api/agents/test', { agent: a, lang: LANG });
     toast(r.ok ? t('testOk', { who: who(a), s: r.seconds }) : t('testBad', { who: who(a), e: r.error || r.reply || '?' }), 8000);
     S.meta = await api('/api/meta'); renderPanel(true);
   } catch (e) { fail(e); }
@@ -679,7 +755,14 @@ function agentCard(a, cfg, usage, inChat) {
     info.version ? h('span', { class: 'ver', title: info.exe }, 'v' + info.version) : null,
     info.custom ? h('span', { class: 'ver', title: info.command }, info.verified ? t('custom') : t('unverified')) : null,
     state ? h('span', { class: 'state' }, state) : null);
+  if (info.api) return apiCard(a, info, head, usage, inChat);
+  if (/^api-[0-9a-f]{18}$/.test(base)) return h('section', { class: 'agent api-card' }, head, t('apiGone'));
   if (S.scanning && !info.found) return h('section', { class: `agent ${tone(a)}` }, head, h('div', { class: 'muted' }, t('scanning')));
+  if (info.needs_stdin) return h('section', { class: 'agent ' + tone(a) }, head, h('p', { class: 'muted' }, t('legacyPrompt')),
+    h('div', { class: 'field-row wrap' }, h('button', { type: 'button', class: 'btn small', onclick: async () => {
+      if (!confirm(t('stdinConfirm'))) return;
+      try { await api('/api/agents/custom', { op: 'stdin', id: base }); S.scanning = true; poll(true); } catch (e) { fail(e); }
+    } }, t('useStdin')), !inChat ? h('button', { type: 'button', class: 'btn small ghost danger', onclick: () => removeCli(a) }, t('removeCli')) : null));
   if (!info.found) return h('section', { class: `agent ${tone(a)}` }, head, h('div', { class: 'missing-cli' }, t('notFound')),
     h('div', { class: 'field-row' }, h('button', { class: 'btn small', type: 'button', onclick: rescan }, icon('refresh'), t('rescan')),
       info.custom && !inChat ? h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => removeCli(a) }, t('removeCli')) : null));
@@ -747,14 +830,13 @@ function customForm() {
   const cmd = h('input', { type: 'text', placeholder: 'gemini --output-format json', spellcheck: 'false', 'aria-label': t('cliCommand') });
   const out = h('input', { type: 'text', value: 'text', spellcheck: 'false', 'aria-label': t('cliOutput'), title: `${t('outText')}: text · ${t('outJson')}: json:response` });
   const flag = h('input', { type: 'text', placeholder: '-m', spellcheck: 'false', 'aria-label': t('cliModelFlag') });
-  const how = h('select', { 'aria-label': t('cliPrompt') }, h('option', { value: 'stdin' }, t('promptStdin')), h('option', { value: 'arg' }, t('promptArg')));
   const resume = h('input', { type: 'text', placeholder: '--resume {session}', spellcheck: 'false', 'aria-label': t('cliResume'), title: t('cliSessionHelp') });
   const field = h('input', { type: 'text', placeholder: 'session_id', spellcheck: 'false', 'aria-label': t('cliSession'), title: t('cliSessionHelp') });
-  const preset = () => { const g = S.meta.gemini; name.value = g.name; cmd.value = g.command; out.value = g.output; flag.value = g.model_flag; how.value = g.prompt;
+  const preset = () => { const g = S.meta.gemini; name.value = g.name; cmd.value = g.command; out.value = g.output; flag.value = g.model_flag;
     resume.value = g.resume || ''; field.value = g.session_field || ''; };
   const add = async () => {
     try {
-      await api('/api/agents/custom', { name: name.value, command: cmd.value, output: out.value.trim() || 'text', model_flag: flag.value, prompt: how.value,
+      await api('/api/agents/custom', { name: name.value, command: cmd.value, output: out.value.trim() || 'text', model_flag: flag.value, prompt: 'stdin',
         resume: resume.value, session_field: field.value });
       S.scanning = true; poll(true);
     } catch (e) { fail(e); }
@@ -762,7 +844,7 @@ function customForm() {
   return h('div', { class: 'agent' }, h('p', { class: 'faint small' }, t('customLead')),
     h('label', { class: 'kv' }, h('span', {}, t('cliName')), name),
     h('label', { class: 'kv' }, h('span', {}, t('cliCommand')), cmd),
-    h('label', { class: 'kv' }, h('span', {}, t('cliPrompt')), how),
+    h('p', { class: 'faint' }, t('privatePrompt')),
     h('label', { class: 'kv' }, h('span', {}, t('cliOutput')), out),
     h('label', { class: 'kv' }, h('span', {}, t('cliModelFlag')), flag),
     h('label', { class: 'kv', title: t('cliSessionHelp') }, h('span', {}, t('cliResume')), resume),
@@ -789,22 +871,32 @@ function renderPanel(force) {
   const inChat = S.route.kind === 'chat' && S.chat;
   const c = S.chat;
   const sig = JSON.stringify([inChat ? [S.route.key, c.agents, c.usage, c.busy, c.status, c.next, c.max_run, c.dir, c.mode, c.web, c.brief, c.queue,
-    c.summary, c.summary_pending, c.verdict, c.budget, c.spent, c.roles, c.work, c.work_pending] : 0,
-    S.quotas, S.auth, S.logins, S.scanning, S.meta.agents, S.meta.defaults, LANG, Math.floor(Date.now() / 60000)]);
+    c.summary, c.summary_pending, c.verdict, c.budget, c.spent, c.roles, c.work, c.work_pending, c.api_pending] : 0,
+    S.quotas, S.auth, S.logins, S.scanning, currentProject(), S.meta.api_access, S.meta.agents, S.meta.defaults, LANG, Math.floor(Date.now() / 60000)]);
   if (!force && sig === S.panelSig) return;
   if (!force && panel.contains(document.activeElement) && document.activeElement.matches('input,select')) return;  // do not yank a field away mid-edit
   S.panelSig = sig;
   const kids = [h('div', { class: 'panel-head' }, h('h2', {}, t('participants')), iconBtn('refresh', t('rescan'), rescan)),
     h('p', { class: 'scope' }, inChat ? t('forChat') : t('forNew'))];
   const ids = inChat ? c.members : (S.meta.order || BUILTIN);
-  for (const a of ids) {
+  if (!inChat) kids.push(h('div', { class: 'api-heading' }, h('b', {}, t('apiProfiles')),
+    apiButton('apiAdd', () => editProfile())), h('p', { class: 'scope' }, t('apiLead')));
+  else if (c.api_pending?.length) kids.push(h('div', { class: 'notice api-notice' }, t('apiResume'),
+    apiButton('apiAllow', () => allowApi().catch(fail))));
+  for (const a of inChat ? ids : [...ids.filter(apiInfo), ...ids.filter(id => !apiInfo(id))]) {
     const cfg = inChat ? (c.agents[a] || {}) : (S.meta.defaults.agents[a] || {});
-    kids.push(agentCard(a, cfg, inChat ? c.usage[a] : null, !!inChat));
+    const card = agentCard(a, cfg, inChat ? c.usage[a] : null, !!inChat);
+    const info = S.meta.agents[baseOf(a)] || {};
+    const label = h('span', { class: 'fold-title' }, who(a), ' ',
+      h('small', { class: 'muted' }, info.api ? info.model : info.found ? 'CLI' : t('unavailable')));
+    kids.push(inChat ? card : foldPanel(a, label, card, info.api || !!S.logins[a]?.running));
   }
   if (inChat) {
     const max = h('input', { class: 'num', type: 'number', min: 1, max: 100, value: c.max_run, 'aria-label': t('autoPause') });
     max.addEventListener('change', () => chatSetting({ max_run: +max.value || 10 }));
-    const exp = fmt => h('a', { class: 'btn small ghost', href: `/api/export?chat=${encodeURIComponent(S.route.key)}&fmt=${fmt}`, download: '' }, icon('down'),
+    const chatKey = encodeURIComponent(S.route.key);
+    const exp = fmt => h('button', { class: 'btn small ghost', type: 'button',
+      onclick: () => downloadFile('/api/export?chat=' + chatKey + '&fmt=' + fmt) }, icon('down'),
       t({ md: 'exportMd', json: 'exportJson', summary: 'exportSummary', verdict: 'exportVerdict', html: 'exportHtml' }[fmt]));
     const wc = workCard(c); if (wc) kids.push(wc);
     kids.push(h('div', { class: 'section-title' }, t('chatOptions')),
@@ -821,10 +913,10 @@ function renderPanel(force) {
           c.summary ? exp('summary') : null, c.verdict ? exp('verdict') : null)),
         h('div', { class: 'field-row wrap' },
           c.summary ? h('button', { class: 'btn small', type: 'button', onclick: openTasks }, icon('list'), t('tasks')) : null,
-          h('button', { class: 'btn small ghost', type: 'button', onclick: renameChat }, icon('edit'), t('rename')),
+          iconBtn('edit', t('rename'), renameChat, 'tool-control'),
           h('button', { class: 'btn small ghost danger', type: 'button', onclick: deleteChat }, icon('trash'), t('deleteChat')))));
-  } else kids.push(h('div', { class: 'section-title' }, t('workMode')), workSettings(),
-    h('div', { class: 'section-title' }, t('customCli')), customForm());
+  } else kids.push(foldPanel('workMode', t('workMode'), workSettings(), workOn()),
+    foldPanel('customCli', t('customCli'), customForm()));
   panel.replaceChildren(...kids);
 }
 async function rescan() {
@@ -871,6 +963,7 @@ function onRoute() {
     const el = $('m-' + S.route.focus); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); }
     return;
   }
+  releaseAttachments();
   S.chat = null; S.since = 0; S.msgs = []; S.extrasSig = ''; S.panelSig = '';
   if (S.route.kind === 'chat') { renderChatShell(); stickToBottom = true; }
   else if (S.route.kind === 'search') renderSearch();
@@ -893,6 +986,9 @@ async function poll(now) {
       S.meta = await api('/api/meta');
       if (S.route.kind === 'new') renderNew();
     }
+    for (const [id, [calls_today, cost_today]] of Object.entries(r.api_usage || {})) {
+      if (apiInfo(id)) Object.assign(apiInfo(id), { calls_today, cost_today });
+    }
     S.agentsRev = r.agents_rev;
     if (r.rev !== S.rev) await loadTree();
     if (key && r.chat && key === (S.route.kind === 'chat' ? S.route.key : '')) applyChat(r.chat);
@@ -910,19 +1006,48 @@ async function poll(now) {
 
 // --- start -----------------------------------------------------------------------------------------------------
 async function boot() {
-  chooseLang(); renderStatic();
-  try { S.meta = await api('/api/meta'); S.scanning = S.meta.scanning; } catch { S.meta = null; }
-  chooseLang(); renderStatic();
+  LANG = preferredLanguage(store.get('tablerond.lang', 'auto'));
+  try {
+    S.meta = await api('/api/meta');
+    S.scanning = S.meta.scanning;
+    await switchLanguage(store.get('tablerond.lang', 'auto'));
+  } catch (e) {
+    $('offline').textContent = t(e.message === 'locked' ? 'locked' : 'offline', { cmd: 'python run.py --open' });
+    $('offline').hidden = false;
+    return;
+  }
+  renderStatic();
+  try { await loadDrafts(); } catch (e) { fail(e); }
   await loadTree();
+  if (drafts.has('new') && S.tree.projects.length) {
+    const pid = S.tree.projects.find(p => p.id === S.newForm.project)?.id || S.tree.projects[0].id;
+    const key = newKey(pid);
+    if (!drafts.has(key)) {
+      const text = drafts.get('new');
+      try {
+        await api('/api/drafts', { key, text });
+        drafts.set(key, text); setDraft('new', '');
+      } catch (e) { fail(e); }
+    }
+  }
   $('new-chat').addEventListener('click', () => { go('#/new/' + (S.newForm.project || '')); });
   $('add-project').addEventListener('click', openProjectDialog);
+  $('help-guide').addEventListener('click', () => openGuide());
   $('side-close').addEventListener('click', closeDrawers);
   $('scrim').addEventListener('click', closeDrawers);
   $('project-add').addEventListener('click', addFromDialog);
   $('project-path').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addFromDialog(); } });
   $('project-browse').addEventListener('click', async () => { const p = await pickFolder(); if (p) { $('project-path').value = p; addFromDialog(); } });
   $('search').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.value.trim()) go('#/search/' + encodeURIComponent(e.target.value.trim())); });
-  $('lang-select').addEventListener('change', e => { store.set('tablerond.lang', e.target.value); chooseLang(); renderStatic(); onRoute(); });
+  $('lang-select').addEventListener('change', async e => {
+    const pref = e.target.value;
+    try {
+      if (!await switchLanguage(pref)) return;
+      store.set('tablerond.lang', pref);
+      if (!S.newForm.langChosen) S.newForm.lang = LANG;
+      renderStatic(); onRoute();
+    } catch { renderStatic(); toast(t('languageError')); }
+  });
   addEventListener('hashchange', onRoute);
   addEventListener('keydown', e => { if (e.key === 'Escape') closeDrawers(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(true); });

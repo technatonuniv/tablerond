@@ -1,217 +1,42 @@
-/* Tablerond page texts. Every key exists in English and Russian; t() falls back to English. */
+/* Locale packs are shared with the Python server and loaded from the authenticated local API.
+   Keep the offline message usable even before the first authenticated response. */
 'use strict';
-
-// --- interface texts --------------------------------------------------------------------------------------------------
 const I18N = {
-  en: {
-    newChat: 'New chat', addProject: 'Add project', addProjectHint: 'A folder the participants will read. Chat materials are saved inside it, in {dir}.',
-    browse: 'Browse…', cancel: 'Cancel', add: 'Add', close: 'Close', language: 'Language', langAuto: 'Auto', menu: 'Menu',
-    participants: 'Participants', forChat: 'For this chat — applies from the next reply', forNew: 'Defaults for new chats',
-    model: 'Model', effort: 'Effort', cliDefault: 'CLI default', context: 'Context', notFound: 'CLI not found. Install it and press Rescan.',
-    rescan: 'Rescan', scanning: 'Looking for CLIs…', answering: 'answering…', next: 'next', queued: 'queued',
-    win300: '5 hours', win10080: 'Week', winH: '{h} hours', limitUnknown: 'Limits: known after the first reply',
-    resetsIn: 'resets in {t}', resetsAt: 'resets {t}', noData: '—', plan: 'plan {p}',
-    chatOptions: 'Chat', autoPause: 'Auto-pause after', replies: 'replies', firstSpeaker: 'Starts', nextSpeaker: 'Next',
-    materials: 'Materials folder', copy: 'Copy', copied: 'Copied',
-    newTitle: 'New discussion', newLead: 'The participants discuss the topic, reading the project. You can step in, pause or stop at any time.',
-    project: 'Project', topic: 'Topic', topicPh: 'What should they discuss? Name the files or documents to read and what has to be decided.',
-    discussionLang: 'Discussion language', start: 'Start', ctrlEnter: 'Ctrl+Enter',
-    noProjects: 'Add a project folder to start', noProjectsLead: 'Pick a folder with code or documents. Participants only read it: they cannot edit, commit or push.',
-    pathPh: 'Folder path, e.g. {ex}', noChats: 'No chats yet',
-    remove: 'Remove from list', removeConfirm: 'Remove “{n}” from the list? Its files and chat materials stay on disk.',
-    st_running: 'Running', st_busy: '{who} answering', st_paused: 'Paused — your turn', st_idle: 'Stopped',
-    pause: 'Pause', resume: 'Continue', stop: 'Stop', panel: 'Participants', summary: 'Summary', summaryBy: 'Summary by {who}',
-    msgPh: 'Message — Ctrl+Enter to send; @name addresses one participant', msgPhIdle: 'Write to continue this chat — Ctrl+Enter',
-    send: 'Send', offline: 'The Tablerond server is not running. Start it again: {cmd}',
-    locked: 'Tablerond was restarted: open it again from its launcher ({cmd}) — this tab has the key of the previous run.',
-    owner: 'You', system: 'System', missing: 'Folder not found', errorPrefix: 'Error: {e}',
-    hintSend: 'Ctrl+Enter — send · @name — ask one participant', hintPause: 'After {n} replies in a row the chat pauses to save quota',
-    signedOut: 'Not signed in', signIn: 'Sign in', signedIn: 'Signed in', checkAuth: 'Check again',
-    authUnknown: 'Sign-in state unknown', loginWait: 'Finish signing in in the browser window that opened.',
-    loginOpen: 'Open sign-in page', loginCode: 'Code from the page, if asked', loginSend: 'Send', loginFailed: 'Sign-in did not finish.',
-    agentsMissing: 'Not found: {list}.', agentsSignedOut: 'Not signed in: {list}.', needTwo: 'A discussion needs at least two participants.',
-    pickFailed: 'Folder dialog is not available here — type the path.', waitingDialog: 'Waiting for the folder dialog…',
-    mode: 'Mode', mode_discuss: 'Discussion', mode_blind: 'Blind round', mode_ask: 'Ask all',
-    modeHelp_discuss: 'They speak in turns and answer each other.',
-    modeHelp_blind: 'First everyone answers independently, without seeing the others; then they discuss.',
-    modeHelp_ask: 'Every message of yours is answered by each participant independently; no debate.',
-    members: 'Participants', web: 'Web search', webHelp: 'Participants may search the web.', brief: 'Brief replies', briefHelp: 'At most 150 words; “PASS” when there is nothing to add.',
-    attach: 'Attach files', attachUrl: 'Attach a web page', urlPrompt: 'Address of the page (http or https):', tooBig: '{n}: too large',
-    quote: 'Quote', pin: 'Pin', unpin: 'Unpin', redo: 'Answer again', superseded: 'replaced', summaryBadge: 'summary',
-    askNow: 'Answer now', decisions: 'Decisions', pinned: 'Pinned', export: 'Export', exportMd: 'Transcript (.md)', exportJson: 'Data (.json)', exportSummary: 'Summary (.md)',
-    search: 'Search chats', searchTitle: 'Search: {q}', noHits: 'Nothing found.',
-    dailyLimit: 'Daily limit', calls: 'calls today: {n}', noLimit: 'no limit', test: 'Test', testing: 'Testing…', testOk: '{who} answered in {s} s.', testBad: '{who}: {e}',
-    customCli: 'Other CLIs', customLead: 'Add any command-line AI that reads a prompt and prints an answer. Read-only access cannot be guaranteed for it: check what the command may do.',
-    cliName: 'Name', cliCommand: 'Command', cliOutput: 'Answer', outText: 'Plain text', outJson: 'JSON field', cliModelFlag: 'Model flag', cliPrompt: 'Prompt',
-    promptStdin: 'stdin', promptArg: 'last argument', addCli: 'Add CLI', geminiPreset: 'Gemini preset', removeCli: 'Remove', unverified: 'not tested',
-    removeCliConfirm: 'Remove {n} from the participants?', custom: 'custom',
-    privacy: 'Your prompts, attachments and the files the participants read are sent to the providers of these CLIs (Anthropic, OpenAI and others you add). Chats are saved in the project folder.', gotIt: 'Got it',
-  },
-  ru: {
-    newChat: 'Новый чат', addProject: 'Добавить проект', addProjectHint: 'Папка, которую читают участники. Материалы чатов сохраняются внутри, в {dir}.',
-    browse: 'Обзор…', cancel: 'Отмена', add: 'Добавить', close: 'Закрыть', language: 'Язык', langAuto: 'Авто', menu: 'Меню',
-    participants: 'Участники', forChat: 'Для этого чата — со следующей реплики', forNew: 'По умолчанию для новых чатов',
-    model: 'Модель', effort: 'Эфорт', cliDefault: 'как в CLI', context: 'Контекст', notFound: 'CLI не найдена. Установите и нажмите «Искать снова».',
-    rescan: 'Искать снова', scanning: 'Ищу CLI…', answering: 'отвечает…', next: 'следующий', queued: 'в очереди',
-    win300: '5 часов', win10080: 'Неделя', winH: '{h} ч', limitUnknown: 'Лимиты: станут известны после первой реплики',
-    resetsIn: 'сброс через {t}', resetsAt: 'сброс {t}', noData: '—', plan: 'план {p}',
-    chatOptions: 'Чат', autoPause: 'Пауза после', replies: 'реплик', firstSpeaker: 'Начинает', nextSpeaker: 'Следующий',
-    materials: 'Папка материалов', copy: 'Копировать', copied: 'Скопировано',
-    newTitle: 'Новое обсуждение', newLead: 'Участники обсуждают тему, читая проект. Вы можете вмешаться, поставить паузу или остановить в любой момент.',
-    project: 'Проект', topic: 'Тема', topicPh: 'Что обсудить? Укажите, какие файлы и документы прочитать и что нужно решить.',
-    discussionLang: 'Язык обсуждения', start: 'Начать', ctrlEnter: 'Ctrl+Enter',
-    noProjects: 'Добавьте папку проекта, чтобы начать', noProjectsLead: 'Выберите папку с кодом или документами. Участники её только читают: менять, коммитить и пушить не могут.',
-    pathPh: 'Путь к папке, например {ex}', noChats: 'Чатов пока нет',
-    remove: 'Убрать из списка', removeConfirm: 'Убрать «{n}» из списка? Файлы и материалы чатов останутся на диске.',
-    st_running: 'Идёт', st_busy: 'Отвечает: {who}', st_paused: 'Пауза — ваш ход', st_idle: 'Остановлен',
-    pause: 'Пауза', resume: 'Продолжить', stop: 'Стоп', panel: 'Участники', summary: 'Итог', summaryBy: 'Итог пишет {who}',
-    msgPh: 'Сообщение — Ctrl+Enter отправить; @имя — обратиться к одному участнику', msgPhIdle: 'Напишите, чтобы продолжить чат — Ctrl+Enter',
-    send: 'Отправить', offline: 'Сервер Tablerond не запущен. Запустите снова: {cmd}',
-    locked: 'Tablerond перезапущен: откройте его снова через ярлык запуска ({cmd}) — у этой вкладки ключ прошлого запуска.',
-    owner: 'Вы', system: 'Система', missing: 'Папка не найдена', errorPrefix: 'Ошибка: {e}',
-    hintSend: 'Ctrl+Enter — отправить · @имя — спросить одного', hintPause: 'После {n} реплик подряд чат встаёт на паузу, чтобы беречь квоту',
-    signedOut: 'Вход не выполнен', signIn: 'Войти', signedIn: 'Вход выполнен', checkAuth: 'Проверить',
-    authUnknown: 'Состояние входа неизвестно', loginWait: 'Завершите вход в открывшемся окне браузера.',
-    loginOpen: 'Открыть страницу входа', loginCode: 'Код со страницы, если попросят', loginSend: 'Отправить', loginFailed: 'Вход не завершён.',
-    agentsMissing: 'Не найдены: {list}.', agentsSignedOut: 'Не выполнен вход: {list}.', needTwo: 'Для обсуждения нужны хотя бы два участника.',
-    pickFailed: 'Диалог выбора папки здесь недоступен — введите путь.', waitingDialog: 'Жду выбора папки в диалоге…',
-    mode: 'Режим', mode_discuss: 'Обсуждение', mode_blind: 'Слепой раунд', mode_ask: 'Спросить всех',
-    modeHelp_discuss: 'Говорят по очереди и отвечают друг другу.',
-    modeHelp_blind: 'Сначала каждый отвечает сам, не видя других; потом обсуждают.',
-    modeHelp_ask: 'На каждое ваше сообщение каждый участник отвечает независимо; без спора.',
-    members: 'Участники', web: 'Поиск в интернете', webHelp: 'Участники могут искать в интернете.', brief: 'Кратко', briefHelp: 'Не больше 150 слов; «ПАС», если добавить нечего.',
-    attach: 'Приложить файлы', attachUrl: 'Приложить веб-страницу', urlPrompt: 'Адрес страницы (http или https):', tooBig: '{n}: слишком большой',
-    quote: 'Цитировать', pin: 'Закрепить', unpin: 'Открепить', redo: 'Ответить заново', superseded: 'заменён', summaryBadge: 'итог',
-    askNow: 'Ответить сейчас', decisions: 'Решения', pinned: 'Закреплено', export: 'Экспорт', exportMd: 'Журнал (.md)', exportJson: 'Данные (.json)', exportSummary: 'Итог (.md)',
-    search: 'Поиск по чатам', searchTitle: 'Поиск: {q}', noHits: 'Ничего не найдено.',
-    dailyLimit: 'Лимит в день', calls: 'вызовов сегодня: {n}', noLimit: 'без лимита', test: 'Тест', testing: 'Проверяю…', testOk: '{who} ответил за {s} с.', testBad: '{who}: {e}',
-    customCli: 'Другие CLI', customLead: 'Добавьте любой ИИ с командной строкой, который читает запрос и печатает ответ. Доступ «только чтение» для него не гарантирован: проверьте, что может команда.',
-    cliName: 'Имя', cliCommand: 'Команда', cliOutput: 'Ответ', outText: 'Текст', outJson: 'Поле JSON', cliModelFlag: 'Флаг модели', cliPrompt: 'Запрос',
-    promptStdin: 'stdin', promptArg: 'последний аргумент', addCli: 'Добавить CLI', geminiPreset: 'Шаблон Gemini', removeCli: 'Убрать', unverified: 'не проверен',
-    removeCliConfirm: 'Убрать {n} из участников?', custom: 'своя',
-    privacy: 'Ваши запросы, вложения и файлы, которые читают участники, уходят провайдерам этих CLI (Anthropic, OpenAI и тем, кого вы добавите). Чаты сохраняются в папке проекта.', gotIt: 'Понятно',
-  },
+  en: { locked: 'Open Tablerond from its launcher ({cmd}).', offline: 'Start Tablerond again ({cmd}).' },
+  ru: { locked: 'Откройте Tablerond через ярлык запуска ({cmd}).', offline: 'Запустите Tablerond снова ({cmd}).' },
 };
-// System messages are stored with a key and arguments, so they show in the page language, not the chat language.
-const SYS_KEYS = {
-  en: { stopped: 'Chat stopped. Transcript saved.', resumed: 'Chat continued.',
-        auto_pause: 'Paused after {n} replies in a row. Write a message or press Continue.', failed: '{who} did not answer: {error}',
-        limit: '{who} skips: the daily limit of {n} calls is used up.', all_limited: 'Paused: every participant has used up its daily limit.',
-        no_progress: 'Paused: everyone passed, the discussion has nothing new.', agreed: 'Everyone marked the discussion as agreed: writing the summary.' },
-  ru: { stopped: 'Обсуждение остановлено. Журнал сохранён.', resumed: 'Обсуждение продолжено.',
-        auto_pause: 'Пауза: {n} реплик подряд. Напишите сообщение или нажмите «Продолжить».', failed: '{who} не ответил: {error}',
-        limit: '{who} пропускает ход: дневной лимит в {n} вызовов исчерпан.', all_limited: 'Пауза: у всех участников исчерпан дневной лимит.',
-        no_progress: 'Пауза: все сказали «ПАС», нового в обсуждении нет.', agreed: 'Все отметили обсуждение как согласованное: пишется итог.' },
+const SYS_KEYS = Object.create(null);
+const languageOptions = () => Object.entries(S.meta?.languages || {en: 'English', ru: 'Русский'});
+const languageKey = tag => {
+  const parts = String(tag || '').toLowerCase().replaceAll('_', '-').split('-');
+  if (parts[0] === 'zh') return !parts.includes('hans') && parts.some(v => ['hant', 'hk', 'tw', 'mo'].includes(v)) ? 'zh-Hant' : 'zh-Hans';
+  return parts[0] === 'iw' ? 'he' : parts[0];
 };
+function preferredLanguage(pref) {
+  const available = new Set(languageOptions().map(([id]) => id));
+  const candidates = pref === 'auto' ? [S.meta?.lang, ...(navigator.languages || []), navigator.language] : [pref];
+  return candidates.map(languageKey).find(id => available.has(id)) || 'en';
+}
 
-// --- texts of the tools added in 0.5 (features.js) ----------------------------------------------------------------
-Object.assign(I18N.en, {
-  verdict: 'Verdict', verdictTitle: 'Arbiter verdict', verdictBadge: 'verdict', arbiter: 'Arbiter', askArbiter: 'Ask for a verdict',
-  verdictLead: 'The arbiter reads the whole chat and decides each disputed point. It can be a participant or a CLI that did not take part.',
-  exportVerdict: 'Verdict (.md)', exportHtml: 'Page (.html)',
-  fork: 'Fork from here', forkBadge: 'fork', rename: 'Rename', renamePrompt: 'New title:', deleteChat: 'Delete chat',
-  deleteConfirm: 'Delete “{n}”? The chat moves to {dir}/.trash inside the project and can be restored from there.',
-  budget: 'Budget', budgetHelp: 'The chat pauses when the budget is spent; 0 means no limit. Codex reports no price, so only its tokens count.',
-  tokensShort: 'tokens', spent: 'Spent', spentVal: '{tokens} tokens · ${usd}',
-  role: 'Role', noRole: 'No role', ownRole: 'Own role…', rolePrompt: 'Describe the role (up to 300 characters):',
-  role_critic: 'Critic', role_architect: 'Architect', role_tester: 'Tester', role_pragmatist: 'Pragmatist', role_security: 'Security',
-  addSeat: 'Add another {who}', removeSeat: 'Remove this seat',
-  template: 'Template', tplNone: '—', tplReplace: 'Replace the topic with the template?',
-  tpl_review: 'Code review', tpl_arch: 'Architecture decision', tpl_bug: 'Bug hunt', tpl_feature: 'Plan a feature', tpl_security: 'Security audit',
-  tplTopic_review: 'Review the attached changes (or: <files>). Find bugs, risky spots and missing tests. For each finding give the file, the line and a fix.',
-  tplTopic_arch: 'Decide: <question>. Compare the options with their costs and risks for this project, then agree on one and the order of work.',
-  tplTopic_bug: 'Bug: <what happens, steps, expected result>. Find the cause in the code; name the files and lines and propose the smallest fix.',
-  tplTopic_feature: 'Feature: <what the user should be able to do>. Agree on the design, the files to change, edge cases and the order of work.',
-  tplTopic_security: 'Audit <area> for security and privacy issues: input validation, secrets, permissions, injection, data leaks. Rank the findings.',
-  changes: 'Git changes', changesPick: 'Discuss Git changes…', changesLead: 'The diff, the commit list and the changed files go to the participants as an attachment.',
-  base: 'From', head: 'To', uncommitted: 'Uncommitted changes (against HEAD)', workingTree: 'Working tree', notRepo: 'The project is not a Git repository.',
-  changesChip: 'Changes: {r}', use: 'Use',
-  projectFile: 'Attach a project file', filesTitle: 'Project files', filesPh: 'Filter by path', filesNone: 'No files match.', fileAdded: 'Attached: {p}',
-  tasks: 'Tasks', tasksTitle: 'Tasks from the summary', noTasks: 'The summary has no list of tasks.',
-  tasksLead: 'PLAN.md is written to the root of the project. Issues are created in the project’s GitHub repository with the GitHub CLI.',
-  savePlan: 'Save PLAN.md', planExists: 'The project already has PLAN.md. Overwrite it?', planSaved: 'Saved: {p}',
-  createIssues: 'Create GitHub issues', issuesConfirm: 'Create {n} issues in the GitHub repository of this project?', issuesDone: 'Issues created: {n} of {all}.', noGh: 'GitHub CLI (gh) is not installed.',
-  notify: 'Notifications', notifyOn: 'Notifications on: a chat that waits for you is announced while this tab is hidden', notifyOff: 'Notifications off',
-  notifyPaused: 'Waiting for you', notifyStopped: 'Stopped', notifyDenied: 'The browser blocked notifications: only the sound will play.',
-  cliResume: 'Resume', cliSession: 'Session field', cliSessionHelp: 'Optional, for a CLI that can continue a session: arguments such as --resume {session} and the JSON field holding the session id.',
-});
-Object.assign(I18N.ru, {
-  verdict: 'Вердикт', verdictTitle: 'Вердикт арбитра', verdictBadge: 'вердикт', arbiter: 'Арбитр', askArbiter: 'Запросить вердикт',
-  verdictLead: 'Арбитр читает весь чат и решает каждый спорный пункт. Это может быть участник или CLI, не участвовавшая в обсуждении.',
-  exportVerdict: 'Вердикт (.md)', exportHtml: 'Страница (.html)',
-  fork: 'Ответвить отсюда', forkBadge: 'ветка', rename: 'Переименовать', renamePrompt: 'Новое название:', deleteChat: 'Удалить чат',
-  deleteConfirm: 'Удалить «{n}»? Чат переместится в {dir}/.trash внутри проекта, оттуда его можно вернуть.',
-  budget: 'Бюджет', budgetHelp: 'Когда бюджет исчерпан, чат встаёт на паузу; 0 — без ограничения. Codex не сообщает цену, для него считаются только токены.',
-  tokensShort: 'токенов', spent: 'Потрачено', spentVal: '{tokens} токенов · ${usd}',
-  role: 'Роль', noRole: 'Без роли', ownRole: 'Своя роль…', rolePrompt: 'Опишите роль (до 300 символов):',
-  role_critic: 'Критик', role_architect: 'Архитектор', role_tester: 'Тестировщик', role_pragmatist: 'Прагматик', role_security: 'Безопасность',
-  addSeat: 'Добавить ещё одного: {who}', removeSeat: 'Убрать это место',
-  template: 'Шаблон', tplNone: '—', tplReplace: 'Заменить тему шаблоном?',
-  tpl_review: 'Ревью кода', tpl_arch: 'Архитектурное решение', tpl_bug: 'Поиск бага', tpl_feature: 'План функции', tpl_security: 'Аудит безопасности',
-  tplTopic_review: 'Проверьте приложенные изменения (или: <файлы>). Найдите ошибки, рискованные места и недостающие тесты. Для каждой находки — файл, строка и исправление.',
-  tplTopic_arch: 'Решите: <вопрос>. Сравните варианты по цене и рискам для этого проекта, затем договоритесь об одном и о порядке работ.',
-  tplTopic_bug: 'Баг: <что происходит, шаги, ожидаемый результат>. Найдите причину в коде; назовите файлы и строки и предложите минимальное исправление.',
-  tplTopic_feature: 'Функция: <что должен уметь пользователь>. Договоритесь о дизайне, файлах для изменения, граничных случаях и порядке работ.',
-  tplTopic_security: 'Проверьте <область> на проблемы безопасности и приватности: проверка ввода, секреты, права, инъекции, утечки данных. Отсортируйте находки по важности.',
-  changes: 'Изменения Git', changesPick: 'Обсудить изменения Git…', changesLead: 'Дифф, список коммитов и изменённых файлов уходят участникам вложением.',
-  base: 'От', head: 'До', uncommitted: 'Незакоммиченные изменения (относительно HEAD)', workingTree: 'Рабочая копия', notRepo: 'Проект — не репозиторий Git.',
-  changesChip: 'Изменения: {r}', use: 'Выбрать',
-  projectFile: 'Приложить файл проекта', filesTitle: 'Файлы проекта', filesPh: 'Фильтр по пути', filesNone: 'Подходящих файлов нет.', fileAdded: 'Приложен: {p}',
-  tasks: 'Задачи', tasksTitle: 'Задачи из итога', noTasks: 'В итоге нет списка задач.',
-  tasksLead: 'PLAN.md записывается в корень проекта. Задачи (issues) создаются в GitHub-репозитории проекта через GitHub CLI.',
-  savePlan: 'Сохранить PLAN.md', planExists: 'В проекте уже есть PLAN.md. Перезаписать?', planSaved: 'Сохранено: {p}',
-  createIssues: 'Создать задачи в GitHub', issuesConfirm: 'Создать {n} задач в GitHub-репозитории этого проекта?', issuesDone: 'Создано задач: {n} из {all}.', noGh: 'GitHub CLI (gh) не установлен.',
-  notify: 'Уведомления', notifyOn: 'Уведомления включены: если вкладка скрыта, сообщу, когда чат ждёт вас', notifyOff: 'Уведомления выключены',
-  notifyPaused: 'Ждёт вас', notifyStopped: 'Остановлен', notifyDenied: 'Браузер запретил уведомления: будет только звук.',
-  cliResume: 'Продолжение', cliSession: 'Поле сессии', cliSessionHelp: 'Необязательно, для CLI, которая умеет продолжать сессию: аргументы вроде --resume {session} и поле JSON с id сессии.',
-});
-Object.assign(SYS_KEYS.en, {
-  budget: 'Paused: the chat budget is spent ({spent}).',
-  context_reset: '{who}’s context is nearly full: its next turn starts a fresh session with the chat so far.',
-  changes_since: 'The project changed since this chat last ran.', forked: 'Forked from “{title}” after message {n}.',
-});
-Object.assign(SYS_KEYS.ru, {
-  budget: 'Пауза: бюджет чата исчерпан ({spent}).',
-  context_reset: 'Контекст {who} почти заполнен: следующий ход начнётся в новой сессии с обсуждением целиком.',
-  changes_since: 'С прошлого запуска чата проект изменился.', forked: 'Ветка от «{title}» после сообщения {n}.',
-});
+let languageRequest = 0;
+async function switchLanguage(pref) {
+  const seq = ++languageRequest, lang = preferredLanguage(pref);
+  if (!SYS_KEYS[lang]) {
+    const result = await api('/api/locale?lang=' + encodeURIComponent(lang));
+    I18N[lang] = result.ui;
+    SYS_KEYS[lang] = result.text;
+  }
+  if (seq !== languageRequest) return false;
+  LANG = lang;
+  document.documentElement.lang = lang;
+  document.documentElement.dir = S.meta.rtl.includes(lang) ? 'rtl' : 'ltr';
+  return true;
+}
 
-// --- work mode (optional) --------------------------------------------------------------------------------------------
-Object.assign(I18N.en, {
-  workMode: 'Work mode', workModeHelp: 'A participant may make the agreed changes — only on a new branch in a separate copy of the project (git worktree). Your working folder is not touched; nothing is pushed; you keep, apply or drop the result.',
-  workModeConfirm: 'Turn on work mode? Claude or Codex will be able to edit files — only in a separate copy of the project on a new branch, never in your working folder, and nothing is pushed.',
-  implement: 'Implement', implementTitle: 'Make the agreed changes', implementer: 'Implementer', workNote: 'Instructions (optional)',
-  implementLead: 'The implementer gets the whole chat and edits a separate copy of the project on branch tablerond/…, made from the last commit (your uncommitted edits are not in it). It cannot commit or push.',
-  implementStart: 'Start', workBadge: 'changes', workTitle: 'Changes', workBranch: 'Branch {b}',
-  workKeep: 'Keep branch', workApply: 'Apply to working folder', workDrop: 'Drop',
-  workApplyConfirm: 'Copy the changes into your working folder as uncommitted edits? If any part does not fit, nothing is changed.',
-  workDropConfirm: 'Drop the changes and delete branch {b}?', workRunningNote: 'The implementer is working…',
-  workOff: 'Work mode is off: turn it on in the Participants panel of the new-chat page.',
-});
-Object.assign(I18N.ru, {
-  workMode: 'Режим работы', workModeHelp: 'Участник может внести согласованные изменения — только в новой ветке, в отдельной копии проекта (git worktree). Рабочая папка не затрагивается, ничего не пушится; результат вы сохраняете, применяете или отбрасываете.',
-  workModeConfirm: 'Включить режим работы? Claude или Codex смогут менять файлы — только в отдельной копии проекта в новой ветке, никогда в вашей рабочей папке, и ничего не пушится.',
-  implement: 'Реализовать', implementTitle: 'Внести согласованные изменения', implementer: 'Исполнитель', workNote: 'Указания (необязательно)',
-  implementLead: 'Исполнитель получает весь чат и правит отдельную копию проекта в ветке tablerond/…, сделанную от последнего коммита (ваших незакоммиченных правок в ней нет). Коммитить и пушить он не может.',
-  implementStart: 'Начать', workBadge: 'изменения', workTitle: 'Изменения', workBranch: 'Ветка {b}',
-  workKeep: 'Сохранить ветку', workApply: 'Применить в рабочую папку', workDrop: 'Отбросить',
-  workApplyConfirm: 'Перенести изменения в рабочую папку как незакоммиченные? Если какая-то часть не подходит, ничего не изменится.',
-  workDropConfirm: 'Отбросить изменения и удалить ветку {b}?', workRunningNote: 'Исполнитель работает…',
-  workOff: 'Режим работы выключен: включите его в панели «Участники» на странице нового чата.',
-});
-Object.assign(SYS_KEYS.en, {
-  work_started: '{who} is making the agreed changes on branch {branch}, in a separate copy of the project.',
-  work_ready: 'Changes are ready on branch {branch}: keep the branch, apply them to the working folder or drop them (Participants panel).',
-  work_empty: '{who} changed no files: the branch was removed.',
-  work_kept: 'Changes committed on branch {branch}; merge it when you are ready.',
-  work_applied: 'Changes applied to the working folder as uncommitted edits; the branch was removed.',
-  work_dropped: 'Changes dropped; the branch was removed.',
-});
-Object.assign(SYS_KEYS.ru, {
-  work_started: '{who} вносит согласованные изменения в ветке {branch}, в отдельной копии проекта.',
-  work_ready: 'Изменения готовы в ветке {branch}: сохраните ветку, примените их в рабочую папку или отбросьте (панель «Участники»).',
-  work_empty: '{who} не изменил ни одного файла: ветка удалена.',
-  work_kept: 'Изменения закоммичены в ветке {branch}; слейте её, когда будете готовы.',
-  work_applied: 'Изменения перенесены в рабочую папку как незакоммиченные; ветка удалена.',
-  work_dropped: 'Изменения отброшены; ветка удалена.',
-});
+function decisionPattern() {
+  const terms = (S.meta?.decisions || ['DECISION', 'РЕШЕНИЕ']).map(v => v.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&'));
+  return new RegExp('^\\s*(?:[-*]\\s*)?\\**(?:' + terms.join('|') + ')\\**\\s*[:：]\\s*(.+)$', 'gimu');
+}
+function unit(n, type) {
+  return new Intl.NumberFormat(LANG, { style: 'unit', unit: type, unitDisplay: 'short' }).format(n);
+}

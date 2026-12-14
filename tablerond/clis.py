@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .config import BUILTIN, CFG, IS_WIN, NO_WINDOW
 from .i18n import tr
-from .registry import all_agent_ids, custom_spec
+from .registry import cli_ids, custom_spec
 from .procs import kill_tree
 from .usage import QUOTAS, codex_home, codex_latest_limits
 
@@ -122,7 +122,14 @@ EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra", "pe
 
 def detect_agent(who: str) -> dict:
     spec = custom_spec(who)
+    if CFG.get("demo"):
+        return {"found": True, "scanning": False, "exe": "", "custom": bool(spec), "verified": True,
+                "version": "demo", "name": spec["name"] if spec else tr("en", who), "models": [], "efforts": [],
+                "has_model": False, "has_effort": False}
     if spec:
+        if spec.get("prompt", "stdin") != "stdin":
+            return {"found": False, "scanning": False, "exe": "", "custom": True, "needs_stdin": True,
+                    "name": spec.get("name") or who, "models": [], "efforts": []}
         first = os.path.expandvars(os.path.expanduser(spec["argv"][0]))
         exe = first if Path(first).is_file() else shutil.which(first)
         version = probe_version(Path(exe)) if exe else None
@@ -180,6 +187,8 @@ def auth_status(who: str, exe: str) -> dict | None:
 
 
 def refresh_auth(who: str, on_done=None) -> None:
+    if CFG.get("demo"):
+        return
     exe = (AGENT_INFO.get(who) or {}).get("exe")
     if exe and who in BUILTIN:
         status = auth_status(who, exe)
@@ -190,6 +199,8 @@ def refresh_auth(who: str, on_done=None) -> None:
 
 
 def start_login(who: str, on_done=None) -> dict:
+    if CFG.get("demo"):
+        raise ValueError("sign-in is disabled in demo mode")
     if who not in BUILTIN:
         raise ValueError("sign-in is only managed for Claude and Codex")
     exe = agent_exe(who)
@@ -246,7 +257,7 @@ def login_view(who: str) -> dict | None:
 
 def detect_all(on_done=None) -> None:
     DETECTED.clear()
-    ids = all_agent_ids()
+    ids = cli_ids()
     with STATE_LOCK:
         for who in ids:
             AGENT_INFO[who] = dict(AGENT_INFO.get(who) or {"found": False}, scanning=True)
@@ -265,7 +276,7 @@ def detect_all(on_done=None) -> None:
         AGENT_INFO.update(results)
         for who in ids:
             QUOTAS.setdefault(who, None)
-        if QUOTAS.get("codex") is None:
+        if not CFG.get("demo") and QUOTAS.get("codex") is None:
             QUOTAS["codex"] = codex_latest_limits()
         AGENTS_REV[0] += 1
     DETECTED.set()

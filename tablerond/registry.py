@@ -1,10 +1,11 @@
-"""Who can take part: the built-in Claude and Codex and the CLIs the user adds in settings. A chat may seat
+"""Built-in and custom CLIs and owner-defined API profiles. A chat may seat
 the same CLI twice: the second seat is "<id>~2" and shares the CLI, not the session.
 """
 from __future__ import annotations
 
 import re
 
+from . import providers
 from .config import BUILTIN, CFG, SAFE_ID, save_settings
 from .i18n import tr
 
@@ -22,6 +23,8 @@ def custom_agents() -> list[dict]:
     out = []
     for a in CFG.get("custom_agents", []):
         if isinstance(a, dict) and SAFE_ID.match(str(a.get("id", ""))) and a["id"] not in BUILTIN and a.get("argv"):
+            if providers.PROFILE_ID.fullmatch(a["id"]):
+                continue
             out.append(a)
     return out
 
@@ -30,14 +33,18 @@ def custom_spec(who: str) -> dict | None:
     return next((a for a in custom_agents() if a["id"] == who), None)
 
 
-def all_agent_ids() -> list[str]:
+def cli_ids() -> list[str]:
     return list(BUILTIN) + [a["id"] for a in custom_agents()]
+
+
+def all_agent_ids() -> list[str]:
+    return cli_ids() + list(providers.profiles())
 
 
 def agent_name(who: str, lang: str = "en") -> str:
     """Display name; a second seat of the same CLI ('claude~2') is 'Claude 2'."""
     base, _, seat = str(who).partition("~")
-    spec = custom_spec(base)
+    spec = providers.profile(base) or custom_spec(base)
     name = str(spec.get("name") or base) if spec else tr(lang, base)
     return f"{name} {seat}" if seat else name
 
@@ -45,6 +52,8 @@ def agent_name(who: str, lang: str = "en") -> str:
 def agent_defaults(who: str) -> dict:
     if who in BUILTIN:
         return {"model": CFG[who].get("model", ""), "effort": CFG[who].get("effort", "")}
+    if providers.profile(who):
+        return {}
     return dict(CFG.get("custom_defaults", {}).get(who) or {"model": "", "effort": ""})
 
 
@@ -54,6 +63,8 @@ def base_of(who: str) -> str:
 
 
 def add_custom_agent(data: dict) -> dict:
+    if data.get("prompt", "stdin") != "stdin":
+        raise ValueError("use stdin for private prompts")
     name = str(data.get("name", "")).strip()[:30]
     argv = split_command(str(data.get("command", "")))
     if not name or not argv:
@@ -84,7 +95,7 @@ def add_custom_agent(data: dict) -> dict:
             raise ValueError("resume: flags and {session}, e.g. --resume {session}")
         if not re.fullmatch(r"[\w.]{1,60}", field):
             raise ValueError("session field: a JSON field such as session_id")
-    spec = {"id": ident, "name": name, "argv": argv, "prompt": "arg" if data.get("prompt") == "arg" else "stdin",
+    spec = {"id": ident, "name": name, "argv": argv, "prompt": "stdin",
             "output": output, **flags, "verified": False}
     if resume:
         spec.update(resume_args=resume, session_field=field)

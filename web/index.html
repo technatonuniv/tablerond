@@ -8,8 +8,11 @@
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/app.css">
 <script src="/i18n.js" defer></script>
+<script src="/session.js" defer></script>
 <script src="/app.js" defer></script>
 <script src="/features.js" defer></script>
+<script src="/providers.js" defer></script>
+<script src="/guide.js" defer></script>
 </head>
 <body>
 <div class="app" id="app">
@@ -22,6 +25,7 @@
     <div class="search-box"><span id="search-icon"></span><input id="search" type="search" autocomplete="off" spellcheck="false"></div>
     <nav class="tree" id="tree"></nav>
     <div class="side-foot">
+      <button class="btn ghost block" id="help-guide" type="button" data-i18n="guide"></button>
       <button class="btn ghost block" id="add-project" type="button"></button>
       <div class="foot-row">
         <label class="sr" for="lang-select" data-i18n="language"></label>

@@ -1,0 +1,165 @@
+"""File boundaries for data in a project. A checked filename alone does not protect its parent directories."""
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import secrets
+import stat
+from contextlib import contextmanager
+from pathlib import Path
+
+
+def load_json(raw: bytes):
+    """Reject values that would break a subsequent UTF-8 response or a standards-compliant JSON reader."""
+    def validate(value, depth=0):
+        if depth > 64:
+            raise ValueError("JSON too deeply nested")
+        if isinstance(value, str):
+            if not value.isascii() and re.search(r"[\ud800-\udfff]", value):
+                raise ValueError("invalid Unicode in JSON")
+        elif isinstance(value, float) and not math.isfinite(value):
+            raise ValueError("invalid JSON number")
+        elif isinstance(value, dict):
+            for key, child in value.items():
+                validate(key, depth + 1)
+                validate(child, depth + 1)
+        elif isinstance(value, list):
+            for child in value:
+                validate(child, depth + 1)
+
+    try:
+        data = json.loads(raw)
+    except RecursionError as exc:
+        raise ValueError("JSON too deeply nested") from exc
+    validate(data)
+    return data
+
+
+def component(name: str) -> str:
+    """One portable path component, including on Windows (device names, streams and drive-relative paths)."""
+    if (not isinstance(name, str) or not name or name.endswith((".", " "))
+            or re.search(r'[\\/:*?"<>|\x00-\x1f]', name)
+            or re.fullmatch(r"(?i)(?:con|nul|prn|aux|conin\$|conout\$|(?:com|lpt)[\d¹²³])", name.split(".")[0].rstrip())):
+        raise ValueError("unsafe filename")
+    return name
+
+
+def _link(info: os.stat_result) -> bool:
+    # Junctions are reparse points, but not necessarily symbolic links (also on Python 3.11).
+    return stat.S_ISLNK(info.st_mode) or (os.name == "nt" and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+
+
+def directory(path: Path, *, root: Path | None = None, create: bool = False) -> Path:
+    """Walk below an owner-selected root one real directory at a time. Never mkdir through a project link."""
+    base = root if root is not None else path
+    parts = path.relative_to(base).parts
+    if create and root is None:
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    current = base
+    for part in (None, *parts):
+        if part is not None:
+            current /= component(part)
+            if create:
+                current.mkdir(mode=0o700, exist_ok=True)
+        info = current.lstat()
+        if _link(info) or not stat.S_ISDIR(info.st_mode):
+            raise ValueError("unsafe directory")
+    return current
+
+
+def regular(path: Path) -> os.stat_result:
+    info = path.lstat()
+    if _link(info) or not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("expected an ordinary, unlinked file")
+    return info
+
+
+@contextmanager
+def _parent(path: Path, root: Path | None):
+    parent = directory(path.parent, root=root)
+    before = parent.lstat()
+    if _link(before):
+        raise ValueError("unsafe directory")
+    if os.name == "nt":
+        yield None, path, before
+    else:
+        # Keep the checked directory open across the operation, including the final atomic rename.
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        base = root if root is not None else parent
+        fd = os.open(base, flags)
+        try:
+            for part in parent.relative_to(base).parts:
+                child = os.open(part, flags, dir_fd=fd)
+                os.close(fd)
+                fd = child
+            if not os.path.samestat(before, os.fstat(fd)):
+                raise ValueError("directory changed")
+            yield fd, Path(path.name), before
+        finally:
+            os.close(fd)
+
+
+def read_bytes(path: Path, limit: int, *, root: Path | None = None) -> bytes:
+    with _parent(path, root) as (parent_fd, name, _):
+        info = regular(path)
+        if info.st_size > limit:
+            raise ValueError("file too large")
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(name, flags, dir_fd=parent_fd)
+        with os.fdopen(fd, "rb") as stream:
+            actual = os.fstat(fd)
+            if not os.path.samestat(info, actual) or not stat.S_ISREG(actual.st_mode) or actual.st_nlink != 1:
+                raise ValueError("file changed")
+            data = stream.read(info.st_size + 1)
+            if len(data) != info.st_size:
+                raise ValueError("file changed while reading")
+        if len(data) > limit:
+            raise ValueError("file too large")
+        return data
+
+
+def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: bool = True) -> None:
+    """Replace through a private, exclusively created sibling, or create a new file without clobbering."""
+    component(path.name)
+    with _parent(path, root) as (parent_fd, name, before):
+        if replace:
+            try:
+                regular(path)
+            except FileNotFoundError:
+                pass
+        target = name.with_name(".tablerond-" + secrets.token_hex(16) + ".tmp") if replace else name
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+        fd = os.open(target, flags, 0o600, dir_fd=parent_fd)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(data)
+            if replace:
+                if not os.path.samestat(before, directory(path.parent, root=root).lstat()):
+                    raise ValueError("directory changed")
+                os.replace(target, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+        except BaseException:
+            if replace and (parent_fd is not None or os.path.samestat(before, path.parent.lstat())):
+                os.unlink(target, dir_fd=parent_fd)
+            raise
+
+
+@contextmanager
+def data_lock(path: Path):
+    """Lock a stable sibling while other servers may atomically replace a shared JSON file."""
+    directory(path.parent, create=True)
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if not os.path.samestat(regular(path), os.fstat(fd)):
+            raise ValueError("changed lock file")
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)  # releases the OS lock, including on exceptions

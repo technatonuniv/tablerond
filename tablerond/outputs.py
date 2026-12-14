@@ -10,15 +10,19 @@ import subprocess
 import time
 from typing import TYPE_CHECKING
 
+from . import safeio
 from .config import NO_WINDOW
 from .clis import URL_RE
+from .i18n import MARKS
+from .languages import LANGUAGES, RTL, pack
 from .procs import check_args
 
 if TYPE_CHECKING:  # type hints only
     from .chat import Chat
 
 
-TASKS_HEAD = re.compile(r"^#+\s*(order of work|порядок работ)\b", re.I)
+_TASKS = {pack(code)["ui"]["tasksSection"] for code in MARKS}
+TASKS_HEAD = re.compile(r"^#+\s*(" + "|".join(map(re.escape, _TASKS)) + r")(?:\s|[:：]|$)", re.I)
 LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?(.+?)\s*$")
 
 
@@ -57,7 +61,7 @@ def save_plan(chat: Chat, tasks, overwrite: bool = False) -> str:
     if path.exists() and not overwrite:
         raise ValueError("PLAN.md already exists in the project")
     lines = [f"# {chat.state['title']}", "", f"_Tablerond: {chat.dir.name}_", ""] + [f"- [ ] {t}" for t in clean_tasks(tasks)]
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    safeio.write_bytes(path, ("\n".join(lines) + "\n").encode("utf-8"), root=chat.project, replace=overwrite)
     return str(path)
 
 
@@ -111,7 +115,11 @@ def export_html(chat: Chat) -> str:
              "margin:0 0 12px}section.owner{background:#e9eefb}section.system{background:none;border:0;color:#66625b;"
              "font-size:13px;text-align:center}section.old{opacity:.55}h2{font-size:14px;margin:0 0 4px}"
              "time{color:#96918a;font-weight:400;font-size:12px}pre{background:#efede8;padding:10px;border-radius:7px;"
-             "overflow-x:auto}p{margin:0 0 .6em}")
-    return (f'<!doctype html><html lang="{chat.lang}"><head><meta charset="utf-8"><meta name="viewport" '
+             "overflow-x:auto;direction:ltr;text-align:left}p{margin:0 0 .6em}")
+    language = html.escape(chat.lang if chat.lang in LANGUAGES else "en", quote=True)
+    direction = ' dir="rtl"' if language in RTL else ""
+    policy = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+    return (f'<!doctype html><html lang="{language}"{direction}><head><meta charset="utf-8">'
+            f'<meta http-equiv="Content-Security-Policy" content="{policy}"><meta name="viewport" '
             f'content="width=device-width,initial-scale=1"><title>{title}</title><style>{style}</style></head><body>'
             f'<h1>{title}</h1><p>{html.escape(chat.project.name)} · Tablerond</p>{"".join(rows)}</body></html>')

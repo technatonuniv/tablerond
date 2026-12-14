@@ -1,5 +1,5 @@
-"""Tablerond: a round table for AI coding agents. Claude Code, Codex CLI and other CLIs discuss a project; the
-user moderates. Standard library only; see docs/ARCHITECTURE.md for how the modules fit together.
+"""Tablerond: a round table for AI coding agents. CLI and API participants discuss a project. The user moderates.
+Standard library only. See docs/ARCHITECTURE.md for how the modules fit together.
 """
 from .config import VERSION
 

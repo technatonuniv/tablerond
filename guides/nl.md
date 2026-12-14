@@ -1,0 +1,78 @@
+# Handleiding voor Tablerond
+
+## Je eerste discussie
+
+1. Kies **Project toevoegen**. Kies een map waarin Tablerond de discussie kan opslaan. Gebruik voor de eerste keer een lege map.
+2. Kies **Nieuwe chat** en stel een vraag. Probeer bijvoorbeeld “Geef twee manieren om mijn notities te ordenen en noem van elke manier één voordeel.”
+3. Kies de deelnemers. **Vraag iedereen** werkt met één model. Kies voor een discussie minstens twee plaatsen.
+4. Controleer de ontvangers en klik op **Starten**. Je kunt altijd pauzeren, informatie toevoegen of stoppen.
+
+Start met `python run.py --demo --open` om gesimuleerde antwoorden uit te proberen zonder modeltegoed te gebruiken. Ook in de demo worden bestandsbewerkingen echt uitgevoerd en bijgevoegde webpagina’s echt opgehaald.
+
+## Een model verbinden
+
+Een CLI is een programma op je computer. Met een API kan Tablerond rechtstreeks contact maken met een model. Je kunt beide in dezelfde chat gebruiken.
+
+- Open voor Claude Code of Codex CLI de instellingen van de deelnemer en meld je zo nodig aan.
+- Kies voor een API **API toevoegen**. Selecteer de dienst en regio waar je de sleutel hebt gekregen. Voer de exacte model-ID in en controleer de bestemming. Plak de sleutel alleen in het sleutelveld.
+- Start voor Ollama of LM Studio een vertrouwde lokale server en voer de lokale model-ID in. Controleer of de server geen gegevens doorstuurt naar de cloud.
+
+**Sleutel op deze computer onthouden** gebruikt de beveiliging van je besturingssysteem. Gebruik dit alleen met een vertrouwd gebruikersaccount. Anders blijft de sleutel beschikbaar totdat de server stopt. **Sleutel wissen** verwijdert ook de opgeslagen sleutel. Als je alleen de browser sluit, blijft de server draaien.
+
+Bij het opslaan van een profiel wordt geen verzoek verzonden. **Testen** kan geld kosten. Een abonnement op een chatapp geeft niet altijd toegang tot de API.
+
+## Kiezen wat je deelt
+
+Kies **Projecttoegang** voor een API-deelnemer. Controleer de map en het model. Je keuzes gelden voor dit profiel in dit project.
+
+- **Bij elk verzoek** kun je vóór verzending de exacte tekst lezen. Als je weigert, wordt er niets verzonden.
+- **Eenmaal per chat** is de standaardinstelling. Bevestig opnieuw na stoppen, afsplitsen of opnieuw opstarten.
+- Met **Vrije discussie** mag het gekozen profiel zonder verdere bevestiging antwoorden. De bestedingslimieten blijven gelden.
+
+Standaard deel je alleen chattekst. Geef apart toestemming voor bestanden en webpagina’s of voor Git-wijzigingen. Antwoorden en citaten kunnen informatie uit een uitgesloten bestand bevatten. Door de toegang te wijzigen kun je verzonden gegevens niet terughalen.
+
+## Het gesprek sturen
+
+Bij **Discussie** reageren deelnemers op elkaar. In een **Blinde ronde** geeft eerst iedereen een eigen mening en begint daarna de discussie. Bij **Vraag iedereen** blijven de antwoorden onafhankelijk.
+
+Gebruik **Rollen en plaatsen** om een rol toe te wijzen of een tweede plaats toe te voegen. Typ `@Codex` om één deelnemer aan te spreken. Met **Pauzeren** laat je lopende antwoorden afmaken. **Stoppen** onderbreekt de discussie en bewaart de geschiedenis.
+
+Vraag een **Samenvatting** voor een overzicht van besluiten en vervolgstappen. Een **Scheidsrechter** kan een meningsverschil beoordelen. Controleer wie het gesprek ontvangt.
+
+## Materiaal delen
+
+Voeg een tekstbestand bij, kies een projectbestand, voeg een webpagina toe of selecteer Git-wijzigingen. Controleer je keuze vóór verzending. Houd wachtwoorden en privésleutels buiten berichten en bijlagen.
+
+Deelnemers die rechtstreeks via een API werken, hebben geen toegang tot de projectmap of afbeeldingen. Ze ontvangen de toegestane tekst, met maximaal de laatste 60.000 tekens van de discussie en het materiaal. Een CLI kan projectbestanden lezen. Gebruik alleen vertrouwde opdrachten.
+
+## Kosten beperken
+
+Begin met een lage daglimiet voor aanroepen. Alle plaatsen en chats van een profiel delen hetzelfde tegoed. Tests, samenvattingen en uitspraken tellen ook mee.
+
+Stel onder **Naam, limieten en prijzen** de lengte van het antwoord en beide prijzen per miljoen tokens in. Een token is een klein stukje tekst. Onder **Meer opties** kun je een limiet voor de hele chat instellen.
+
+Bedragen in dollars zijn schattingen. Vóór verzending reserveert Tablerond het bedrag voor een antwoord van de maximale lengte. Als het verbruik onbekend is, blijft de schatting staan. Ook een gestopt verzoek kan kosten opleveren. Stel ook bij de aanbieder een limiet in.
+
+## Voorgestelde wijzigingen controleren
+
+De werkmodus staat standaard uit. Alleen Claude Code en Codex CLI mogen op jouw verzoek een aparte Git-werkkopie bewerken. Lees de volledige vergelijking voordat je beslist.
+
+- **Branch bewaren** legt een commit vast op de aparte branch.
+- **Toepassen op werkmap** neemt de wijzigingen zonder commit over in je werkmap.
+- **Weggooien** verwijdert de wijzigingen uit de aparte kopie.
+
+Meldt Git een probleem? Controleer de werkkopie voordat je het opnieuw probeert.
+
+## Chats vinden en bewaren
+
+Kies een project in de zijbalk of zoek op een woordgroep. Kies bij een bericht **Vanaf hier afsplitsen** om een andere richting te proberen. Exporteer een gesprek via het deelnemerspaneel. Controleer de geëxporteerde tekst voordat je deze deelt.
+
+Chats staan in `.tablerond/` in het project. Sluit deze map uit van Git. Als je een chat verwijdert, verhuist de bijbehorende map naar `.trash`. Concepten staan in de gegevensmap van de toepassing.
+
+## Problemen oplossen
+
+- **Geen antwoord** – Kijk of er een verzoek op je wacht, de chat is gepauzeerd, je moet inloggen of een limiet is bereikt.
+- **Sleutel niet beschikbaar** – Ontgrendel de sleutelopslag van je systeem en kies **Opnieuw zoeken**. Voer zo nodig de sleutel opnieuw in.
+- **HTTP 401 of 403** – Controleer de aanbieder, regio en toegangsgegevens.
+- **HTTP 429** – Controleer de limieten voor verzoeken per tijdseenheid en uitgaven bij je aanbieder voordat je het opnieuw probeert.
+- **Pagina vergrendeld** – Open Tablerond opnieuw via het startprogramma. Houd de persoonlijke startlink voor jezelf.

@@ -3,92 +3,38 @@ participants use (question for the user, agreed, pass, decision). Every text exi
 """
 from __future__ import annotations
 
-import locale
-import os
 import re
 
-from .config import IS_WIN
+from .languages import LANGUAGES, pack, system_language
 
-
-def system_language() -> str:
-    """'ru' or 'en' from the operating system; English when unknown."""
-    if IS_WIN:
-        try:
-            import ctypes
-            return "ru" if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x19 else "en"
-        except Exception:
-            pass
-    for var in ("LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"):
-        value = os.environ.get(var)
-        if value:
-            return "ru" if value.lower().startswith("ru") else "en"
+TEXT = {}
+MARKS = {}
+for code in LANGUAGES:
     try:
-        loc = locale.getlocale()[0] or ""
-    except ValueError:
-        loc = ""
-    return "ru" if loc.lower().startswith("ru") else "en"
+        bundle = pack(code)
+    except (OSError, ValueError):
+        if code == "en":
+            raise
+        continue
+    TEXT[code], MARKS[code] = bundle["text"], bundle["marks"]
+
+OWNER_MARKS = {code: m["question"] for code, m in MARKS.items()}
 
 
-TEXT = {
-    "en": {"claude": "Claude", "codex": "Codex", "owner": "User", "system": "System",
-           "stopped": "Chat stopped. Transcript saved.", "resumed": "Chat continued.",
-           "auto_pause": "Paused after {n} replies in a row. Write a message or press Continue.",
-           "failed": "{who} did not answer: {error}", "timeout": "no answer in {n} min",
-           "limit": "{who} skips: the daily limit of {n} calls is used up.",
-           "all_limited": "Paused: every participant has used up its daily limit.",
-           "no_progress": "Paused: everyone passed, the discussion has nothing new.",
-           "agreed": "Everyone marked the discussion as agreed: writing the summary.",
-           "header": "New messages in the chat:", "history": "The chat so far:", "none": "(no new messages)",
-           "you_are": "You are {who}.", "your_turn": "Your reply ({who}):", "project": "Project",
-           "attachment": "Attachment", "image": "Image attached, open it with your file-reading tool: {path}",
-           "page": "Web page", "file": "Project file",
-           "budget": "Paused: the chat budget is spent ({spent}).",
-           "context_reset": "{who}'s context is nearly full: its next turn starts a fresh session with the chat so far.",
-           "changes_since": "The project changed since this chat last ran.\n\nCommits:\n{log}\n\nFiles:\n{stat}",
-           "forked": "Forked from “{title}” after message {n}.", "role": "Your role: {role}",
-           "work_started": "{who} is making the agreed changes on branch {branch}, in a separate copy of the project.",
-           "work_ready": "Changes are ready on branch {branch}. Keep the branch, apply them to the working folder or drop them.\n\n{stat}",
-           "work_empty": "{who} changed no files: the branch was removed.",
-           "work_kept": "Changes committed on branch {branch}; merge it when you are ready.",
-           "work_applied": "Changes applied to the working folder as uncommitted edits; the branch was removed.",
-           "work_dropped": "Changes dropped; the branch was removed."},
-    "ru": {"claude": "Claude", "codex": "Codex", "owner": "Владелец", "system": "Система",
-           "stopped": "Обсуждение остановлено. Журнал сохранён.", "resumed": "Обсуждение продолжено.",
-           "auto_pause": "Пауза: {n} реплик подряд. Напишите сообщение или нажмите «Продолжить».",
-           "failed": "{who} не ответил: {error}", "timeout": "нет ответа за {n} мин",
-           "limit": "{who} пропускает ход: дневной лимит в {n} вызовов исчерпан.",
-           "all_limited": "Пауза: у всех участников исчерпан дневной лимит.",
-           "no_progress": "Пауза: все сказали «ПАС», нового в обсуждении нет.",
-           "agreed": "Все отметили обсуждение как согласованное: пишется итог.",
-           "header": "Новые сообщения в чате:", "history": "Обсуждение целиком:", "none": "(новых сообщений нет)",
-           "you_are": "Ты — {who}.", "your_turn": "Твоя реплика ({who}), только по-русски:", "project": "Проект",
-           "attachment": "Вложение", "image": "Приложено изображение, открой его инструментом чтения файлов: {path}",
-           "page": "Веб-страница", "file": "Файл проекта",
-           "budget": "Пауза: бюджет чата исчерпан ({spent}).",
-           "context_reset": "Контекст {who} почти заполнен: следующий ход начнётся в новой сессии с обсуждением целиком.",
-           "changes_since": "С прошлого запуска чата проект изменился.\n\nКоммиты:\n{log}\n\nФайлы:\n{stat}",
-           "forked": "Ветка от «{title}» после сообщения {n}.", "role": "Твоя роль: {role}",
-           "work_started": "{who} вносит согласованные изменения в ветке {branch}, в отдельной копии проекта.",
-           "work_ready": "Изменения готовы в ветке {branch}. Сохраните ветку, примените их в рабочую папку или отбросьте.\n\n{stat}",
-           "work_empty": "{who} не изменил ни одного файла: ветка удалена.",
-           "work_kept": "Изменения закоммичены в ветке {branch}; слейте её, когда будете готовы.",
-           "work_applied": "Изменения перенесены в рабочую папку как незакоммиченные; ветка удалена.",
-           "work_dropped": "Изменения отброшены; ветка удалена."},
-}
+def _alternatives(key):
+    return "|".join(sorted({re.escape(m[key]) for m in MARKS.values()}, key=len, reverse=True))
 
 
-OWNER_MARKS = {"en": "QUESTION FOR USER", "ru": "ВОПРОС ВЛАДЕЛЬЦУ"}
-AGREED_RE = re.compile(r"^\W*(AGREED|СОГЛАСОВАНО)\W*$", re.M | re.I)
-PASS_RE = re.compile(r"^\W*(PASS|ПАС)\W*$", re.I)
-DECISION_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(DECISION|РЕШЕНИЕ)\**\s*:\s*(.+)$", re.M | re.I)
+AGREED_RE = re.compile(r"^\W*(" + _alternatives("agreed") + r")\W*$", re.M | re.I)
+PASS_RE = re.compile(r"^\W*(" + _alternatives("skip") + r")\W*$", re.I)
+DECISION_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(" + _alternatives("decision") +
+                         r")\**\s*[:：]\s*(.+)$", re.M | re.I)
 RULES = {
     "en": """LANGUAGE: English only, for every reply, explanation and conclusion (file names, identifiers,
 commands and code quotes stay as they are).
 
 This is a local chat of AI participants ({members}) and the User who owns the project. You speak in turns;
-the User may step in at any moment. Be to the point: no preambles, do not retell what others said. Ground your
-points in the project's code and documents (the current folder): name files and lines, separate what you
-checked from assumptions. You can only read files: change nothing, do not commit or push. Do not agree out of
+the User may step in at any moment. Be to the point: no preambles, do not retell what others said. {access} Do not agree out of
 politeness: if an argument is weak, say why. Write every agreed decision as a separate line "DECISION: …".
 If you need the User's answer or decision, end your message with a separate line "{mark}: …" and the chat
 pauses until they reply. When you believe everything important is agreed, end with a separate line "AGREED".
@@ -98,9 +44,7 @@ order of work for the User to approve.""",
 (имена файлов, классов, команды и цитаты кода — как в оригинале).
 
 Это локальный чат ИИ-участников ({members}) и Владельца проекта. Вы говорите по очереди; Владелец может
-вмешаться в любой момент. Пиши по существу, без вступлений и пересказа чужих слов. Опирайся на код и
-документы проекта (текущая папка): называй файлы и строки, отделяй проверенное от предположений. Ты можешь
-только читать файлы; ничего не меняй, не коммить и не пушь. Не соглашайся из вежливости: если довод слабый,
+вмешаться в любой момент. Пиши по существу, без вступлений и пересказа чужих слов. {access} Не соглашайся из вежливости: если довод слабый,
 скажи почему. Каждое согласованное решение пиши отдельной строкой «РЕШЕНИЕ: …». Если нужен ответ или решение
 Владельца, закончи сообщение отдельной строкой «{mark}: …» — чат встанет на паузу до его ответа. Когда
 считаешь, что всё важное согласовано, закончи отдельной строкой «СОГЛАСОВАНО». Если добавить нечего,
@@ -163,14 +107,28 @@ ROLES = {
 }
 
 
-ROLE_LABELS = {"critic": {"en": "Critic", "ru": "Критик"}, "architect": {"en": "Architect", "ru": "Архитектор"},
-               "tester": {"en": "Tester", "ru": "Тестировщик"}, "pragmatist": {"en": "Pragmatist", "ru": "Прагматик"},
-               "security": {"en": "Security", "ru": "Безопасность"}}
+ROLE_LABELS = {role: {code: pack(code)["ui"]["role_" + role] for code in TEXT} for role in ROLES}
+
+# Internal instructions stay stable. Localized markers are part of the chat protocol, independent
+# of the language used by the moderator's browser.
+for code, marks in MARKS.items():
+    if code in RULES:
+        continue
+    language = LANGUAGES[code][1]
+    RULES[code] = (RULES["en"].replace("English only", language + " only")
+                   .replace("DECISION", marks["decision"]).replace("AGREED", marks["agreed"])
+                   .replace("PASS", marks["skip"]))
+    EXTRA[code] = dict(EXTRA["en"])
+    EXTRA[code]["brief"] = EXTRA["en"]["brief"].replace("PASS", marks["skip"])
+    EXTRA[code]["summary"] = (EXTRA["en"]["summary"].replace("Order of work", pack(code)["ui"]["tasksSection"])
+                              + f" Use {language} for all headings and body text.")
+    EXTRA[code]["verdict"] += f" Translate headings into {language} too."
 
 
 def tr(lang: str, key: str, **args) -> str:
-    return TEXT.get(lang, TEXT["en"]).get(key, key).format(**args)
+    return TEXT.get(lang, TEXT["en"]).get(key, TEXT["en"].get(key, key)).format(**args)
 
 
 def has_owner_mark(text: str) -> bool:
-    return any(mark in text for mark in OWNER_MARKS.values())
+    folded = text.casefold()
+    return any(mark.casefold() in folded for mark in OWNER_MARKS.values())

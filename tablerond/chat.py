@@ -4,7 +4,8 @@ controls. One thread per running chat; several participants may answer at once.
 from __future__ import annotations
 
 import json
-import os
+import math
+import secrets
 import subprocess
 import re
 import threading
@@ -12,16 +13,21 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import BUILTIN, CFG, GENERIC_HISTORY_CHARS, MAX_TEXT_ATTACHMENT, MODES, SAFE_VALUE, write_json
+from .config import BUILTIN, CFG, GENERIC_HISTORY_CHARS, MODES, SAFE_VALUE, write_json
 from .i18n import AGREED_RE, EXTRA, OWNER_MARKS, PASS_RE, ROLES, ROLE_LABELS, RULES, has_owner_mark, tr
 from .registry import agent_defaults, agent_name, all_agent_ids, base_of, custom_spec
 from .procs import SEAT, kill_tree
-from .usage import count_call, limit_of, limited
+from .usage import reserve_call, limit_of, limited
 from .clis import refresh_auth
-from .repo import git, git_head, not_chats
-from .attachments import save_attachments
-from .runners import AGENTS, ask_generic
-from . import work
+from .repo import COMMIT, git, git_head, not_chats
+from .attachments import prepare_attachments, prompt_images, read_attachment, save_attachments, store_attachments
+from .runners import SESSION_ID, participant
+from .history import SEAT_ID, read_state
+from . import api_access, providers, safeio, work
+
+
+# Session turns need every unseen message. Pause before expanding unbounded repeated attachments.
+MAX_SESSION_CHARS = 8_000_000
 
 
 def title_of(topic: str) -> str:
@@ -39,24 +45,31 @@ def clean_agents(raw, base: dict | None = None, members=None) -> dict:
         out.setdefault(who, agent_defaults(base_of(who)))
     if isinstance(raw, dict):
         for who in ids:
-            if not isinstance(raw.get(who), dict):
+            if providers.PROFILE_ID.fullmatch(base_of(who)) or not isinstance(raw.get(who), dict):
                 continue
             for key in ("model", "effort"):
                 if key in raw[who]:
                     value = str(raw[who][key] or "").strip()
-                    if value == "" or SAFE_VALUE.match(value):
+                    if value == "" or SAFE_VALUE.fullmatch(value):
                         out[who][key] = value
     return out
 
 
-def clean_members(raw) -> list[str]:
+def clean_members(raw, *, strict=False) -> list[str]:
     known = all_agent_ids()
     members = []
     for m in raw if isinstance(raw, list) else []:
         m = str(m)
-        base, _, n = m.partition("~")
-        if base in known and (not n or (n.isdigit() and 2 <= int(n) <= 9)) and m not in members:
+        if SEAT_ID.fullmatch(m) and base_of(m) in known and m not in members:
             members.append(m)
+    # A stale explicit selection must never silently reroute a prompt to the fallback CLIs.
+    if strict and raw is not None:
+        if not members or members != raw or len(members) > 8:
+            raise ValueError("invalid or unavailable participants")
+        for who in members:
+            base = base_of(who)
+            if providers.PROFILE_ID.fullmatch(base) and not providers.ready(providers.profile(base)):
+                raise ValueError("API participant unavailable")
     return members[:8] or ["claude", "codex"]
 
 
@@ -72,8 +85,11 @@ def clean_roles(raw, members) -> dict:
 def clean_budget(raw) -> dict:
     raw = raw if isinstance(raw, dict) else {}
     try:
-        return {"tokens": max(0, int(raw.get("tokens") or 0)), "usd": max(0.0, round(float(raw.get("usd") or 0), 2))}
-    except (TypeError, ValueError):
+        dollars = float(raw.get("usd") or 0)
+        if not math.isfinite(dollars):
+            raise ValueError("invalid dollar amount")
+        return {"tokens": max(0, int(raw.get("tokens") or 0)), "usd": max(0.0, round(dollars, 6))}
+    except (TypeError, ValueError, OverflowError):
         raise ValueError("bad budget")
 
 
@@ -96,6 +112,12 @@ class Chat:
         self.summary_by: str | None = None
         self.verdict_by: str | None = None
         self.work_by: str | None = None  # work mode: the seat that makes the changes next
+        self.api_allowed: dict[str, str] = {}
+        self.api_reviews = api_access.Approvals()
+        self.api_reserved = 0  # pending USD reservations in providers.UNIT
+        self._grant: object | None = None  # issued once for an explicit, in-process work request
+        self._review: work.Review | None = None
+        self._discard = secrets.token_hex(16)
         self.pause_after_summary = False
         self.thread: threading.Thread | None = None
         for key, value in (("members", ["claude", "codex"]), ("mode", "discuss"), ("phase", "discuss"),
@@ -103,10 +125,28 @@ class Chat:
                            ("seen", {}), ("sessions", {}), ("agents", {}), ("roles", {}), ("reset", []),
                            ("budget", {"tokens": 0, "usd": 0}), ("spent", {"tokens": 0, "usd": 0.0, "by": {}})):
             state.setdefault(key, json.loads(json.dumps(value)))
+        # Presentation fallback only. Never resolve a profile, model or permission from project data.
+        saved = state.get("api_names")
+        state["api_names"] = {k: v[:40] for k, v in saved.items()
+                              if providers.PROFILE_ID.fullmatch(k) and isinstance(v, str)} if isinstance(saved, dict) else {}
+        for ident in self.api_ids():
+            if p := providers.profile(ident):
+                state["api_names"][ident] = p["name"]
         for who in state["members"]:
             state["seen"].setdefault(who, 0)
-        if (state.get("work") or {}).get("status") == "running":  # cut short by a stop or a restart
-            state["work"]["status"] = "ready"
+        # A saved job is history, never a new command. Only owner actions on this instance populate the queue.
+        state["queue"] = []
+        w = state.get("work")
+        if w and isinstance(w, dict) and w.get("status") in ("running", "ready", "interrupted", "error"):
+            w.pop("review", None)
+            try:
+                work.registered(project, folder.name, w)
+            except (OSError, KeyError, TypeError, ValueError):
+                w["status"] = "unverified"
+            else:
+                w["status"] = "interrupted"  # force a fresh comparison after a restart
+        elif w is not None and not isinstance(w, dict):
+            state["work"] = None
 
     @property
     def proc(self) -> subprocess.Popen | None:  # the first running process (kept for simple callers)
@@ -114,7 +154,8 @@ class Chat:
 
     @property
     def lang(self) -> str:
-        return self.state.get("lang", "en")
+        lang = self.state.get("lang")
+        return lang if isinstance(lang, str) and lang in RULES else "en"
 
     @property
     def members(self) -> list[str]:
@@ -123,14 +164,14 @@ class Chat:
     @classmethod
     def create(cls, folder: Path, project: Path, topic: str, *, lang: str, first: str, max_run: int,
                agents: dict, members=None, mode: str = "discuss", web: bool = False, brief: bool = False,
-               attachments=None, roles=None, budget=None, on_change=None) -> "Chat":
-        members = clean_members(members)
+               attachments=None, roles=None, budget=None, on_change=None, prepared=None, api_consent=None) -> "Chat":
+        members = clean_members(members, strict=True)
         if first in members:  # the first speaker leads the order
             members = members[members.index(first):] + members[:members.index(first)]
         now = time.time()
         mode = mode if mode in MODES else "discuss"
-        folder.mkdir(parents=True, exist_ok=True)
-        state = {"format": 3, "id": folder.name, "title": title_of(topic), "created": now, "updated": now,
+        safeio.directory(folder, root=project, create=True)
+        state = {"format": 4, "id": folder.name, "title": title_of(topic), "created": now, "updated": now,
                  "lang": lang, "first": members[0], "next": members[0], "max_run": max_run,
                  "members": members, "mode": mode, "phase": "blind" if mode == "blind" else "discuss",
                  "web": bool(web), "brief": bool(brief), "agents": clean_agents(agents, members=members),
@@ -140,7 +181,11 @@ class Chat:
                  "reset": []}
         chat = cls(folder, project, state, on_change)
         chat.paused = False
-        files = save_attachments(folder, attachments, project)
+        if not CFG.get("demo"):
+            chat.allow_api(sorted(chat.pending_api()), api_consent)
+        if prepared is None:
+            prepared = prepare_attachments(attachments, project)
+        files = store_attachments(folder, prepared, project)
         chat.add("owner", topic, attachments=files)
         if mode == "ask":
             state["ask_round"] = True
@@ -148,8 +193,45 @@ class Chat:
 
     @classmethod
     def load(cls, folder: Path, project: Path, on_change=None) -> "Chat":
-        state = json.loads((folder / "chat.json").read_text(encoding="utf-8"))
+        state = read_state(folder, project)
+        state["id"] = folder.name
+        state["lang"] = state["lang"] if isinstance(state.get("lang"), str) and state["lang"] in RULES else "en"
+        members = state["members"]
+        state["agents"] = clean_agents(state.get("agents"), members=members)
+        state["roles"] = clean_roles(state.get("roles"), members)
+        state["budget"] = clean_budget(state.get("budget"))
+        state["max_run"] = max(1, min(100, int(state.get("max_run") or CFG.get("max_run", 10))))
+        state["next"] = state.get("next") if state.get("next") in members else members[0]
+        if state.get("mode") not in MODES:
+            state["mode"] = "discuss"
+        state["sessions"] = {m: s for m, s in (state.get("sessions") or {}).items()
+                             if m in members and isinstance(s, str) and SESSION_ID.fullmatch(s)}
+        if not COMMIT.fullmatch(str(state.get("git_head") or "")):
+            state["git_head"] = None
         return cls(folder, project, state, on_change)
+
+    def api_ids(self) -> set[str]:
+        return {base_of(m) for m in self.members if providers.PROFILE_ID.fullmatch(base_of(m))}
+
+    def pending_api(self) -> dict:
+        if CFG.get("demo") or not self.api_ids():
+            return {}
+        pending = {}
+        for ident in self.api_ids():
+            rule = providers.rule(self.project, ident)
+            if rule["level"] == "chat" and self.api_allowed.get(ident) != rule["revision"]:
+                pending[ident] = rule["revision"]
+        return pending
+
+    def allow_api(self, ids, consent=None) -> None:
+        with self.lock:
+            pending = self.pending_api()
+            if (not isinstance(ids, list) or not all(isinstance(s, str) for s in ids)
+                    or set(ids) != pending.keys() or not all(providers.ready(providers.profile(s)) for s in ids)
+                    or (consent is not None and consent != pending)):
+                raise ValueError("apiProfileChanged")
+            self.api_allowed.update(pending)
+        self.on_change()
 
     def start(self) -> None:
         self.thread = threading.Thread(target=self.loop, daemon=True, name=f"chat-{self.dir.name}")
@@ -179,6 +261,9 @@ class Chat:
 
     def name(self, who: str) -> str:
         name = agent_name(who, self.lang)
+        base, _, seat = who.partition("~")
+        if not providers.profile(base) and base in self.state["api_names"]:
+            name = self.state["api_names"][base] + (f" {seat}" if seat else "")
         role = self.state.get("roles", {}).get(who, "")
         if role:
             label = ROLE_LABELS.get(role, {}).get(self.lang) or ROLE_LABELS.get(role, {}).get("en") or role[:24]
@@ -187,7 +272,7 @@ class Chat:
 
     def save(self) -> None:
         self.state["updated"] = time.time()
-        write_json(self.json_path, self.state)
+        write_json(self.json_path, self.state, root=self.project)
         lines = [f"# {self.state['title']}", "", f"_{tr(self.lang, 'project')}: {self.project.name}_", ""]
         for m in self.state["messages"]:
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["t"]))
@@ -195,9 +280,7 @@ class Chat:
             lines += [f"## {self.name(m['who'])} — {stamp}{mark}", "", m["text"], ""]
             for a in m.get("attachments") or []:
                 lines += [f"- {tr(self.lang, 'attachment')}: [{a.get('path') or a['name']}]({a['file']})", ""]
-        tmp = self.md_path.with_name(self.md_path.name + ".tmp")
-        tmp.write_text("\n".join(lines), encoding="utf-8", newline="\n")
-        os.replace(tmp, self.md_path)
+        safeio.write_bytes(self.md_path, "\n".join(lines).encode("utf-8"), root=self.project)
 
     def status(self) -> str:
         if self.stopped or not (self.thread and self.thread.is_alive()):
@@ -224,15 +307,16 @@ class Chat:
         with self.lock:
             spent = self.state["spent"]
             spent["tokens"] = int(spent.get("tokens", 0)) + int(tokens or 0)
-            spent["usd"] = round(float(spent.get("usd", 0)) + float(usd or 0), 4)
+            spent["usd"] = round(float(spent.get("usd", 0)) + float(usd or 0), 12)
             mine = spent.setdefault("by", {}).setdefault(who, {"tokens": 0, "usd": 0.0})
             mine["tokens"] += int(tokens or 0)
-            mine["usd"] = round(mine["usd"] + float(usd or 0), 4)
+            mine["usd"] = round(mine["usd"] + float(usd or 0), 12)
 
     def over_budget(self) -> str:
         budget, spent = self.state.get("budget") or {}, self.state["spent"]
         if budget.get("usd") and spent.get("usd", 0) >= budget["usd"]:
-            return f"${spent['usd']:.2f} / ${budget['usd']:.2f}"
+            precision = 6 if budget["usd"] != round(budget["usd"], 2) else 2
+            return f"${spent['usd']:.{precision}f} / ${budget['usd']:.{precision}f}"
         if budget.get("tokens") and spent.get("tokens", 0) >= budget["tokens"]:
             return f"{spent['tokens']:,} / {budget['tokens']:,} tokens"
         return ""
@@ -240,7 +324,7 @@ class Chat:
     def note_changes(self) -> None:
         """Tell the participants what was committed in the project since the chat last looked."""
         head, old = git_head(self.project), self.state.get("git_head")
-        if head and old and head != old:
+        if head and isinstance(old, str) and COMMIT.fullmatch(old) and head != old:
             log = (git(self.project, "log", "--oneline", "-n", "30", f"{old}..{head}") or "").strip()
             stat = (git(self.project, "diff", "--stat", f"{old}..{head}", *not_chats()) or "").strip()
             if log or stat:
@@ -259,8 +343,11 @@ class Chat:
                     found.append(who)
         return found
 
-    def owner_says(self, text: str, attachments=None) -> None:
-        files = save_attachments(self.dir, attachments, self.project)
+    def owner_says(self, text: str, attachments=None, *, prepared=None) -> None:
+        if prepared is None:
+            prepared = prepare_attachments(attachments, self.project)
+        safeio.directory(self.dir, root=self.project)
+        files = store_attachments(self.dir, prepared, self.project)
         targets = self.addressed(text)
         self.note_changes()
         self.add("owner", text, attachments=files, addressed=targets)
@@ -312,11 +399,18 @@ class Chat:
             self.lock.notify_all()
         self.on_change()
 
-    def judge(self, who: str) -> None:
+    def judge(self, who: str, consent=None) -> None:
         """A verdict by an arbiter: any available participant, also one who did not take part."""
         if base_of(who) not in all_agent_ids():
             raise ValueError("unknown participant")
         with self.lock:
+            if p := providers.profile(base_of(who)):
+                rule = providers.rule(self.project, p["id"])
+                if rule["level"] == "chat" and not CFG.get("demo"):
+                    if consent is not None and consent != rule["revision"] and self.api_allowed.get(p["id"]) != rule["revision"]:
+                        raise ValueError("apiProfileChanged")
+                    self.api_allowed[p["id"]] = rule["revision"]
+                self.state["api_names"][p["id"]] = p["name"]
             self.verdict_by = who
             self.lock.notify_all()
         self.on_change()
@@ -364,9 +458,11 @@ class Chat:
             if self.stopped:
                 return
             self.stopped = True
+            self.api_allowed.clear()
             procs = list(self.procs.values())
+            self._grant = self.work_by = None
             if (self.state.get("work") or {}).get("status") == "running":
-                self.state["work"]["status"] = "ready"  # stopped mid-way: the user decides on what is there
+                self.state["work"]["status"] = "interrupted"
             self.lock.notify_all()
         for proc in procs:
             kill_tree(proc)
@@ -374,15 +470,17 @@ class Chat:
 
     # --- turns -----------------------------------------------------------------------------------------
     def has_work(self) -> bool:
-        if self.summary_by or self.verdict_by or self.work_by or self.state["queue"]:
-            return True
-        if self.paused:
+        priority = self.summary_by or self.verdict_by or self.work_by or self.state["queue"]
+        if self.paused and not priority:
             return False
         spent = self.over_budget()
         if spent:
             self.paused = True
-            self.system("budget", spent=spent)  # the lock is re-entrant
+            self.cancel_pending()
+            self.system("budget", spent=spent)
             return False
+        if priority:
+            return True
         if self.state["mode"] == "ask":
             return bool(self.state.get("ask_round"))
         if self.run >= self.max_run:
@@ -391,12 +489,38 @@ class Chat:
             return False
         return True
 
+    def cancel_pending(self) -> None:
+        self.summary_by = self.verdict_by = None
+        self.state["queue"].clear()
+        if self.work_by:
+            self.state["work"]["status"] = "interrupted"
+            self._grant = self.work_by = None
+
     def plan(self) -> list[dict]:
-        """The next turn(s), chosen under the lock. Several turns run at the same time."""
+        """Reserve daily calls before running any seat, including summaries, multiple seats and manual turns."""
+        if self.over_budget():
+            return []
+        turns = self._plan()
+        allowed = []
+        for t in turns:
+            base = base_of(t["who"])
+            # API calls reserve count and money together immediately before dispatch.
+            if (providers.PROFILE_ID.fullmatch(base) and not CFG.get("demo")) or reserve_call(base):
+                allowed.append(t)
+            else:
+                if t["kind"] == "work":
+                    self.state["work"]["status"] = "interrupted"
+                    self._grant = None
+                self.system("limit", who=self.name(t["who"]), n=limit_of(base))
+        if turns and not allowed:
+            self.paused = True
+        return allowed
+
+    def _plan(self) -> list[dict]:
         upto = len(self.state["messages"])
         if self.work_by:
             who, self.work_by = self.work_by, None
-            return [self.turn(who, "work", upto)]
+            return [self.turn(who, "work", upto, grant=self._grant)]
         if self.verdict_by:
             who, self.verdict_by = self.verdict_by, None
             return [self.turn(who, "verdict", upto)]
@@ -405,9 +529,9 @@ class Chat:
             return [self.turn(who, "summary", upto)]
         if self.state["queue"]:
             item = self.state["queue"].pop(0)
-            if item.get("who") not in self.members:
+            if item.get("who") not in self.members or item.get("kind") not in ("turn", "redo"):
                 return []
-            return [self.turn(item["who"], item.get("kind", "turn"), upto)]
+            return [self.turn(item["who"], item["kind"], upto)]
         mode = self.state["mode"]
         if mode == "ask" or (mode == "blind" and self.state.get("phase") == "blind"):
             self.state["ask_round"] = False
@@ -428,6 +552,12 @@ class Chat:
         return []
 
     def skip_limited(self, who: str) -> bool:
+        if providers.PROFILE_ID.fullmatch(base_of(who)) and not CFG.get("demo"):
+            p = providers.profile(base_of(who))
+            if p and p["date"] == time.strftime("%Y-%m-%d") and p["calls"] >= p["daily"]:
+                self.system("limit", who=self.name(who), n=p["daily"])
+                return True
+            return False
         if limited(base_of(who)):
             self.system("limit", who=self.name(who), n=limit_of(base_of(who)))
             return True
@@ -445,7 +575,15 @@ class Chat:
         spec = custom_spec(base)
         return bool(spec and spec.get("resume_args") and spec.get("session_field"))
 
-    def turn(self, who: str, kind: str, upto: int) -> dict:
+    def turn(self, who: str, kind: str, upto: int, *, grant=None) -> dict:
+        if kind == "work" and (grant is None or grant is not self._grant):
+            raise ValueError("work requires explicit approval")
+        access = None
+        ident = base_of(who)
+        if providers.PROFILE_ID.fullmatch(ident):
+            access = providers.rule(self.project, ident)
+            if not CFG.get("demo") and access["level"] == "chat" and self.api_allowed.get(ident) != access["revision"]:
+                raise ValueError(tr(self.lang, "apiApproval"))
         msgs = self.state["messages"][:upto]
         reset = who in self.state["reset"]
         outsider = who not in self.members  # an arbiter from outside the discussion
@@ -466,36 +604,78 @@ class Chat:
         # independent answers never see the others; a summary, verdict or work turn sees everything
         if kind == "independent" or (self.state["mode"] == "ask" and kind in ("turn", "redo")):
             base = [m for m in base if m["who"] not in self.members or m["who"] == who]
-        images = [str((self.dir / a["file"]).resolve()) for m in base for a in m.get("attachments") or []
-                  if a.get("kind") == "image"]
-        prompt = self.prompt(who, base, kind, stateless=stateless, reset=reset, first=stateless or seen == 0)
-        workdir = (self.state.get("work") or {}).get("path") if kind == "work" else None
-        return {"who": who, "kind": kind, "upto": upto, "prompt": prompt, "images": images, "workdir": workdir}
+        images = []
+        prompt = self.prompt(who, base, kind, stateless=stateless, reset=reset,
+                             first=stateless or seen == 0, images=images, access=access)
+        return {"who": who, "kind": kind, "upto": upto, "prompt": prompt, "images": images,
+                "grant": grant, "access": access}
 
-    def render(self, m: dict) -> str:
+    def render(self, m: dict, images: list | None = None, *, text_only=False, access=None) -> str:
         parts = [f"[{self.name(m['who'])}]\n{m['text']}"]
         for a in m.get("attachments") or []:
-            path = (self.dir / a["file"]).resolve()
+            if text_only and a.get("kind") == "image":
+                parts.append(tr(self.lang, "apiImage"))
+                continue
+            if access and not api_access.include_attachment(a, access):
+                continue
+            try:
+                path, data = read_attachment(self.dir, self.project, a)
+            except FileNotFoundError:
+                parts.append("(missing)")
+                continue
             if a.get("kind") == "image":
                 parts.append(tr(self.lang, "image", path=path))
+                if images is not None:
+                    images.append(str(path))
             else:
-                try:
-                    content = path.read_text(encoding="utf-8", errors="replace")[:MAX_TEXT_ATTACHMENT]
-                except OSError:
-                    content = "(missing)"
+                content = data.decode("utf-8", "replace")
                 label = tr(self.lang, {"page": "page", "file": "file"}.get(a.get("kind"), "attachment"))
                 parts.append(f"{label}: {a.get('path') or a['name']}\n```\n{content}\n```")
         return "\n\n".join(parts)
 
+    def _history(self, fresh: list[dict], stateless: bool, api: bool, access, images) -> str:
+        # Work backwards so discarded messages never open files or add CLI image arguments.
+        remaining = GENERIC_HISTORY_CHARS if stateless else MAX_SESSION_CHARS
+        chunks, image_groups = [], []
+        truncated = False
+        for message in reversed(fresh):
+            if remaining == 0:
+                truncated = True
+                break
+            if len(message["text"]) > remaining:
+                if not stateless:
+                    raise ValueError(tr(self.lang, "historyTooLong"))
+                message = dict(message, text=message["text"][-remaining:])
+            paths = []
+            piece = self.render(message, paths, text_only=api, access=access)
+            if chunks:
+                piece += "\n\n"
+            if len(piece) > remaining:
+                truncated = True
+                piece = piece[-remaining:]
+                paths = [path for path in paths if path in piece]
+            chunks.append(piece)
+            if paths:
+                image_groups.append(paths)
+            remaining -= len(piece)
+        if truncated and not stateless:
+            raise ValueError(tr(self.lang, "historyTooLong"))
+        if images is not None:
+            for paths in reversed(image_groups):
+                images.extend(paths)
+        return ("…\n" if truncated else "") + "".join(reversed(chunks))
+
     def prompt(self, who: str, fresh: list[dict], kind: str = "turn", *, stateless: bool = False,
-               reset: bool = False, first: bool = True) -> str:
+               reset: bool = False, first: bool = True, images: list | None = None, access=None) -> str:
         lang, name = self.lang, self.name(who)
+        api = bool(providers.PROFILE_ID.fullmatch(base_of(who)))
         extra = EXTRA.get(lang, EXTRA["en"])
         head = ""
         if first:  # the first turn of a participant (every turn without a session) carries the rules
             names = ", ".join(self.name(w) for w in self.members)
             head = RULES[lang if lang in RULES else "en"].format(
-                mark=OWNER_MARKS.get(lang, OWNER_MARKS["en"]), members=names)
+                mark=OWNER_MARKS.get(lang, OWNER_MARKS["en"]), members=names,
+                access=tr(lang, "apiContext" if api else "cliContext"))
             head += "\n\n" + tr(lang, "you_are", who=name)
             if self.role_text(who):
                 head += "\n" + tr(lang, "role", role=self.role_text(who))
@@ -507,7 +687,7 @@ class Chat:
             notes.append(extra["after_blind"])
         if self.state.get("brief") and kind not in ("summary", "verdict", "work"):
             notes.append(extra["brief"])
-        if self.state.get("web"):
+        if self.state.get("web") and not api:
             notes.append(extra["web"])
         if reset:
             notes.append(extra["reset"])
@@ -515,9 +695,10 @@ class Chat:
             notes.append(extra[kind])
         if kind == "work" and (self.state.get("work") or {}).get("note"):
             notes.append(self.state["work"]["note"])
-        body = "\n\n".join(self.render(m) for m in fresh) or tr(lang, "none")
-        if stateless and len(body) > GENERIC_HISTORY_CHARS:
-            body = "…\n" + body[-GENERIC_HISTORY_CHARS:]
+        if api:
+            access = access or providers.rule(self.project, base_of(who))
+            fresh = [m for m in fresh if api_access.include_message(m, access)]
+        body = self._history(fresh, stateless, api, access, images) or tr(lang, "none")
         header = tr(lang, "history" if stateless else "header")
         tail = "\n\n" + "\n".join(notes) if notes else ""
         return head + header + "\n\n" + body + tail + "\n\n" + tr(lang, "your_turn", who=name)
@@ -532,16 +713,29 @@ class Chat:
 
     def call(self, t: dict) -> tuple[dict, str | None, str | None]:
         who = t["who"]
-        base = base_of(who)
-        self.extras[who] = {"images": t["images"]}
-        count_call(base)
-        SEAT.who, SEAT.workdir = who, t.get("workdir")
+        SEAT.who, SEAT.workdir = who, None
         try:
-            fn = AGENTS.get(base) or (lambda chat, prompt, w=who: ask_generic(chat, prompt, w))
-            return t, fn(self, t["prompt"]), None
+            if t["kind"] == "work":
+                with self.lock:
+                    if self.stopped or self._grant is None or t.get("grant") is not self._grant or who not in self.members:
+                        raise ValueError("no approved work request")
+                    self._grant = None
+                    SEAT.workdir = work.authorize(self.project, self.dir.name, self.state["work"], who)
+            if t.get("access"):
+                def current():
+                    ident = base_of(who)
+                    return (providers.ready(providers.profile(ident)) and
+                            providers.rule(self.project, ident) == t["access"])
+                self.api_reviews.wait(self, t, current)
+            with prompt_images(self.dir, self.project, t["images"], t["prompt"]) as (prompt, images):
+                if self.stopped:
+                    raise RuntimeError("stopped")
+                self.extras[who] = {"images": images, "access": t.get("access")}
+                return t, participant(who)(self, prompt), None
         except Exception as error:  # keep the chat alive; the user decides what to do
             return t, None, str(error)[:800]
         finally:
+            self.extras.pop(who, None)
             SEAT.who = SEAT.workdir = None
 
     def loop(self) -> None:
@@ -551,7 +745,16 @@ class Chat:
                     self.lock.wait()
                 if self.stopped:
                     return
-                turns = self.plan()
+                try:
+                    turns = self.plan()
+                except (ValueError, KeyError, TypeError, OSError) as exc:
+                    self.paused = True
+                    self.cancel_pending()
+                    if (self.state.get("work") or {}).get("status") == "running":
+                        self.state["work"]["status"] = "interrupted"
+                        self._grant = None
+                    self.system("failed", who="Tablerond", error=str(exc)[:400])
+                    continue
                 if not turns:
                     continue
                 self.busy = [t["who"] for t in turns]
@@ -566,7 +769,7 @@ class Chat:
                 self.busy, self.live = [], {}
                 if self.stopped:
                     return
-            self.apply(results)
+                self.apply(results)
 
     def apply(self, results: list) -> None:
         failed = False
@@ -576,18 +779,12 @@ class Chat:
                 failed = True
                 self.system("failed", who=self.name(who), error=error)
                 if t["kind"] == "work":  # it may have changed files before failing: let the user decide
-                    files = self.work_result(who)
-                    if files:
-                        self.add(who, tr(self.lang, "attachment") + ": work.diff", kind="work", attachments=files)
-                        self.work_ready()
+                    self.finish_work(who, None)
                 # an expired sign-in is the usual cause: show the real state next to the participant
                 threading.Thread(target=refresh_auth, args=(base_of(who), self.on_change), daemon=True).start()
                 continue
             if t["kind"] == "work":  # its own session in its own folder: the discussion state stays as it was
-                files = self.work_result(who)
-                self.add(who, reply or "", kind="work", attachments=files)
-                if files:
-                    self.work_ready()
+                self.finish_work(who, reply or "")
                 continue
             with self.lock:
                 self.state["seen"][who] = t["upto"]
@@ -599,8 +796,12 @@ class Chat:
                     "independent": "blind" if self.state["mode"] == "blind" else "answer"}.get(t["kind"])
             self.add(who, reply or "", kind=kind)
             if t["kind"] in ("summary", "verdict"):
-                (self.dir / f"{t['kind']}.md").write_text(f"# {self.state['title']}\n\n{reply}\n", encoding="utf-8",
-                                                          newline="\n")
+                try:
+                    safeio.write_bytes(self.dir / f"{t['kind']}.md",
+                                       f"# {self.state['title']}\n\n{reply}\n".encode("utf-8"), root=self.project)
+                except (ValueError, OSError) as exc:
+                    failed = True
+                    self.system("save_error", error=str(exc)[:400])
             usage = self.state["usage"].get(who) or {}
             limit = float(CFG.get("context_reset", 0.8) or 0)
             if (limit and who in self.members and usage.get("used") and usage.get("window")
@@ -633,62 +834,112 @@ class Chat:
 
     # --- work mode (optional; see work.py for the safety model) ---------------------------------------
     def start_work(self, who: str, note: str = "") -> None:
-        if not work.enabled():
-            raise ValueError("work mode is off: turn it on in the settings first")
-        if who not in self.members or not work.can_work(who):
-            raise ValueError("only Claude or Codex taking part in this chat can make changes")
         with self.lock:
-            if (self.state.get("work") or {}).get("status") in ("running", "ready") or self.work_by:
-                raise ValueError("this chat already has changes waiting: keep, apply or drop them first")
-        info = work.create(self.project, self.dir.name)
-        info.update(by=who, note=" ".join(str(note or "").split())[:2000])
-        with self.lock:
+            if not work.enabled():
+                raise ValueError("work mode is off: turn it on in the settings first")
+            if who not in self.members or not work.can_work(who):
+                raise ValueError("only Claude or Codex taking part in this chat can make changes")
+            if self.stopped or self.work_by or (self.state.get("work") or {}).get("status") in (
+                    "running", "ready", "interrupted", "error"):
+                raise ValueError("this chat already has pending changes or is stopped")
+            if self.over_budget() or limited(base_of(who)):
+                raise ValueError("budget or daily limit reached")
+            info = work.create(self.project, self.dir.name, who)
+            info["note"] = " ".join(str(note or "").split())[:2000]
             self.state["work"] = info
+            self._discard = secrets.token_hex(16)
+            self._review = None
+            self.system("work_started", who=self.name(who), branch=info["branch"])
+            self._grant = object()
             self.work_by = who
             self.lock.notify_all()
-        self.system("work_started", who=self.name(who), branch=info["branch"])
 
-    def work_result(self, who: str) -> list[dict]:
-        """After a work turn: the diff becomes an attachment; with no change at all the branch is removed."""
-        w = self.state["work"]
-        try:
-            stat, text = work.diff(w)
-        except (OSError, subprocess.SubprocessError):
-            stat, text = "", ""
-        if not text.strip():
-            try:
-                work.drop(self.project, w)
-            except (ValueError, OSError, subprocess.SubprocessError):
-                pass
-            w["status"] = "empty"
-            self.system("work_empty", who=self.name(who))
-            return []
-        w["stat"] = stat[-3000:]
-        return save_attachments(self.dir, [{"kind": "text", "name": "work.diff", "content": work.shown(text)}])
+    def work_view(self) -> dict | None:
+        info = self.state.get("work")
+        if not info:
+            return None
+        out = {k: info.get(k) for k in ("status", "branch", "by", "stat", "error")}
+        if self._review and info.get("status") == "ready":
+            out["review"] = self._review.digest
+        elif info.get("status") in ("error", "interrupted"):
+            out["discard"] = self._discard
+        return out
 
-    def work_ready(self) -> None:
-        """Only now, after the reply with the diff is in the chat, may the user keep, apply or drop the changes."""
-        w = self.state["work"]
+    def reviewed_patch(self, digest: str) -> bytes:
         with self.lock:
-            w["status"] = "ready"
-        self.system("work_ready", branch=w["branch"], stat=w["stat"])
+            if not self._review or self._review.digest != digest:
+                raise ValueError("preview has expired")
+            return self._review.patch
 
-    def resolve_work(self, action: str) -> None:
-        """The user's decision on the changes: keep the branch, apply them to the working folder, or drop them."""
+    def _work_error(self, error: Exception) -> None:
+        self._review = None
+        self._discard = secrets.token_hex(16)
+        self.state["work"].update(status="error", error=str(error)[:400])
+        self.paused = True
+        self.system("work_error", error=self.state["work"]["error"])
+
+    def finish_work(self, who: str, reply: str | None) -> None:
+        with self.lock:
+            if self.stopped:
+                return
+            self._preview(who, reply)
+
+    def _preview(self, who: str, reply: str | None) -> None:
+        w = self.state["work"]
+        self._review = None
+        try:
+            comparison = work.review(self.project, self.dir.name, w)
+            if not comparison.patch:
+                work.resolve(self.project, self.dir.name, w, "drop", comparison, self.state["title"])
+                w["status"] = "empty"
+                if reply:
+                    self.add(who, reply, kind="work")
+                self.system("work_empty", who=self.name(who))
+                return
+            files = save_attachments(self.dir, [{"kind": "text", "name": "work.diff",
+                                                 "content": comparison.excerpt()}], self.project)
+            w["stat"] = comparison.stat[-3000:]
+            w.pop("error", None)
+            self.add(who, reply or (tr(self.lang, "attachment") + ": work.diff"), kind="work", attachments=files)
+            self._review = comparison
+            w["status"] = "ready"
+            self.system("work_ready", branch=w["branch"], stat=w["stat"])
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            self._work_error(exc)
+
+    def resolve_work(self, action: str, digest: str = "") -> None:
+        """Review tokens live only in memory. Loading a chat can never authorize an acceptance."""
         with self.lock:
             w = self.state.get("work") or {}
-            if w.get("status") != "ready" or self.work_by or any(b == w.get("by") for b in self.busy):
+            if w.get("status") not in ("ready", "error", "interrupted") or self.work_by or self.busy:
                 raise ValueError("no changes are waiting for a decision")
-        if action == "keep":
-            work.keep(self.project, w, work.safe_branch_message(self.state["title"]))
-        elif action == "apply":
-            work.apply(self.project, w)
-        elif action == "drop":
-            work.drop(self.project, w)
-        else:
-            raise ValueError("unknown action")
-        w["status"] = {"keep": "kept", "apply": "applied", "drop": "dropped"}[action]
-        self.system(f"work_{w['status']}", branch=w["branch"])
+            if action == "refresh":
+                self._preview(w["by"], None)
+                return
+            if action not in ("keep", "apply", "drop"):
+                raise ValueError("unknown action")
+            if w["status"] == "ready":
+                if self._review is None or self._review.digest != digest:
+                    raise ValueError("preview has expired")
+            elif action != "drop" or digest != self._discard:
+                raise ValueError("refresh the comparison first")
+            warning = ""
+            try:
+                if self._review:
+                    work.resolve(self.project, self.dir.name, w, action, self._review, self.state["title"])
+                else:
+                    work.drop(self.project, self.dir.name, w)
+            except work.CleanupError as exc:
+                warning = str(exc)[:400]
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                self._work_error(exc)
+                raise ValueError(str(exc)) from exc
+            self._review = None
+            w["status"] = {"keep": "kept", "apply": "applied", "drop": "dropped"}[action]
+            if warning:
+                self.system("work_cleanup", branch=w["branch"], error=warning)
+            else:
+                self.system(f"work_{w['status']}", branch=w["branch"])
 
     def everyone_agreed(self) -> bool:
         """Every participant's latest reply since the user's last message ends with AGREED."""
@@ -706,6 +957,8 @@ class Chat:
                                                          if m["who"] not in ("owner", "system")]))
             return {"title": self.state["title"], "lang": self.lang, "status": self.status(),
                     "busy": list(self.busy), "next": self.state["next"], "run": self.run, "max_run": self.max_run,
+                    "api_pending": sorted(self.pending_api()), "api_requests": self.api_reviews.view(),
+                    "api_approved": dict(self.api_allowed),
                     "members": list(self.members), "mode": self.state["mode"], "phase": self.state.get("phase"),
                     "web": self.state.get("web"), "brief": self.state.get("brief"), "pins": list(self.state["pins"]),
                     "names": {w: self.name(w) for w in people}, "roles": dict(self.state.get("roles", {})),
@@ -714,7 +967,7 @@ class Chat:
                     "live": json.loads(json.dumps(self.live)), "summary": (self.dir / "summary.md").exists(),
                     "verdict": (self.dir / "verdict.md").exists(), "verdict_pending": bool(self.verdict_by),
                     "summary_pending": bool(self.summary_by), "queue": [q["who"] for q in self.state["queue"]],
-                    "forked_from": self.state.get("forked_from"), "work": self.state.get("work"),
+                    "forked_from": self.state.get("forked_from"), "work": self.work_view(),
                     "work_pending": bool(self.work_by),
                     "total": len(self.state["messages"]), "messages": self.state["messages"][since:],
                     "dir": str(self.dir), "created": self.state.get("created")}

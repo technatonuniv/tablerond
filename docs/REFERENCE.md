@@ -1,0 +1,200 @@
+# Tablerond reference
+
+[Quick start](../README.md#try-it-in-a-minute) · [User guide](../guides/en.md) · [API connections](API_PROVIDERS.md)
+
+## Guiding a chat
+
+| When you want to… | Try this |
+| --- | --- |
+| Add context | Send a message with **Ctrl+Enter**. This also resumes a paused chat. |
+| Ask one participant | Type `@codex` or another participant’s name. The chat pauses after the reply. |
+| Change the speaking order | Pick **Answer now** in the participant panel. |
+| Replace a reply | Choose **Answer again** on the reply. The original stays visible and is marked as replaced. |
+| Try a different direction | Choose **Fork from here** on a message. The new chat keeps the conversation up to that point. |
+| Keep a useful answer in sight | Pin the message. You can also quote it in your next question. |
+| Settle a disagreement | Choose **Verdict** and pick an arbiter. The arbiter can be new to the chat. Check who will see the discussion. |
+| Save the outcome | **Summary** collects decisions, disagreements, open questions and next steps in `summary.md`. A verdict goes to `verdict.md`. |
+| Turn the summary into tasks | Review **Tasks** before saving `PLAN.md` or creating GitHub issues with `gh`. |
+| Step away | **Pause** lets current replies finish. **Stop** interrupts them. The bell can notify you when a background tab needs attention. |
+
+Give each participant a role, such as tester or architect. You can give two seats to the same tool
+to compare models or try different roles. Templates can fill in the topic, mode and roles.
+
+In English discussions, lines beginning with `DECISION:` appear above the chat. A question marked
+`QUESTION FOR USER` pauses the conversation. When everyone signals `AGREED`, Tablerond requests a
+summary. If everyone passes, it waits for you. Other languages have their own markers.
+
+Claude Code and Codex CLI keep a session for each seat. They receive new messages on each turn.
+A session with more than eight million new characters pauses so you can narrow the material.
+A participant without a session gets up to the last 60,000 characters, including eligible attachments.
+At 80% of a participant’s context window, Tablerond starts a new session on its next turn by default.
+
+## Reviewing changes and recovering work
+
+For a review, choose uncommitted changes, a branch or a commit range. Check the diff and the sharing
+settings for each API participant. When you return to a chat, a note lists commits since the last turn.
+
+To let Claude Code or Codex CLI make changes, turn on work mode and choose **Implement**. Tablerond
+creates a separate Git working copy on a new branch. **Keep branch** commits the reviewed work on
+that branch. **Apply to working folder** brings it into your checkout as uncommitted edits.
+
+For work mode, select the Git repository root and keep the data folder outside it. Choose **Keep branch** or
+**Apply to working folder** to open the full comparison. Review it before confirming. You can download the exact
+patch even when the chat attachment is shortened. A changed copy requires a new comparison.
+
+After stopping or restarting, choose **Refresh changes**. If Git fails or files cannot be included safely,
+the copy is kept for inspection. **Drop** discards the copy. Deleting a chat with reviewed work also asks
+before discarding it. A copy from an earlier installation or version may lack a local ownership record.
+Tablerond leaves such files and branches in place. Inspect them with `git worktree list` in the project
+and save any work you need before cleaning up manually.
+
+## AI providers
+
+Open **New chat** and select **Add API** next to the participants or in the right panel.
+
+1. Choose the provider and region for your key. Enter the exact model ID from your provider. You can give
+   it a separate display name. Create another profile for a different model.
+2. Check the destination above the key field. Paste the secret only into **API key**. GigaChat needs a
+   Bearer access token. Qwen uses a workspace ID, Azure uses the resource and deployment names, Bedrock
+   uses a region and Cloudflare uses an account ID.
+3. Set daily calls and maximum output tokens in **Name, limits and pricing**. Defaults are 20 and 2048. For cost estimates, enter both
+   USD prices per million tokens. Optionally set a daily USD limit for this profile.
+4. Click **Save profile**. Saving does not call a model. **Test** sends one short request without project
+   data. It counts against the daily limit and may cost money.
+5. Select participants, deselect any others and review the recipients before starting. Use **Ask all** for
+   a single model. Attach relevant files or Git changes when discussing code.
+
+The [connection list](API_PROVIDERS.md) includes [Kimi](https://platform.moonshot.ai/docs/api/chat),
+[GLM](https://docs.z.ai/api-reference/llm/chat-completion), Qwen, DeepSeek, OpenAI, Anthropic, Google Gemini,
+Grok, Mistral, MiniMax, GigaChat, Yandex AI Studio and others. For multiple model families you can use
+OpenRouter, Hugging Face or another gateway in the list. Review how your chosen service forwards data.
+Demo profiles are temporary and require no real key.
+
+**Local models.** Start a trusted Ollama server on `127.0.0.1:11434` or LM Studio on `127.0.0.1:1234`
+with a local model and authentication disabled on loopback. Enter its model ID. These profiles send no key.
+Check that the server does not forward prompts to the cloud. Ollama can [disable cloud features](https://docs.ollama.com/faq).
+
+### Save a key securely
+
+**Remember the key on this computer** is optional. Select it in the API profile, then save. For a key
+already in use, open the pencil icon and select the option without retyping the key. It is restored on
+the next launch when the OS can unlock it. **Clear key** forgets both copies. Turning off the checkbox
+keeps the active key until the server stops. Closing a tab leaves the server running.
+
+Windows uses [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+for the current user. macOS uses the system Keychain. Linux needs a running Secret Service and
+[secret-tool](https://manpages.debian.org/testing/libsecret-tools/secret-tool.1.en.html) at `/usr/bin/secret-tool`.
+If secure storage is unavailable, you can still use a key for one run. Tablerond never falls back to plaintext.
+
+Use this only on a trusted account. Software running as you may have access. Moving the data folder or
+changing accounts can require re-entry. Before moving, clear saved keys in the original installation.
+Protect backups and revoke a compromised key with the provider. Clearing a key locally cannot revoke it
+at the provider or erase backups. Temporary access tokens can expire.
+
+### Control access for each project
+
+Choose a profile in **What each API can see** or open **Project access** in its card. Check the folder
+and model before saving. The choice applies to all chats in this project for this profile.
+
+| Level | What happens |
+| --- | --- |
+| Every request | Review the full prepared message before each API call, including summaries and verdicts. Declining sends nothing. |
+| Once per chat | The default. Approve once per active chat. Forking, stopping or restarting requires fresh consent. |
+| Free discussion | Select the profile and start without further prompts. Existing budgets and limits apply. |
+
+The default shares only chat text. Attachments and web pages, and Git changes and work reports, have
+separate switches. Files ending in `.diff` or `.patch` count as Git changes. Older uploads with
+ambiguous shortened names require both permissions. You can attach them again with a clear filename.
+These switches control direct inclusion. Replies and quoted text may contain the same information.
+Review sensitive material before sharing it. Changes cannot recall data already sent.
+
+Requests include rules, roles and up to the last 60,000 characters of eligible history. API participants
+have no direct project access, file tools, images or work mode. The reply appears when complete.
+
+### Costs
+
+Seats and chats sharing a profile share its limits, including summaries, tests and verdicts.
+Different profiles count separately even with the same key. The day rolls over at local midnight.
+A USD chat budget requires both prices for every cloud API profile. Without prices, only tokens and calls
+are counted. Tablerond reserves estimated input based on text size plus the full output allowance before
+sending. Reported token counts adjust the charge. Missing usage or an uncertain outcome leaves the estimate
+in place. Stopping cannot cancel charges already incurred. Prices, discounts and extra fees can differ.
+Set a billing limit with the provider where available.
+
+## Other CLIs
+
+In **Other CLIs**, enter the name and command, output format (text or a JSON field such as `json:response`)
+and optional model flag. For sessions, supply resume arguments (`--resume {session}`) and the session ID field.
+Check the command's permissions yourself. Custom CLIs are not sandboxed by Tablerond.
+
+Prompts go through standard input. Older commands configured to receive the prompt as an argument stay disabled
+to protect the conversation from process-list readers. Use **Switch to stdin** if the command supports it.
+Otherwise configure a compatible command. **Test** uses one call outside demo mode.
+
+## Settings
+
+You can change most settings on the page. Tablerond creates `data/settings.json` on first run.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `port` | `8765` | Page port; the server listens on `127.0.0.1` only. |
+| `turn_timeout_minutes` | `25` | Limit for one reply. |
+| `work_mode` | `false` | Work mode (also a switch on the page). |
+| `context_reset` | `0.8` | Share of the context window after which a participant starts a fresh session; `0` turns it off. |
+| `chat_dir` | `.tablerond` | Folder inside each project for chat materials. |
+| `claude.exe`, `codex.exe` | empty | A fixed CLI path instead of discovery. |
+| `daily_limits` | `{}` | Calls per participant per day; also on the page. |
+| `custom_agents` | `[]` | CLIs added on the page. |
+
+Run `python run.py --help` for the full list of options. Use `--project DIR` to add a project on startup.
+To choose a settings folder, pass `--data DIR` or set the `TABLEROND_HOME` environment variable.
+The default address is `http://127.0.0.1:8765/`. Use the private launcher link to open a new tab.
+For a demo, run `Start-Tablerond.cmd -Demo` on Windows or `./start.sh --demo` on macOS and Linux.
+
+## Quota
+
+Each reply uses a model call. **Blind round** and **Ask all** call everyone at once.
+The chat pauses after ten consecutive replies by default. Change that number for a longer discussion. Auto-pause, brief replies, daily limits and
+**Stop** help manage quota. All seats of one CLI share a daily limit, including tests and automatic summaries.
+The chat budget is checked before each round. Calls already running can finish above the budget. Codex reports
+token usage without a dollar amount. After a restart a saved queue is cleared. Request any pending turns again.
+
+## Privacy
+
+Outside demo mode, the selected providers receive the prompt, permitted attachments and project files their CLIs read.
+Web attachments are fetched by Tablerond from public addresses. Chats are stored in the project's `.tablerond/`
+folder. Add it to the project's `.gitignore` to avoid committing discussions.
+
+Unsent files stay with their chat or new-project form until the tab reloads. Draft text is kept in the private
+data folder in `drafts.json`. On first authenticated use, older browser drafts move there. The browser copy is
+removed only after a successful save. If another draft already exists, the older copy is saved separately as
+`draft-recovered-….json`.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| "The Tablerond server is not running" | Start it again from the [launcher](../README.md#connect-your-models). |
+| A participant shows "Not signed in" | Press **Sign in** and finish in the browser, or run `claude auth login` / `codex login`. |
+| "CLI not found" | Install it, then press the refresh button in the Participants panel. |
+| Port is busy | `--port 8800` or change `port` in `data/settings.json`. |
+| Folder dialog does not open | Type the path. On Linux install `python3-tk` for the dialog. |
+
+## Security
+
+- The server listens on `127.0.0.1` only and accepts requests only with its own `Host`.
+  It refuses POST requests from another origin. The page loads nothing from the internet.
+- Tablerond runs Claude with `dontAsk`, explicit tools, user settings only and no configured MCP servers.
+  It grants fixed Git reads and optional web tools. Codex discussions use a read-only sandbox. The installed
+  CLI, its own policies and the permissions of your operating system determine the effective restrictions.
+- Work mode starts off. Only a fresh request can authorize a separate worktree. Claude gets file editing
+  tools there, Codex gets `workspace-write`. The user chooses whether to keep, apply or drop the result.
+- Stored paths cannot authorize deletion. The server verifies its own worktree registration and Git state.
+  Attachment reads and writes reject links and non-regular files. HTML exports disable scripts and external content.
+- Public address checks are repeated for each web connection. Intermediate redirect bodies are skipped.
+  Text attachments are limited to 300 KB, images to 5 MB and downloaded pages to 3 MB.
+- The API requires a per-run proof in a same-origin request header as well as a cookie for the interface.
+  The launch fragment is cleared before use. The key stays in this tab's session storage for reloads.
+  After restarting, open the launcher again. On a shared computer, keep the program and data folders private.
+- Only use trusted installations and Git metadata. Review actions that write `PLAN.md` or create GitHub issues
+  before confirming them.

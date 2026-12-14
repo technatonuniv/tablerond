@@ -1,27 +1,17 @@
-"""Who may use the page: whoever holds this run's key.
+"""The browser needs two independent proofs for this run.
 
-The server listens on 127.0.0.1, but on a computer shared by several people every user can reach that address,
-and the API can add a CLI command — i.e. run programs as the owner. So every run makes a random key:
-
-- the launcher opens a small local HTML file that forwards to `/?k=<key>` (the key never appears in a process
-  command line, where other users could read it), the server checks it, sets an HttpOnly, SameSite=Strict cookie
-  and redirects to `/` (the key leaves the address bar and the history);
-- every request except the lock page, the icon and `/api/hello` needs that cookie;
-- the key and the forwarding file live in the data folder, readable by the owner only (on POSIX; on Windows the
-  folder's own permissions apply), so the launcher can open the page of a server that is already running.
-
-A new run makes a new key: an old cookie stops working and the page asks to open Tablerond from its launcher.
+An HttpOnly cookie admits the static UI. It is intentionally insufficient for any private endpoint:
+a browser can send it to other ports on the same host. The launcher passes the API key only in a URL
+fragment. The page removes that fragment and sends the key in an explicit same-origin header.
 """
 from __future__ import annotations
 
 import hmac
 import html
-import os
 import secrets
-from http.cookies import CookieError, SimpleCookie
 from pathlib import Path
 
-from . import config
+from . import config, safeio
 
 COOKIE_DAYS = 30
 
@@ -30,17 +20,35 @@ def new_key() -> str:
     return secrets.token_urlsafe(32)
 
 
+HEADER = "X-Tablerond-Key"
+
+
+def proof(key: str, purpose: str) -> str:
+    return hmac.digest(key.encode(), purpose.encode(), "sha256").hex()
+
+
+def page_token(key: str) -> str:
+    return proof(key, "static-ui")
+
+
+def api_token(key: str) -> str:
+    return proof(key, "private-api")
+
+
+def launch_url(port: int, key: str) -> str:
+    return f"http://127.0.0.1:{port}/?open={page_token(key)}#key={key}"
+
+
 def cookie_name(port: int) -> str:
-    return f"tablerond_{port}"  # cookies do not keep ports apart: two servers on two ports need two names
+    return f"tablerond_{port}"
 
 
 def has_key(cookie_header: str | None, port: int, key: str) -> bool:
-    try:
-        jar = SimpleCookie(cookie_header or "")
-    except CookieError:
-        return False
-    morsel = jar.get(cookie_name(port))
-    return bool(morsel) and hmac.compare_digest(morsel.value.encode(), key.encode())
+    # Other local applications share this header. Parse only our exact name and unquoted hex value.
+    prefix = cookie_name(port) + "="
+    values = [part.strip()[len(prefix):] for part in (cookie_header or "").split(";")
+              if part.strip().startswith(prefix)]
+    return len(values) == 1 and matches(values[0], page_token(key))
 
 
 def matches(value: str | None, key: str) -> bool:
@@ -48,34 +56,26 @@ def matches(value: str | None, key: str) -> bool:
 
 
 def set_cookie(port: int, key: str) -> str:
-    return f"{cookie_name(port)}={key}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_DAYS * 86400}"
+    return f"{cookie_name(port)}={page_token(key)}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_DAYS * 86400}"
 
 
 def _private_write(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(text)
-    if os.name != "nt":
-        os.chmod(path, 0o600)  # also when the file already existed with wider permissions
-
-
-def _folder() -> Path:
-    return (config.SETTINGS_PATH.parent if config.SETTINGS_PATH else Path(config.HOME) / "data")
+    safeio.directory(path.parent, create=True)
+    safeio.write_bytes(path, text.encode("utf-8"))
 
 
 def key_file(port: int) -> Path:
-    return _folder() / f"session-{port}.key"
+    return config.storage() / f"session-{port}.key"
 
 
 def opener_file(port: int) -> Path:
-    return _folder() / f"open-{port}.html"
+    return config.storage() / f"open-{port}.html"
 
 
 def save(port: int, key: str) -> Path:
     """Store the key and the forwarding page; returns the page to open in the browser."""
     _private_write(key_file(port), key)
-    url = html.escape(f"http://127.0.0.1:{port}/?k={key}")
+    url = html.escape(launch_url(port, key))
     _private_write(opener_file(port), f'<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
                                       f'<meta http-equiv="refresh" content="0;url={url}"><title>Tablerond</title>'
                                       f'<a href="{url}">Tablerond</a>')
@@ -84,8 +84,8 @@ def save(port: int, key: str) -> Path:
 
 def saved_key(port: int) -> str | None:
     try:
-        return key_file(port).read_text(encoding="utf-8").strip() or None
-    except OSError:
+        return safeio.read_bytes(key_file(port), 256).decode().strip() or None
+    except (OSError, ValueError):
         return None
 
 

@@ -4,8 +4,8 @@ A Python package, `tablerond/` (standard library only), started by `run.py`, and
 (vanilla JS, no build step, nothing loaded from the internet).
 
 ```
-Browser ──HTTP 127.0.0.1──► server ──► Room ──► Chat (turn thread) ──► runners: claude -p / codex exec / other CLI
-                              │          │          │                   (one or several at once, via procs.run)
+Browser ──HTTP 127.0.0.1──► server ──► Room ──► Chat (turn thread) ──► runners → CLI processes or direct API requests
+                              │          │          │                   (one or several at once)
                               │          │          └─► <project>/.tablerond/<chat>/chat.json, transcript.md,
                               │          │              summary.md, verdict.md, attachments/
                               │          └─► data/settings.json (projects, defaults, other CLIs, limits)
@@ -14,13 +14,24 @@ Browser ──HTTP 127.0.0.1──► server ──► Room ──► Chat (turn
 
 ## Modules
 
-Imports go one way, from the bottom of this table up; `chat` and `runners` meet through a type-only import.
+Lower-level modules do not import the application layer. The runner imports Chat only for type checking or a self-test.
 
 | Module | What it holds |
 | --- | --- |
-| `config` | Version, paths, `DEFAULTS`, `CFG` (the live settings), portable settings file, atomic `write_json`. |
+| `safeio` | Portable path checks, bounded reads, exclusive creation, atomic writes and OS file locks. |
+| `config` | Version, paths, defaults, live settings and JSON persistence. |
+| `history` | Validate project-supplied chat files before display, search or resumption. Shared JSON checks in `safeio` reject invalid Unicode and non-finite numbers on load and on HTTP writes. |
+| `drafts` | Private text drafts and recovery of conflicting legacy browser drafts. |
+| `languages` | Allowlisted locale tags, OS language matching, language packs and guide files. |
 | `i18n` | Texts the server writes (`TEXT`), rules for participants (`RULES`), prompt notes (`EXTRA`), `ROLES`, marks (`AGREED`, `PASS`, `DECISION`, the user-question mark). |
-| `registry` | Who can take part: built-ins and CLIs from settings (`custom_agents`), names, defaults, seats (`claude~2`). |
+| `registry` | Built-in and custom CLIs, API profiles, participant names, defaults and seats. |
+| `network` | Bounded DNS, public address checks, pinned sockets, verified TLS and timeouts. |
+| `catalog` | Fixed provider endpoints, protocol selection and resource and model validation. |
+| `providers` | Private registry, per-process credential map, cross-process reservations and settlement. |
+| `key_store` | User-scoped DPAPI and native Keychain or Secret Service operations. |
+| `api_access` | Project identity, sharing rules, content filters and exact one-use reviews. |
+| `api_client` | Text request encoding, direct HTTP transport, cancellation and response decoding. |
+| `api_runner` | Connects an API turn to the chat budget, usage, daily limits and localized errors. |
 | `procs` | `run` (a CLI as a child process, live output, timeout, stop) and `kill_tree`; `SEAT`, the seat a call is made for. |
 | `usage` | Context and plan limits (Claude stream, Codex session files), daily call counts. |
 | `clis` | Finding the CLIs, their models and efforts, sign-in state and sign-in. |
@@ -35,9 +46,24 @@ Imports go one way, from the bottom of this table up; `chat` and `runners` meet 
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
 | `__main__` | Command line. |
 
-The page: `web/i18n.js` (texts), `web/app.js` (core views, polling), `web/features.js` (dialogs and the tools
-added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope; `app.js` boots on
-`DOMContentLoaded`, after all of them have run.
+The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (authentication, transfers and drafts),
+`web/app.js` (core views and polling), `web/features.js` (dialogs and tools) and `web/providers.js`
+(API profiles, controls and consent), plus `web/guide.js` (chapter navigation and folded settings) and `web/app.css`.
+These are deferred scripts in a shared scope. The page starts on `DOMContentLoaded`.
+
+## Localization
+
+The allowlist in `languages.py` maps 17 languages to 18 BCP 47 tags. Chinese has simplified and traditional
+variants. The UI loads one authenticated `web/locales/<tag>.json` bundle and sets the document language and
+direction. Each pack holds translated UI strings, server text and control markers. The nine chapters in
+`guides/<tag>.md` are also readable offline. Both routes restrict filenames to the allowlist. Arabic and
+Hebrew mirror the layout. Code and paths retain their direction. A chat's saved language controls its
+responses, protocol markers, task heading and exported HTML independently of the current UI.
+
+Model instructions use stable English templates with explicit target language and localized markers for
+new languages. The original Russian prompt remains available. Diagnostics supplied by external tools,
+older chat text and user-defined names retain their original wording. Test catalog parity, placeholders,
+guide headings and round trips with `tests/test_languages.py` and `tests/test_web.cjs`.
 
 ## Storage
 
@@ -45,17 +71,27 @@ added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope;
   Keys: `port`, `max_run`, `turn_timeout_minutes`, `context_reset` (share of the context window, default 0.8), `work_mode` (default false), `chat_dir`, `first`, `mode`, `members`, `web`, `brief`,
   `projects` (paths), `claude`/`codex` (`exe`, `model`, `effort`), `custom_agents` (other CLIs),
   `custom_defaults` (their model/effort), `daily_limits` (`{agent: calls}`). Written atomically.
-- **Usage** — `data/usage.json`: calls per participant for today only.
+- **Usage** — `data/usage.json` holds today's calls per CLI. A thread lock and a stable sibling file lock
+  serialize checks and reservations before dispatch. Multiple ports using one data folder share the counter.
+- **API participants** — `data/api.json` holds validated settings, access rules, counters and optional protected tickets.
+  `api.lock` protects updates. The in-memory key map is separate from application settings and chat data.
+- **Drafts** — `data/drafts.json` stores text per chat and per new-project form. Only authenticated requests
+  can load or modify it. Legacy localStorage values are removed after the server confirms the migration.
+  A conflict preserves the older text in a separate `draft-recovered-<digest>.json` file.
+- **File boundaries** — the selected project and data roots are trust anchors. Reject links, reparse points,
+  hard-linked files and non-regular objects. Writes use exclusive creation or a new private sibling and atomic
+  replacement. On POSIX, read and write handles are opened relative to checked directory descriptors.
+  Protect the installation and data folder from other users, including through Windows ACLs.
 - **Chats** — inside each project: `<project>/<chat_dir>/<YYYYMMDD-HHMMSS[-n]>/`.
   - `chat.json` — the full state, written atomically after every change:
 
     | Field | Meaning |
     | --- | --- |
-    | `format` | `3` (0.5); older files load with defaults for the new fields. |
-| `work` | Work mode state, see *Work mode*. |
+    | `format` | `4` for newly created files. Older histories remain readable. |
+    | `work` | Work mode state. The private registry supplies ownership. |
     | `id`, `title`, `created`, `updated` | Folder name, first line of the topic, epoch seconds. |
-    | `lang` | Discussion language: `en` or `ru` (rules, system messages). |
-    | `members` | Seat ids in speaking order: a CLI id, or `<id>~2`…`~9` for another seat of the same CLI. |
+    | `lang` | Allowlisted discussion language tag. |
+    | `members` | CLI or API profile IDs in speaking order, with optional seat suffixes `~2`…`~9`. |
 | `roles` | `{seat: preset id or own text}`; presets: `critic`, `architect`, `tester`, `pragmatist`, `security`. |
     | `mode`, `phase` | `discuss`, `blind` or `ask`; a blind chat is in phase `blind` until its first round ends. |
     | `first`, `next` | Who started, who speaks next in a discussion. |
@@ -65,7 +101,7 @@ added in 0.5), `web/app.css`. Classic deferred scripts sharing one global scope;
     | `sessions` | Per seat: Claude `session_id`, Codex `thread_id`, or the session of another CLI — the chat continues them. |
     | `seen` | How many messages each participant has already seen. |
     | `usage` | Last context use per participant: `{model, used, window, cost}`. |
-    | `queue` | Turns asked for by the user: `{who, kind}` with kind `turn` or `redo`. |
+    | `queue` | Owner-requested `turn` and `redo` items. Pending actions are never replayed from disk. |
     | `pins` | Pinned message ids. |
 | `budget`, `spent` | `{tokens, usd}` (0 = no limit); spent so far, also `by` seat. |
 | `reset` | Seats whose next turn starts a fresh session (context nearly full). |
@@ -82,23 +118,24 @@ In memory: `paused`, `stopped`, `busy` (who is answering — a list), `live` (`{
 while answering), `run` (replies in a row without the user), `passes`, `procs` (running CLIs by participant),
 `summary_by`, `verdict_by`. Status for the page: `busy`, `running`, `paused`, or `idle` (stopped or not loaded).
 
-Turn loop (`Chat.loop`, one thread per running chat; `has_work` and `plan` run under the chat lock):
+Each running chat owns a turn thread. Planning runs under its condition lock.
 
-1. Work exists when a verdict or a summary is asked for or the queue is not empty — even while paused;
-   otherwise when not paused and the budget is not spent (else `budget` and pause): in *ask* mode only after a
-   user message (`ask_round`); in the other modes until `run` reaches `max_run` (then `auto_pause` and pause).
-2. `plan` picks the turns: a verdict; a summary; else the first queued turn; else in *ask* mode or the blind phase every
-   member at once (kind `independent`); else `next`. Participants over their daily limit are skipped with a
-   `limit` message.
+1. An exhausted budget stops queued, automatic and manual calls. Otherwise work requests, verdicts,
+   summaries and the owner's queue can run on pause. Normal turns require an unpaused chat. Ask mode
+   waits for a new question, other modes pause after `max_run`.
+2. `plan` selects eligible seats and reserves a daily call for each CLI. API turns reserve at dispatch. Multiple seats of a single CLI
+   share the same daily limit. Calls already dispatched in the current round may finish above the chat budget.
 3. A turn's prompt: the rules (`RULES[lang]`) and the seat's role on its first turn — every turn for a CLI
-   without sessions — then the messages it has not seen, or the whole chat cut to the last 60,000 characters
-   when the turn is stateless: a CLI without sessions, an arbiter from outside, or a seat whose context reached
-   `context_reset` (its session is dropped and it is told why). Independent turns never include other participants' answers. Notes are appended
+   without sessions — then the messages it has not seen. Stateless turns include API profiles, CLIs without
+   sessions, external arbiters and seats that reached `context_reset`. They collect the newest eligible
+   messages first and stop after 60,000 characters, then restore chronological order. Discarded messages
+   contribute no image arguments. Session turns pause above 8,000,000 characters of new material to avoid
+   silently losing context. Independent turns never include other participants' answers. Notes are appended
    for the blind round, brief replies, web search, a context reset, a redo, a summary and a verdict. Text attachments are inlined; images
    are given as file paths (Claude reads them; Codex also gets `--image`).
 4. Turns run in parallel (`ThreadPoolExecutor`); `apply` adds the replies, moves `seen`, passes the turn, then:
-   a failure or `QUESTION FOR USER` / `ВОПРОС ВЛАДЕЛЬЦУ` pauses; all `PASS` / `ПАС` → `no_progress` and pause;
-   every member's latest reply ending in `AGREED` / `СОГЛАСОВАНО` → `agreed`, a summary turn, then pause; a
+   a failure or a localized `QUESTION FOR USER` marker pauses the chat. All `PASS` markers lead to `no_progress` and a pause.
+   Every member's latest reply ending in `AGREED` → `agreed`, a summary turn, then pause; a
    verdict pauses. Each runner records usage (`set_usage`) and spend (`add_spend`); a seat over `context_reset`
    gets a `context_reset` message and joins `reset`.
 5. `stop` kills every running CLI's process tree at once (`taskkill /T /F` on Windows, process group `SIGKILL`
@@ -110,27 +147,26 @@ compares the project's `HEAD` with `git_head` and adds `changes_since` (commits 
 
 ## Room — projects and chats
 
-Keeps running chats in `Room.chats` (`"<project id>/<chat id>"`; the project id is a hash of its path). Saved
-chats are read from disk on demand (`peek`, cached by file time). `active(key)` returns a running chat or loads
-a saved/stopped one, starts its thread paused and adds `resumed`. `fork(key, id)` copies messages up to `id` and
-their attachments into a new chat without sessions, spend or queue; `rename`; `delete` stops the chat and moves its
-folder to `.trash`. `search` scans the `chat.json` files of every
-project for messages containing all the words. `rev` grows on every change; the page reloads the tree only then.
+The room keys chats by the project path hash and chat folder name. A per-chat lock coordinates cached copies,
+activation, review, decisions, stopping and deletion. `peek` loads saved chats on demand, while `active` starts
+a paused thread. The queue is reset on load. A fork copies checked attachments and resets sessions, spend and work.
+Deletion moves the folder to `.trash`. Search reads each project's validated histories. The page refreshes its
+tree when the room revision changes. Slow attachment preparation runs outside locks. After a delayed response
+the room verifies that the receiving instance is still current and running.
 
 ## Participants
 
-Every participant runs as a child process in the project folder (`run`). On Windows a `.cmd`/`.bat` executable
-goes through `cmd.exe`, so `procs.check_args` refuses arguments it could split into other commands
-(`% ! ^ & | < > "` and line breaks; a plain `key="value"` is allowed). Session ids from CLI output must match
-`^[\w.:-]{1,200}$` before they are stored. the prompt goes through stdin, stdout
-is read line by line and fed to a parser that updates `live`, a timer kills the tree after
-`turn_timeout_minutes`.
+CLI participants run as child processes in the project or authorized worktree. Prompts go to stdin only.
+On Windows, `procs.check_args` rejects shell metacharacters in arguments to batch shims. Saved model, effort
+and session identifiers are checked again before use. Session IDs must fully match `\w[\w.:-]{0,199}`.
+The server parses output line by line for live activity and enforces the turn timer.
 
-**Claude** (`ask_claude`): `claude -p --output-format stream-json --verbose --include-partial-messages
---permission-mode dontAsk --allowedTools "Read Grep Glob Bash(git log:*) Bash(git show:*) Bash(git diff:*)
-Bash(git status:*)[ WebSearch WebFetch]" --disallowedTools "Edit Write NotebookEdit" [--model M] [--effort E]
-[--resume <session_id>]`. Live: `stream_event` text deltas, `tool_use` blocks as activity, `rate_limit_event`.
-After the reply: `system/init` → the model; `result` → the answer, `session_id`, context use and window.
+**Claude** uses structured stream output, `--permission-mode dontAsk`, `--setting-sources user` and
+`--strict-mcp-config`. `--tools` restricts the built-in set. `--allowedTools` grants Read, Grep and Glob,
+the four exact commands in `runners.GIT_READS`, and optionally WebSearch and WebFetch. PowerShell and
+NotebookEdit are disabled. Editing tools are reserved for authorized work. The CLI's own policy, trusted
+user settings and operating system remain part of the boundary. See the [permission rules](https://code.claude.com/docs/en/permissions)
+and [CLI flags](https://code.claude.com/docs/en/cli-reference).
 
 **Codex** (`ask_codex`): `codex [--search] exec --json --skip-git-repo-check -o <file> [-m M]
 [-c model_reasoning_effort=E] [--image=<file>…] -s read-only -`; later turns `codex [--search] exec resume
@@ -138,29 +174,81 @@ After the reply: `system/init` → the model; `result` → the answer, `session_
 reasoning, web searches, the message). The answer is the `-o` file; context, model and limits come from the
 session file `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-*-<thread_id>.jsonl`.
 
-**Other CLIs** (`ask_generic`), defined in `custom_agents`: `{id, name, argv, prompt: stdin|arg,
-output: text|json:<field.path>, model_flag?, effort_flag?, resume_args?, session_field?, verified}`. With
-`resume_args` (flags and `{session}`) and `session_field` (a field of the JSON answer, value checked against
-`^[\w.:-]{1,200}$`) the CLI continues its session like Claude and Codex; otherwise the whole chat is sent each
-time. Plain-text output is shown live. Tablerond cannot restrict what such a CLI does; the page says so.
-`test_agent` makes one short call in an empty temporary folder and marks a custom CLI `verified`.
+**Other CLIs** use a validated command, stdin and plain text or a JSON field for the reply. A session
+requires both resume arguments and a session field. An old `prompt: arg` entry remains disabled until its
+owner switches it to stdin. A successful real Test call marks a custom CLI verified.
 
-`AGENTS = {"claude": ask_claude, "codex": ask_codex}` is the extension point: tests and `--demo` replace it;
-ids not in it go to `ask_generic`. Runners keep the plain `(chat, prompt)` signature; the seat they answer for
-(`claude~2`) is `procs.current_member()`, set by `Chat.call` in the calling thread. Sessions, settings, usage,
-live output and processes are keyed by seat; discovery, sign-in, quotas and daily limits by CLI.
+`runners.participant` selects a stand-in for every seat in demo mode before consulting `AGENTS` or the
+custom fallback. Test, discovery and sign-in cannot invoke a real participant in demo mode. Simulated
+usage stays in memory. In normal mode `AGENTS` supplies the built-ins and the test extension point.
+Session and live state are per seat, while discovery, sign-in and daily limits are per CLI.
 
 Spend: Claude — `input + cache_creation + output` tokens and `total_cost_usd` of the `result` event; Codex —
 fresh input (`input − cached`) plus output tokens of `turn.completed`, no price.
 
+## Direct API participants
+
+The [catalog](API_PROVIDERS.md) defines eligible endpoints. Each profile binds a random ID to a provider,
+model and optional resource. These fields cannot change on edit. The service receives the selected text
+prompt only. API profiles never enter CLI discovery, use stored CLI session IDs, receive image paths or
+become work-mode candidates. No API response is interpreted as a tool invocation. Replies are non-streaming.
+
+- **Authorization.** Rules live under the profile in private storage. Scope binds a canonical directory
+  path and its filesystem identity to the profile's destination. Each edit rotates a revision. The default
+  `chat` grant lives in memory until stop or restart and does not transfer to forks. `free` skips prompts
+  for that profile in that project. `ask` shows the exact filtered request, including summaries and
+  verdicts, before reservation. Approval tokens are random, in memory and single use. Each parallel seat
+  has its own token. Denying a request costs no call. A stale selection cannot fall back to a different CLI.
+  The registry is checked under its file lock at reservation and again after connecting, before sending.
+  No file lock is held during the network exchange. Chat files cannot grant permission.
+- **Materials.** Default API context is discussion text. The attachments switch controls text files and
+  downloaded pages. The Git switch controls patch files, commit notices and work messages. Shortened
+  names keep the extension. Conflicting metadata and ambiguous legacy names require both grants. Images and CLI
+  image paths stay out of API requests. Text quoting earlier content is still text. These controls cannot
+  redact an earlier response or recall an already submitted request.
+- **Credentials.** Profile metadata and chat exports exclude credentials and vault tickets. The key is
+  bound to the data root, profile ID, model, resource and actual endpoint. Keys are session-only by default.
+  [Windows DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata)
+  protects the opt-in ciphertext under the current user with destination-specific entropy. On macOS
+  [Keychain](https://developer.apple.com/documentation/security/item-attribute-keys-and-values) holds a generic
+  password. Linux uses [secret-tool](https://manpages.debian.org/testing/libsecret-tools/secret-tool.1.en.html)
+  through pipes. Both external stores use a fresh random slot on replacement. JSON contains only the
+  reference. Failure before commit rolls back a new slot. After commit the old slot is removed. If external
+  cleanup fails, the UI warns the owner. OS vault and filesystem commits cannot be atomic together.
+  A crash between them can leave an orphan in the system store. No plaintext fallback is allowed.
+  Unavailable keys stay locked. Demo mode never uses these backends. Processes running as the same
+  OS user remain inside the trust boundary.
+- **Transport.** The Python server alone contacts providers. URL templates accept a validated DNS label,
+  account ID or region where needed. Only Google model requests interpolate a restricted model identifier
+  in the path. HTTPS uses the verified connection shared with web attachments. Only two fixed loopback
+  destinations use HTTP without credentials. A request never follows redirects, reads proxy settings,
+  retries or invokes a CLI. The response is limited to 4 MB and decoded answer to 1 MB. Up to 16 workers
+  run concurrently. Cancellation interrupts the socket and detaches the caller, retaining the slot until
+  the worker exits. The deadline is the turn timeout capped at ten minutes. Connection setup has up to
+  ten seconds. Cancellation cannot recall data already sent.
+- **Accounting.** Profiles share a locked daily ledger across seats, chats and processes using the same
+  data folder. Every attempt including a Test reserves a call before network I/O. Tests allow at most
+  512 output tokens. Rates are USD per million tokens with six decimal places, accounted in integer
+  picodollars. The reservation assumes one input token per UTF-8 byte plus 256 tokens for framing, and
+  the full output allowance. The chat tracks concurrent pending API reservations under its condition
+  lock. A USD chat budget requires input and output prices for cloud profiles. Provider token counts
+  replace estimates when available. Pre-send failures and selected explicit HTTP rejections release the
+  money reservation. Unknown outcomes keep the estimate. A missing or malformed ledger record prevents
+  dispatch. This is a local estimate, with no guaranteed relationship to the provider's final invoice.
+
 ## Attachments
 
-`save_attachments` stores them in `<chat>/attachments/`: text up to 300 KB; project files (`{kind: "file",
-path}`) — inside the project, not in the chat folder, up to 300 KB, no NUL bytes; PNG, JPEG, GIF or WebP up to 5 MB
-(checked by magic bytes); web pages fetched with `urllib` — http/https only, no proxies, and the connection
-itself is made by `_public_socket`, which resolves the name once, refuses unless every address is public
-(`ipaddress.is_global`) and connects only to those addresses (no DNS rebinding between check and connect), also
-after each redirect; 20 s timeout, 3 MB read, HTML reduced to text.
+Validate input in `prepare_attachments` before assigning a new chat folder or taking a room lock.
+`store_attachments` creates unique files under `<chat>/attachments/`. `read_attachment` rechecks the
+single filename, real directories, file type and size on prompt construction, download and fork.
+Only recorded files are served. A project-file request includes the originating project ID and a
+relative path. Data limits are 300 KB for text and 5 MB for images. A runner receives temporary copies
+of checked images in private storage so a later lookup cannot follow a substituted project path.
+
+Web attachments use direct HTTP or certificate-verified HTTPS connections. The connection resolves and
+checks its own numeric addresses before connecting. No proxy is used. Each redirect closes the previous
+response without draining its body and rechecks the destination. There are at most five redirects,
+a 3 MB limit on final bodies and a 20-second deadline across the batch. DNS workers are bounded.
 
 ## Git
 
@@ -173,25 +261,31 @@ dot-folders and build output).
 
 ## Work mode
 
-Off unless `work_mode` is true in the settings (a switch on the page, with a confirmation). **Implement** →
-`Chat.start_work(seat, note)`: only a Claude or Codex seat of the chat, one change set at a time. `work.create`
-adds a worktree on a new branch `tablerond/<chat>[-n]` from the project's `HEAD`, in `data/worktrees/` (outside the
-project, so it never shows in its `git status`). The next turn (kind `work`) is stateless — the whole chat, the
-`work` note and the user's instructions — and runs with `procs.current_workdir()` set:
+Disabled by default. Only an explicit request for a built-in seat creates an in-memory, single-use grant.
+The server creates a fresh directory under `data/worktrees/` and a branch named `tablerond/<chat>[-n]`
+from the project root's HEAD. The data folder must be outside the project. A private record binds the
+random directory, filesystem identity, project, chat, branch, base, participant, Git directory pointer
+and common repository. These are checked against Git's worktree inventory before privileged operations.
+Restored jobs have no grant. A restored queue cannot select a work turn.
 
-- Claude: `--allowedTools` gains `Edit Write MultiEdit`, still `--permission-mode dontAsk` and no Bash beyond git
-  reads; `cwd` is the worktree; no `--resume` (Claude keeps sessions per folder) and the session is not stored.
-- Codex: `-s workspace-write` (writes in `cwd` only, no network), `cwd` is the worktree, a fresh thread not stored.
+The work turn is stateless. Claude gains editing tools and Codex uses a fresh `workspace-write` session.
+Their working directory comes from the verified registration. Normal discussion sessions are preserved.
 
-After the turn `work.diff` stages everything in the worktree (`git add -A`) and diffs against the base; the diff
-becomes `work.diff` on the reply (kind `work`), `state.work` turns `ready` and the chat pauses. No change →
-`empty`, the branch is removed. A stop or a restart in the middle also leaves `ready`. `resolve_work`:
+After staging changes, `git write-tree` identifies the immutable snapshot. The server checks Git results
+and looks for ignored or unstaged leftovers, hidden index entries and nested repositories. Gitlink changes
+require manual review. A genuinely empty copy can be cleaned up. A failed operation
+keeps the work for inspection. The chat contains a bounded excerpt. The API provides the complete binary
+patch and a digest over the registration token, base, tree and patch. The confirmation dialog shows the
+full comparison. A decision must match both the in-memory review and a fresh comparison.
 
-- `keep` — commit on the branch (the user's Git identity, or a neutral one if none is set), remove the worktree;
-- `apply` — `git apply` the binary diff to the working folder (atomic), remove worktree and branch;
-- `drop` — remove worktree and branch. Deleting a chat drops its changes; a fork does not take them.
+- **Keep** writes a commit from the reviewed tree and conditionally updates the expected branch.
+- **Apply** passes the reviewed bytes to `git apply` with explicit path prefixes and stripping depth.
+- **Drop** removes the authorized copy. Discarding an interrupted job needs a separate current token.
 
-`state.work`: `{branch, path, base, by, note, status: running|ready|empty|kept|applied|dropped, stat, t}`.
+Only Git removes worktrees. A moved branch, a failed cleanup or an ownership mismatch never triggers a
+recursive filesystem fallback. Branch deletion checks the original commit. A restart invalidates pending
+approvals. `refresh` rebuilds a comparison before acceptance. A legacy or unregistered worktree remains
+untouched. Deleting a chat with ready changes also requires its review token.
 
 ## Tasks
 
@@ -214,53 +308,63 @@ after 15 minutes; when it ends the status is checked again.
 
 ## HTTP
 
-Listens on `127.0.0.1` only. Every request must carry `Host: 127.0.0.1:<port>` or `localhost:<port>` (defeats DNS
-rebinding); POST with a foreign `Origin` → 403; bodies over 48 MB are refused.
+The server accepts IPv4 loopback only. Host must uniquely match its address and port. A supplied Origin
+must match that Host. At most 32 connections get handlers. A 10-second input deadline covers request
+headers and the body. POST accepts JSON with one nonnegative length of at most 48 MB, without transfer encoding.
 
-**Run key** (`access.py`): `__main__` makes a random key per run and stores it, with a forwarding page
-`open-<port>.html`, in the data folder (mode 0600 on POSIX). `--open` opens that file, which redirects to
-`/?k=<key>` — so the key is never on a process command line; the server answers `303 → /` with the cookie
-`tablerond_<port>` (HttpOnly, SameSite=Strict, 30 days). Every other request needs that cookie (compared in
-constant time), except `/icon.svg` and `/api/hello` (`{"app": "tablerond"}`, used by a second launcher to find a
-running server, which then opens the same forwarding file). Without it: `/` gets a short lock page, everything
-else `403 {"error": "locked"}`; the page then says it was restarted. The files are removed on a normal exit. The page has a strict
-Content-Security-Policy (`'self'` only; images also `data:`).
+A launch file in the data folder passes a per-run key in a URL fragment and a separate HMAC for static
+resources in the query. A valid launch serves HTML directly and sets an HttpOnly, SameSite=Strict cookie
+for the static UI. The fragment and query are immediately removed from the address bar. The tab keeps its
+key in sessionStorage for reloads. Every private API request also needs an independent HMAC derived from
+the key in `X-Tablerond-Key`. A service on another port can receive the cookie but lacks the API proof.
+The page uses same-origin fetch without redirects and blob URLs for attachments and downloads. Before
+private API calls it challenges the current instance with a fresh nonce. Concurrent requests can share
+an in-flight challenge. A second launcher checks a signed response and refuses to reuse a different mode. Static resources have a local
+content security policy. The self-contained HTML export escapes attributes and restricts scripts, forms,
+base URLs and external loads in the document itself.
 
 | Request | Answer / action |
 | --- | --- |
-| `GET /?k=<key>` | Sets the run cookie, `303 → /`. |
-| `GET /api/hello` | `{"app": "tablerond"}`, no key needed. |
-| `GET /`, `/i18n.js`, `/app.js`, `/features.js`, `/app.css`, `/icon.svg` | The page. |
-| `GET /api/meta` | Version, language, platform, participants (`order`, info, limits, calls today), defaults, Gemini preset. |
+| `GET /?open=<page proof>` | Serves the page and sets the static UI cookie. |
+| `GET /api/hello` | Public identifier. A valid challenge also returns a mode-bound proof. |
+| `GET /`, `/i18n.js`, `/session.js`, `/app.js`, `/features.js`, `/providers.js`, `/app.css`, `/icon.svg` | The page and assets. The icon is public. |
+| `GET /api/meta` | Version, demo flag, language, platform, participants, defaults, Gemini CLI preset, public API profiles and endpoint catalog. |
+| `GET /api/drafts`, `POST /api/drafts {key, text, migrate?}` | Private draft retrieval, update and migration. |
+| `GET /api/locale?lang=<tag>`, `GET /api/guide?lang=<tag>` | UI pack or offline guide. |
 | `GET /api/tree` | `{rev, projects: [{id, path, name, exists, chats: [{key, title, updated, count, mode, usd, tokens, forked, status, busy}]}]}`. |
 | `GET /api/poll?chat=<key>&since=N` | `{rev, agents_rev, quotas, auth, logins, scanning, chat?}`; `chat` = state, `live`, `messages[N:]`. |
 | `GET /api/search?q=…[&project=id]` | `{hits: [{key, title, project, id, who, t, snippet}]}`. |
-| `GET /api/export?chat=<key>&fmt=md\|json\|html\|summary\|verdict` | The file as a download (`html`: one self-contained page). |
+| `GET /api/export?chat=<key>&fmt=md\|json\|html\|summary\|verdict\|work` | Download. Work requires the current `review` digest. |
 | `GET /api/git?project=id` | `{repo, current, branches, commits, dirty}`. |
 | `GET /api/files?project=id&q=…` | `{files}`: up to 200 paths. |
 | `GET /api/tasks?chat=<key>` | `{tasks, plan_exists, gh}` from the latest summary. |
 | `GET /api/file?chat=<key>&f=attachments/…` | An attachment of the chat. |
 | `POST /api/projects/add {path}`, `/remove {id}` | The project list (removing keeps files). |
 | `POST /api/pick-folder {title}` | Native folder dialog (tkinter in a child process) → `{path}`. |
-| `POST /api/chats/new {project, topic, lang, mode, members, first, max_run, web, brief, agents, attachments, roles?, budget?, changes?: {base, head}}` | → `{chat: key}`. |
+| `POST /api/chats/new {project, topic, lang, mode, members, api_consent?, first, max_run, web, brief, agents, attachments, roles?, budget?, changes?: {base, head}}` | → `{chat: key}`. |
 | `POST /api/chat/say {chat, text, attachments}` | User message; continues a stopped chat. |
 | `POST /api/chat/pause`, `/resume`, `/stop {chat}` | Controls. |
-| `POST /api/chat/ask {chat, agent}`, `/redo {chat, id}`, `/summary {chat, agent?}`, `/verdict {chat, agent}`, `/pin {chat, id}` | Queue a turn, answer again, summary, arbiter verdict, pin/unpin. |
-| `POST /api/chat/fork {chat, id}`, `/rename {chat, title}`, `/delete {chat}` | Fork → `{chat}`; rename; move to `.trash`. |
-| `POST /api/chat/work {chat, agent, note?}`, `/work/resolve {chat, action: keep\|apply\|drop}` | Work mode. |
+| `POST /api/chat/ask {chat, agent}`, `/redo {chat, id}`, `/summary {chat, agent?}`, `/verdict {chat, agent, consent?}`, `/pin {chat, id}` | Queue a turn, answer again, summary, arbiter verdict, pin/unpin. |
+| `POST /api/chat/fork {chat, id}`, `/rename {chat, title}`, `/delete {chat, review?}` | Fork, rename or move to trash. |
+| `POST /api/chat/work {chat, agent, note?}`, `/work/resolve {chat, action: refresh\|keep\|apply\|drop, review?}` | Work mode. |
 | `POST /api/chat/plan {chat, tasks, overwrite?}`, `/issues {chat, tasks}` | `PLAN.md` → `{path}`; GitHub issues → `{issues}`. |
 | `POST /api/chat/settings {chat, agents?, max_run?, mode?, web?, brief?, budget?, roles?}` | Chat settings, from the next reply. |
 | `POST /api/defaults {agents?, first?, max_run?, mode?, members?, web?, brief?}` | Defaults for new chats. |
-| `POST /api/agents/custom {name, command, prompt, output, model_flag, resume?, session_field?}` or `{op: "remove", id}` | Other CLIs. |
+| `POST /api/agents/api` | Add or edit a profile, lock it or remove it. Only this route accepts provider credentials and the `remember` flag. Body limit 16 KiB. |
+| `POST /api/agents/access {project, id, revision, level, attachments, git}` | Change sharing rules for one project and profile. |
+| `POST /api/chat/review-api {chat, token, action}` | Preview, approve or deny one prepared request. |
+| `POST /api/chat/allow-api {chat, ids, consent}` | Approve the exact set of profiles in a restored chat. No turn is started. |
+| `POST /api/agents/custom {name, command, prompt: stdin, output, model_flag, resume?, session_field?}` or `{op: remove\|stdin, id}` | Other CLIs. |
 | `POST /api/agents/test {agent}`, `/api/agents/limit {agent, limit}` | One short test call; daily limit. |
 | `POST /api/rescan`; `/api/auth/login`, `/input`, `/cancel`, `/check {agent}` | Discovery and sign-in. |
 
-Model and effort values must match `^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$`; flags of other CLIs must look like `-m`
+CLI model and effort values must match `^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$`; flags of other CLIs must look like `-m`
 or `--model`, so nothing else can be smuggled into a command line.
 
 The page polls `/api/poll` every 1.2 s (0.7 s while someone is answering, 5 s in a background tab), appends new
 messages, re-renders the participants panel only when its data change and never while one of its fields has
-focus. Drafts and small preferences live in `localStorage`. Notifications: on every tree refresh a chat that went
+focus. Only small preferences use localStorage. Pending attachments are scoped by form and project.
+On every tree refresh a chat that went
 from running to paused or stopped is announced while the tab is hidden (Notification API if allowed, a short
 WebAudio beep).
 
@@ -275,3 +379,25 @@ Claude's stream and Codex's session file; seats and roles, budget, context reset
 rename, delete, HTML export, tasks and `PLAN.md`, project files kept inside the project, Git changes and bad
 revisions, commits since the last run, a custom CLI with sessions; work mode off by default, work in a
 worktree outside the project, apply, keep, drop, delete, no-change and who may work. Git tests are skipped when git is missing.
+
+Security tests cover malformed histories, file and directory links, interrupted jobs, stale approvals,
+failed Git operations, binary patches, concurrent quota reservations, loopback authentication, draft
+migration and mocked downloads. Run `node tests/test_web.cjs` to test the page scripts offline, including
+a changed server, API consent, price display and file-selection callbacks that complete after switching projects.
+`tests/test_providers.py` exercises the catalog with synthetic responses, isolated profiles, concurrent
+reservations and an actual loopback stand-in. No provider account is used.
+
+
+## Portable releases
+
+Run `python tools/package.py <new-directory>` from a clean checkout. It reads the committed Git tree,
+selects only runtime files, documentation, license and launchers, and creates two ZIPs, a Linux tarball
+and `SHA256SUMS.txt`. The macOS ZIP also offers the shell launcher as an executable Finder command.
+Users need Python 3.11 or later. No interpreter, local configuration or credentials are bundled.
+
+Before publication, run **Check release packages** against the exact commit. The manual workflow
+has read-only repository access. It extracts the native archive on each hosted OS, checks the launcher
+version, serves the unpacked demo, loads each guide and exercises native key storage with a temporary
+credential. It also runs the offline Python and JavaScript suites. For a local smoke test use
+`python -I tools/check_package.py <unpacked-folder>`. Reserve `--vault` for disposable test accounts.
+Compare the downloaded archives with the published SHA-256 file.

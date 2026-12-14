@@ -6,16 +6,18 @@ from __future__ import annotations
 import base64
 import html.parser
 import http.client
-import ipaddress
 import re
-import socket
-import ssl
+import secrets
+import tempfile
+import threading
 import time
-import urllib.request
+from contextlib import closing, contextmanager
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urljoin, urlsplit
 
-from .config import MAX_IMAGE, MAX_TEXT_ATTACHMENT, VERSION
+from . import safeio
+from .network import public_addresses, public_connection, remaining, interrupt
+from .config import MAX_IMAGE, MAX_TEXT_ATTACHMENT, VERSION, storage
 from .repo import read_project_file
 
 
@@ -56,112 +58,86 @@ def html_to_text(markup: str) -> tuple[str, str]:
     return parser.title.strip(), text
 
 
-def check_public_host(host: str | None) -> None:
-    """Only public addresses: a page fetch must never reach this computer or the local network."""
-    if not host:
-        raise ValueError("bad URL")
+PAGE_TIMEOUT = 20
+PAGE_BYTES = 3_000_000
+MAX_REDIRECTS = 5
+
+
+def _download(url: str, deadline: float):
+    for _ in range(MAX_REDIRECTS + 1):
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username is not None:
+            raise ValueError("only http and https links without credentials can be attached")
+        public_addresses(parsed.hostname, None, deadline)
+        with closing(public_connection(parsed, deadline)) as conn:
+            # One deadline for DNS, connection, headers, bodies and all redirects, including slow trickles.
+            timer = threading.Timer(remaining(deadline), interrupt, args=(conn.sock,))
+            timer.daemon = True
+            timer.start()
+            try:
+                target = parsed.path or "/"
+                if parsed.query:
+                    target += "?" + parsed.query
+                conn.request("GET", quote(target, safe="/%?=&;:+,@!$'()*~-"),
+                             headers={"User-Agent": f"Tablerond/{VERSION}", "Accept": "text/html,text/plain,*/*",
+                                      "Connection": "close"})
+                with conn.getresponse() as response:
+                    if response.status in (301, 302, 303, 307, 308):
+                        location = response.headers.get("Location")
+                        if not location:
+                            raise ValueError("missing redirect URL")
+                        url = urljoin(url, location)
+                        # Close without draining a potentially unbounded intermediate response.
+                        continue
+                    if not 200 <= response.status < 300:
+                        raise ValueError(f"HTTP {response.status}")
+                    data = response.read(PAGE_BYTES + 1)
+                    remaining(deadline)
+                    if len(data) > PAGE_BYTES:
+                        raise ValueError("page too large")
+                    return parsed.hostname, response.headers, data
+            finally:
+                timer.cancel()
+    raise ValueError("too many redirects")
+
+
+def fetch_page(url: str, *, deadline: float | None = None) -> tuple[str, str]:
     try:
-        infos = socket.getaddrinfo(host, None)
-    except OSError:
-        raise ValueError(f"cannot resolve {host}")
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-            raise ValueError("only public web addresses can be attached")
-
-
-def _public_socket(host: str, port: int, timeout) -> socket.socket:
-    """Connect only to an address that was checked: resolving once for the check and again for the connection
-    would let a DNS name answer a public address first and 127.0.0.1 second (DNS rebinding)."""
-    infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0].split("%")[0]).is_global:
-            raise ValueError("only public web addresses can be attached")
-    error: OSError | None = None
-    for family, kind, proto, _, address in infos:
-        sock = socket.socket(family, kind, proto)
-        try:
-            sock.settimeout(timeout if isinstance(timeout, (int, float)) else 20)
-            sock.connect(address)
-            return sock
-        except OSError as e:
-            sock.close()
-            error = e
-    raise error or OSError(f"cannot connect to {host}")
-
-
-class _PublicHTTP(http.client.HTTPConnection):
-    def connect(self):
-        self.sock = _public_socket(self.host, self.port, self.timeout)
-
-
-class _PublicHTTPS(http.client.HTTPSConnection):
-    def connect(self):
-        self.sock = self._context.wrap_socket(_public_socket(self.host, self.port, self.timeout),
-                                              server_hostname=self.host)
-
-
-class _PublicHTTPHandler(urllib.request.HTTPHandler):
-    def http_open(self, req):
-        return self.do_open(_PublicHTTP, req)
-
-
-class _PublicHTTPSHandler(urllib.request.HTTPSHandler):
-    def https_open(self, req):
-        return self.do_open(_PublicHTTPS, req, context=ssl.create_default_context())
-
-
-class _SafeRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        target = urlparse(newurl)
-        if target.scheme not in ("http", "https"):
-            raise ValueError("bad redirect")
-        check_public_host(target.hostname)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
-def fetch_page(url: str) -> tuple[str, str]:
-    parsed = urlparse(url.strip())
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError("only http and https links can be attached")
-    check_public_host(parsed.hostname)
-    # no proxies (a proxy on this computer would be a way around the check); every connection is checked
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _PublicHTTPHandler, _PublicHTTPSHandler,
-                                         _SafeRedirect)
-    req = urllib.request.Request(url.strip(), headers={"User-Agent": f"Tablerond/{VERSION}", "Accept": "text/html,text/plain,*/*"})
+        host, headers, data = _download(url.strip(), deadline if deadline is not None else time.monotonic() + PAGE_TIMEOUT)
+    except (OSError, ValueError, http.client.HTTPException) as error:
+        raise ValueError(f"cannot fetch the page: {error}") from error
     try:
-        with opener.open(req, timeout=20) as r:
-            kind = r.headers.get("Content-Type", "")
-            data = r.read(3_000_000)
-            charset = r.headers.get_content_charset() or "utf-8"
-    except (OSError, ValueError) as error:
-        raise ValueError(f"cannot fetch the page: {error}")
-    try:
-        text = data.decode(charset, "replace")
-    except LookupError:  # an unknown charset named by the server
+        text = data.decode(headers.get_content_charset() or "utf-8", "replace")
+    except (LookupError, UnicodeError):
         text = data.decode("utf-8", "replace")
     title = ""
-    if "html" in kind or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
+    if "html" in headers.get_content_type() or text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
         title, text = html_to_text(text)
-    return title or parsed.hostname or "page", text[:MAX_TEXT_ATTACHMENT]
+    return title or host, text[:MAX_TEXT_ATTACHMENT]
 
 
 def safe_name(name: str, default: str = "file") -> str:
-    name = re.sub(r"[^\w.\- ]+", "_", Path(str(name)).name).strip(" ._")[:60]
-    return name or default
+    name = re.sub(r"[^\w.\- ]+", "_", Path(str(name)).name).lstrip(" ").rstrip(" .")
+    if len(name) <= 60:
+        return name or default
+    # Keep the actual extension. A cut through the stem must never turn a .txt into a .diff.
+    suffix = Path(name).suffix
+    if len(suffix) > 16:
+        suffix = ""
+    return name[:59 - len(suffix)] + "-" + suffix
 
 
 IMAGE_MAGIC = {b"\x89PNG": ".png", b"\xff\xd8\xff": ".jpg", b"GIF8": ".gif", b"RIFF": ".webp"}
 
 
-def save_attachments(folder: Path, raw, project: Path | None = None) -> list[dict]:
-    """Validate and store attachments in <chat>/attachments/; returns their records for the message."""
+def prepare_attachments(raw, project: Path | None = None) -> list[tuple[dict, bytes]]:
+    """Only materialize files after all inputs have passed validation, outside the room lock."""
     if not raw:
         return []
     if not isinstance(raw, list) or len(raw) > 8:
         raise ValueError("at most 8 attachments")
-    target = folder / "attachments"
-    target.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%H%M%S")
+    deadline = time.monotonic() + PAGE_TIMEOUT
+    stamp = time.strftime("%H%M%S") + "-" + secrets.token_hex(6)
     out = []
     for i, a in enumerate(raw):
         if not isinstance(a, dict):
@@ -171,7 +147,8 @@ def save_attachments(folder: Path, raw, project: Path | None = None) -> list[dic
             data = str(a.get("content", "")).encode("utf-8")
             if len(data) > MAX_TEXT_ATTACHMENT:
                 raise ValueError(f"{a.get('name')}: text attachments are limited to 300 KB")
-            name, record = safe_name(a.get("name"), "note.txt"), {}
+            name = safe_name(a.get("name"), "note.txt")
+            record = {"extension_preserved": True}
         elif kind == "image":
             try:
                 data = base64.b64decode(str(a.get("data", "")).split(",")[-1], validate=True)
@@ -189,12 +166,59 @@ def save_attachments(folder: Path, raw, project: Path | None = None) -> list[dic
             name, record = safe_name(rel.replace("/", "__"), "file.txt"), {"path": rel}
         elif kind == "url":
             url = str(a.get("url", ""))
-            title, text = fetch_page(url)
-            data = f"{url}\n\n{text}".encode("utf-8")
+            title, text = fetch_page(url, deadline=deadline)
+            data = f"{url}\n\n{text}".encode("utf-8")[:MAX_TEXT_ATTACHMENT].decode("utf-8", "ignore").encode("utf-8")
             name, kind, record = safe_name(title, "page")[:50] + ".txt", "page", {"url": url}
         else:
             raise ValueError("bad attachment kind")
-        path = target / f"{stamp}-{i + 1}-{name}"
-        path.write_bytes(data)
-        out.append(dict(record, name=name, kind=kind, file=f"attachments/{path.name}", size=len(data)))
+        file = f"attachments/{stamp}-{i + 1}-{name}"
+        out.append((dict(record, name=name, kind=kind, file=file, size=len(data)), data))
     return out
+
+
+def attachment_path(folder: Path, rel: str) -> Path:
+    if not isinstance(rel, str) or not rel.startswith("attachments/"):
+        raise ValueError("bad attachment path")
+    return folder / "attachments" / safeio.component(rel[len("attachments/"):])
+
+
+def read_attachment(folder: Path, project: Path, record: dict) -> tuple[Path, bytes]:
+    """The same boundary applies to restored messages, forks, downloads and prompts."""
+    path = attachment_path(folder, record.get("file"))
+    image = record.get("kind") == "image"
+    data = safeio.read_bytes(path, MAX_IMAGE if image else MAX_TEXT_ATTACHMENT, root=project)
+    if image and not any(data.startswith(magic) and path.suffix.lower() == ext for magic, ext in IMAGE_MAGIC.items()):
+        raise ValueError("invalid image attachment")
+    return path, data
+
+
+@contextmanager
+def prompt_images(folder: Path, project: Path, images: list[str], prompt: str):
+    """CLI image arguments are opened later by a different process. Hand it private, checked copies."""
+    if not images:
+        yield prompt, []
+        return
+    with tempfile.TemporaryDirectory(prefix="images-", dir=safeio.directory(storage(), create=True)) as tmp:
+        copies = []
+        for original in dict.fromkeys(images):
+            rel = Path(original).relative_to(folder).as_posix()
+            path, data = read_attachment(folder, project, {"file": rel, "kind": "image"})
+            dest = Path(tmp) / path.name
+            safeio.write_bytes(dest, data, root=Path(tmp), replace=False)
+            copies.append(str(dest))
+            prompt = prompt.replace(original, str(dest))
+        yield prompt, copies
+
+
+def store_attachments(folder: Path, prepared: list[tuple[dict, bytes]], project: Path | None = None) -> list[dict]:
+    if prepared:
+        root = project if project is not None else folder
+        safeio.directory(folder / "attachments", root=root, create=True)
+        for record, data in prepared:
+            path = attachment_path(folder, record["file"])
+            safeio.write_bytes(path, data, root=root, replace=False)
+    return [record for record, _ in prepared]
+
+
+def save_attachments(folder: Path, raw, project: Path | None = None) -> list[dict]:
+    return store_attachments(folder, prepare_attachments(raw, project), project)

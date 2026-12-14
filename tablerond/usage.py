@@ -7,9 +7,10 @@ import json
 import os
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
-from . import config
+from . import config, safeio
 from .config import BUILTIN, CFG, write_json
 
 
@@ -29,27 +30,39 @@ def usage_path() -> Path | None:
 
 def calls_today(who: str) -> int:
     path = usage_path()
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path and path.exists() else {}
-    except (OSError, ValueError):
-        data = {}
-    return int((data.get(time.strftime("%Y-%m-%d")) or {}).get(who, 0))
-
-
-def count_call(who: str) -> None:
-    path = usage_path()
-    if not path:
-        return
     with USAGE_LOCK:
-        try:
-            data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-        except (OSError, ValueError):
-            data = {}
+        return _counts(path, time.strftime("%Y-%m-%d")).get(who, 0)
+
+
+def _counts(path: Path | None, today: str) -> dict:
+    if path is None or CFG.get("demo"):
+        return CFG.setdefault("_simulated_calls", {}).setdefault(today, {})
+    try:
+        data = json.loads(safeio.read_bytes(path, 1_000_000))
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict) or not isinstance(data.get(today, {}), dict):
+        raise ValueError("invalid daily call counts")
+    counts = data.get(today, {})
+    if any(type(n) is not int or n < 0 for n in counts.values()):
+        raise ValueError("invalid daily call counts")
+    return counts
+
+
+def reserve_call(who: str) -> bool:
+    """All seats and all chats reserve against one CLI counter before dispatch."""
+    path = usage_path()
+    lock = safeio.data_lock(path.with_suffix(".lock")) if path is not None and not CFG.get("demo") else nullcontext()
+    with USAGE_LOCK, lock:
         today = time.strftime("%Y-%m-%d")
-        data = {today: data.get(today, {})}  # keep only today
-        data[today][who] = data[today].get(who, 0) + 1
-        path.parent.mkdir(parents=True, exist_ok=True)
-        write_json(path, data)
+        counts = _counts(path, today)
+        used, limit = counts.get(who, 0), limit_of(who)
+        if limit and used >= limit:
+            return False
+        counts[who] = used + 1
+        if path is not None and not CFG.get("demo"):
+            write_json(path, {today: counts})
+        return True
 
 
 def limit_of(who: str) -> int:

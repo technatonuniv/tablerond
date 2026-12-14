@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.8.0 — 2026-12-14
+
+- Optionally remember API keys with Windows DPAPI, macOS Keychain or Linux Secret Service. Session-only
+  entry remains the default. Clearing a key also removes its saved reference.
+- Give each API profile separate project permissions. Choose per-request review, confirmation per active
+  chat or free discussion. Direct attachment and Git sharing are separate options, both off by default.
+- Provide 18 locale packs for 17 languages, separate discussion and interface choices, right-to-left layouts
+  and an offline guide in every language.
+- Group advanced controls, simplify the new-chat form, label icon buttons and restore access to the
+  participant drawer on small screens.
+- Keep patch permissions intact when shortening filenames. Check the current access rules again after
+  connecting. Limit memory use when reading long discussions and isolate damaged chat files.
+- Ship portable Python packages for Windows, macOS and Linux with SHA-256 checksums.
+
+### API connections (0.7.0 development work included in 0.8.0)
+
+- Add [direct API participants](docs/API_PROVIDERS.md) alongside CLI seats, with 38 connection presets
+  including regional endpoints, Kimi, GLM, Qwen, hosted model gateways, Ollama and LM Studio.
+- Add a bilingual profile editor, per-run key entry and clearing, explicit sharing prompts, text-only turns
+  and a short test. Restored chats and forks require fresh permission. Demo mode never calls a model.
+- Reserve daily calls and estimated costs across chats and processes. Include API turns in chat budgets
+  and display sub-cent amounts. Stop waiting on cancelled API requests even during blocked socket reads.
+
+### Security and recovery (0.6.2 development work included in 0.8.0)
+
+- Require separate per-run proofs for static assets and private API requests. Verify the running instance
+  and mode before reopening it. Bound HTTP handlers and input time, and reject ambiguous request lengths.
+- Validate project-supplied histories, reset saved queues, enforce attachment boundaries across prompts,
+  forks and downloads, reject linked files, and harden standalone HTML exports.
+- Bind work permissions to a private Git worktree record. Show the complete comparison before acceptance,
+  reject stale decisions and retain unfinished work on errors. Remove only registered worktrees through Git.
+- Simulate all participants in demo mode. Use stdin for prompts and pause legacy argument-based commands
+  until the owner switches them. Narrow Claude's tool permissions and Git rules.
+- Reserve calls across seats and chats, including summaries and test calls. Enforce the budget before a
+  new round and preserve pending decisions when work cannot start.
+- Keep web downloads outside room locks. Enforce a common deadline and skip intermediate redirect bodies.
+- Move drafts to authenticated portable storage, keep pending files separate per chat or project and
+  prevent late file reads or network responses from crossing those boundaries.
+
 ## 0.6.1 — 2026-12-13
 
 Security review fixes:

@@ -1,6 +1,27 @@
 # Roadmap
 
-Ideas, not commitments; the order is a suggestion.
+The open items below are ideas for future versions.
+
+## Implemented for 0.8.0
+
+OS-protected credential persistence is opt-in. Project-specific API access supports exact request review,
+one approval per active chat and free discussion, with separate switches for attachments and Git data.
+The simplified UI has an offline user guide, localized control messages, separate interface and discussion
+languages and right-to-left layout. Both Chinese scripts are included among 18 locales.
+Portable archives cover Windows, macOS and Linux. A manual release workflow tests the packages and native key storage on all three platforms.
+
+## Implemented for 0.7.0
+
+Direct text API participants can join CLI participants, summarize a chat or act as arbiter. The
+[connection catalog](API_PROVIDERS.md) includes cloud services, regional endpoints, routers and local
+servers. Profiles have per-run credentials and separate daily call and estimated USD limits.
+
+## Implemented for 0.6.2
+
+The security update covers authenticated transfers and drafts, safe history and attachment handling,
+bounded web requests, demo isolation, shared call limits and review-bound Git changes. The test suite
+includes recovery after interruption, stale decisions and failed Git operations. Existing worktrees
+without a local ownership record remain available for manual recovery.
 
 ## Done in 0.6
 
@@ -36,11 +57,13 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 ## Not verified yet
 
+- **Direct APIs** have offline contract tests and a loopback stand-in. Real credentials, model availability,
+  live billing, regional restrictions and real local model servers have not been tested.
+
 - **Other CLIs** (the Gemini preset and custom commands, also with sessions) are covered by tests with a stand-in
   CLI only; no real Gemini or other CLI has been tried. Check on a machine that has one.
 - **GitHub issues** are created through `gh`, tested only up to the confirmation; try on a test repository.
-- **macOS and Linux**: the new code uses only cross-platform calls (`git`, `gh`, `pathlib`); the test suite ran on
-  Windows. Run it on the other systems.
+- **Desktop key stores** need further checks with locked vaults, interactive prompts and different Linux desktops.
 
 ## Needs a decision of the maintainer
 
@@ -56,4 +79,4 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 - Claude and Codex only read the project; changes are made only in work mode, which the user turns on, and only
   in a separate worktree — the working folder changes only when the user applies them.
 - **Stop** stops at once; quota is never spent without the user for longer than `max_run` replies.
-- Standard library only, one process, no cloud, nothing loaded from the internet by the page.
+- Standard library only. The page communicates only with the local server. Cloud participants are optional.

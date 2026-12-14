@@ -10,8 +10,9 @@ import subprocess
 import threading
 from pathlib import Path
 
+from . import safeio
 
-VERSION = "0.6.1"
+VERSION = "0.8.0"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 WEB = HOME / "web"
@@ -48,6 +49,7 @@ SAFE_VALUE = re.compile(r"^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$")  # model / effort 
 SAFE_ID = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
 MAX_TEXT_ATTACHMENT = 300_000
 MAX_IMAGE = 5_000_000
+MAX_CHAT = 128 * 1024 * 1024
 GENERIC_HISTORY_CHARS = 60_000
 
 
@@ -55,12 +57,26 @@ def data_dir(override: str | None = None) -> Path:
     return Path(override or os.environ.get("TABLEROND_HOME") or HOME / "data").expanduser().resolve()
 
 
+def storage() -> Path:
+    return SETTINGS_PATH.parent if SETTINGS_PATH else HOME / "data"
+
+
+def chat_root(project: Path) -> Path:
+    relative = Path(CFG.get("chat_dir") or ".tablerond")
+    if relative.anchor or not relative.parts:
+        raise ValueError("invalid chat directory")
+    for part in relative.parts:
+        if safeio.component(part).casefold() == ".git":
+            raise ValueError("invalid chat directory")
+    return project / relative
+
+
 def load_settings(path: Path) -> dict:
     """Defaults, overridden by the settings file (dict sections merge per key)."""
     cfg = json.loads(json.dumps(DEFAULTS))
     if path.exists():
         try:
-            user = json.loads(path.read_text(encoding="utf-8-sig"))
+            user = json.loads(safeio.read_bytes(path, 4_000_000).decode("utf-8-sig"))
         except (OSError, ValueError):
             user = {}
         for key, value in user.items():
@@ -75,15 +91,14 @@ def save_settings() -> None:
     if not SETTINGS_PATH:
         return
     with SETTINGS_LOCK:
-        SETTINGS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        tmp = SETTINGS_PATH.with_suffix(".tmp")
+        safeio.directory(SETTINGS_PATH.parent, create=True)
         keep = {k: CFG[k] for k in DEFAULTS if k in CFG}
-        tmp.write_text(json.dumps(keep, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, SETTINGS_PATH)
+        write_json(SETTINGS_PATH, keep)
 
 
-def write_json(path: Path, data) -> None:
+def write_json(path: Path, data, *, root: Path | None = None) -> None:
     """Atomic write: a crash never leaves half a file."""
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    encoded = json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
+    if len(encoded) > MAX_CHAT:
+        raise ValueError("data file too large")
+    safeio.write_bytes(path, encoded, root=root)

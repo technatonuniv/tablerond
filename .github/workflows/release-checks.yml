@@ -1,0 +1,65 @@
+name: Check release packages
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Test the client
+        shell: bash
+        run: |
+          for f in web/*.js tests/*.cjs; do node --check "$f"; done
+          node tests/test_web.cjs
+      - name: Build portable archives from this commit
+        run: python tools/package.py packages
+      - name: Test the Windows archive and DPAPI
+        if: runner.os == 'Windows'
+        run: |
+          Expand-Archive -LiteralPath (Get-Item packages/*-Windows.zip).FullName -DestinationPath unpack
+          python -I tools/check_package.py (Get-Item unpack/Tablerond-*).FullName --vault
+      - name: Test the macOS archive with a temporary Keychain
+        if: runner.os == 'macOS'
+        run: |
+          ditto -x -k packages/*-macOS.zip unpack
+          ring="$RUNNER_TEMP/tablerond.keychain-db"
+          original=$(security default-keychain -d user | tr -d '" ')
+          trap 'security default-keychain -d user -s "$original"; security delete-keychain "$ring"' EXIT
+          security create-keychain -p disposable "$ring"
+          security unlock-keychain -p disposable "$ring"
+          security default-keychain -d user -s "$ring"
+          security list-keychains -d user -s "$ring" "$original"
+          python -I tools/check_package.py unpack/Tablerond-* --vault
+      - name: Test the Linux archive with a temporary Secret Service session
+        if: runner.os == 'Linux'
+        run: |
+          mkdir unpack
+          tar -xzf packages/*-Linux.tar.gz -C unpack
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libsecret-tools gnome-keyring dbus-daemon
+          export XDG_RUNTIME_DIR="$(mktemp -d)"
+          dbus-run-session -- bash -eu -c '
+            printf %s disposable | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            gnome-keyring-daemon --start --components=secrets >/dev/null
+            python -I tools/check_package.py unpack/Tablerond-* --vault
+          '
+      - name: Run offline tests
+        if: success() || failure()
+        run: python -m unittest discover -s tests -v

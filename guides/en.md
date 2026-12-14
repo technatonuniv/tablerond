@@ -1,0 +1,78 @@
+# Tablerond user guide
+
+## Your first discussion
+
+1. Choose **Add project**. Pick a folder where Tablerond can save the discussion. For a first try, use an empty folder.
+2. Select **New chat** and write a question. Try “Suggest two ways to organize my notes. Give one advantage of each.”
+3. Select the participants. **Ask all** works with a single model. For a discussion, choose at least two seats.
+4. Review the recipients and press **Start**. You can pause, add context or stop at any time.
+
+Start with `python run.py --demo --open` to try simulated replies without using model quota. File operations and opening attached web pages are real even in the demo.
+
+## Connect a model
+
+A CLI is a program installed on your computer. An API lets Tablerond contact a model directly. Both can take part in one chat.
+
+- For Claude Code or Codex CLI, open the participant's settings and sign in if needed.
+- For an API, choose **Add API**. Select the service and region that issued your key. Enter the exact model ID and check the destination. Paste the key only in the key field.
+- For Ollama or LM Studio, start a trusted local server and enter the local model ID. Check that the server does not forward data to the cloud.
+
+**Remember the key on this computer** uses your operating system's protection. Use it only with a trusted user account. Otherwise the key lasts until the server stops. **Clear key** also removes the saved key. Closing the browser alone leaves the server running.
+
+Saving a profile sends no request. **Test** can cost money. A subscription to a chat app may not include API access.
+
+## Choose what to share
+
+Select **Project access** for an API participant. Check the folder and model. Your choices apply to this profile in this project.
+
+- **Every request** lets you read the exact prompt before each send. Declining sends nothing.
+- **Once per chat** is the default. Confirm again after stopping, forking or restarting.
+- **Free discussion** lets the selected profile reply without asking each time. It still obeys spending limits.
+
+By default, only chat text is shared. Enable files and web pages or Git changes separately. Replies and quoted text may contain information from a file, even if the file itself is excluded. Changing access cannot recall data already sent.
+
+## Guide the conversation
+
+**Discussion** lets participants respond to one another. **Blind round** gets separate opinions first, then starts the debate. **Ask all** keeps answers independent.
+
+Use **Roles and seats** to give someone a role or add a second seat. Write `@Codex` to address one participant. **Pause** lets current replies finish. **Stop** interrupts the discussion and keeps its history.
+
+Ask for a **Summary** to collect decisions and next steps. An **Arbiter** can review a disagreement. Check who will receive the conversation.
+
+## Share materials
+
+Attach a text file, choose a project file, add a web page or select Git changes. Review your selection before sending. Keep passwords and private keys out of messages and attachments.
+
+Direct API participants have no access to the project folder or images. They receive the permitted text, including up to the last 60,000 characters of discussion and materials. A CLI may read project files. Use only trusted commands.
+
+## Control costs
+
+Start with a low daily call limit. A profile shares its allowance across seats and chats. Test calls, summaries and verdicts count too.
+
+Open **Name, limits and pricing** to set the reply length and both prices per million tokens. A token is a small piece of text. Under **More options**, you can limit the whole chat.
+
+Dollar amounts are estimates. Before sending, Tablerond reserves room for the full reply. If usage is unknown, the estimate stays. Stopping a request may not prevent a charge. Set a limit with the provider too.
+
+## Review proposed changes
+
+Work mode is off by default. Only Claude Code and Codex CLI can edit a separate Git working copy after you request it. Read the full comparison before deciding.
+
+- **Keep branch** saves a commit on the separate branch.
+- **Apply** brings the changes into your working folder without committing.
+- **Drop** discards the separate changes.
+
+If Git reports a problem, inspect the working copy before trying again.
+
+## Find and save chats
+
+Select a project in the sidebar or search for a phrase. Fork a message to try a different direction. Use the participant panel to export a conversation. Check the exported text before sharing it.
+
+Chats live in `.tablerond/` inside the project. Exclude that folder from Git. Deleting a chat moves its folder to `.trash`. Drafts are stored in the application's data folder.
+
+## When something goes wrong
+
+- **No reply** — check for a pending request, pause, sign-in or limit.
+- **Key unavailable** — unlock the system key store and rescan. If needed, enter the key again.
+- **HTTP 401 or 403** — check the provider, region and credential.
+- **HTTP 429** — check your provider's rate and spending limits before trying again.
+- **Page locked** — reopen Tablerond from its launcher. Keep the private launch link to yourself.
