@@ -112,7 +112,7 @@ function inline(src) {
   s = esc(s)
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*\w])\*(?!\s)([^*\n]+?)\*(?!\w)/g, '$1<em>$2</em>')
-    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\[([^[\]\n]{1,2048})\]\((https?:\/\/[^\s)]{1,8192})\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener noreferrer">$2</a>');
   return s.replace(/\u0000(\d+)\u0000/g, (m, i) => `<code>${esc(codes[+i] || '')}</code>`);
 }
@@ -412,9 +412,9 @@ function attachmentsEl(m) {
 }
 function messageEl(m) {
   if (m.who === 'system') {
-    const tpl = m.key && SYS_KEYS[LANG] && SYS_KEYS[LANG][m.key];
+    const tpl = !m.unverified && m.key && SYS_KEYS[LANG] && SYS_KEYS[LANG][m.key];
     const text = typeof tpl === 'string' && m.key !== 'changes_since' ? fill(tpl, m.args || {}) : m.text;
-    return h('div', { class: `sys${m.key === 'failed' ? ' error' : ''}`, id: 'm-' + m.id }, text, ' · ', h('time', {}, when(m.t)), sysDetails(m));
+    return h('div', { class: `sys${m.key === 'failed' ? ' error' : ''}`, id: 'm-' + m.id }, text, ' · ', h('time', {}, when(m.t)), m.unverified ? null : sysDetails(m), attachmentsEl(m));
   }
   const c = S.chat || {};
   const pinned = (c.pins || []).includes(m.id);
@@ -436,16 +436,20 @@ function messageEl(m) {
 }
 function renderStrip() {
   const strip = $('strip'); if (!strip || !S.chat) return;
-  const decisions = [], pattern = decisionPattern();
+  const latest = new Map(), pattern = decisionPattern();
   for (const m of S.msgs) {
     if (!m || m.superseded || m.who === 'system' || m.who === 'owner') continue;
     for (const x of m.text.matchAll(pattern)) {
-      const text = x[1].replace(/\*+$/, '').trim();
-      const same = decisions.findIndex(d => d.text.toLowerCase() === text.toLowerCase());
-      if (same >= 0) decisions.splice(same, 1);  // the same decision repeated: keep its latest mention
-      decisions.push({ id: m.id, who: m.who, text });
+      let end = x[1].length;
+      while (end && x[1][end - 1] === '*') end--;
+      const text = x[1].slice(0, end).trim();
+      const key = text.toLowerCase();
+      if (!key) continue;
+      latest.delete(key);  // Keep the most recent mention in chronological order.
+      latest.set(key, { id: m.id, who: m.who, text });
     }
   }
+  const decisions = [...latest.values()];
   const pins = (S.chat.pins || []).map(id => S.msgs[id]).filter(Boolean);
   const sig = JSON.stringify([decisions, pins.map(m => m.id), LANG]);
   if (sig === S.extrasSig) return;
@@ -469,7 +473,8 @@ function applyChat(c) {
   const was = S.chat;
   S.chat = c;
   if (!was || JSON.stringify(was.api_requests) !== JSON.stringify(c.api_requests)) renderRequests(c.api_requests || []);
-  if (was && JSON.stringify(was.pins) !== JSON.stringify(c.pins)) {  // re-draw the pin state of changed messages
+  const pinsChanged = was && JSON.stringify(was.pins) !== JSON.stringify(c.pins);
+  if (pinsChanged) {  // re-draw the pin state of changed messages
     for (const id of new Set([...(was.pins || []), ...(c.pins || [])])) { const el = $('m-' + id); if (el && S.msgs[id]) el.replaceWith(messageEl(S.msgs[id])); }
   }
   for (const m of c.messages) {
@@ -477,7 +482,7 @@ function applyChat(c) {
     S.msgs[m.id] = m; inner.append(messageEl(m)); S.since = m.id + 1;
   }
   renderTyping();
-  renderStrip();
+  if (fresh || pinsChanged || c.messages.length || was.total !== c.total) renderStrip();
   if (!was || was.status !== c.status || was.api_requests?.length !== c.api_requests?.length || String(was.busy) !== String(c.busy) || was.title !== c.title || was.mode !== c.mode
       || was.web !== c.web || was.brief !== c.brief || was.summary_pending !== c.summary_pending || was.verdict_pending !== c.verdict_pending
       || was.work_pending !== c.work_pending || JSON.stringify(was.work) !== JSON.stringify(c.work)) renderBar();
@@ -510,6 +515,18 @@ function renderTyping() {
 }
 
 // --- search ------------------------------------------------------------------------------------------------------
+function highlightSnippet(snip, text, words) {
+  const tokens = words.slice(0, 8).filter(w => w && w.length <= text.length);
+  if (!tokens.length) return snip.append(text);
+  const pattern = new RegExp(tokens.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'giu');
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    snip.append(text.slice(start, match.index), h('mark', {}, match[0]));
+    start = match.index + match[0].length;
+  }
+  snip.append(text.slice(start));
+}
+
 async function renderSearch() {
   const list = h('div', { class: 'hits' });
   $('view').replaceChildren(h('div', { class: 'page' }, h('div', { class: 'page-inner' }, list)));
@@ -519,9 +536,7 @@ async function renderSearch() {
     const words = S.route.q.toLowerCase().split(/\s+/).filter(Boolean);
     list.append(...r.hits.map(x => {
       const snip = h('div', { class: 'snippet' });
-      let html = esc(x.snippet);
-      for (const w of words) html = html.replace(new RegExp(esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), s => `<mark>${s}</mark>`);
-      snip.innerHTML = html;  // escaped above; only <mark> added
+      highlightSnippet(snip, x.snippet, words);
       return h('a', { class: 'hit', href: chatHash(x.key, x.id) }, h('div', { class: 'hit-head' }, h('b', {}, x.title), h('span', { class: 'faint' }, `${x.project} · ${who(x.who)} · ${x.t ? when(x.t) : ''}`)), snip);
     }));
   } catch (e) { fail(e); }
@@ -646,7 +661,7 @@ function agentProblems(members, mode) {
   return out.length ? t('agentsSignedOut', { list: out.join(', ') }) : '';
 }
 async function startChat() {
-  const f = { ...S.newForm };
+  const form = S.newForm, snapshot = JSON.stringify(form), f = JSON.parse(snapshot);
   if (f.draftProject !== f.project || S.route.kind !== 'new') return;
   const draftKey = newKey(f.project);
   const attachments = [...pendingFor(draftKey)];
@@ -665,6 +680,13 @@ async function startChat() {
     const r = await api('/api/chats/new', { api_consent, project: f.project, topic: f.topic, first: f.first, max_run: f.max_run, lang: f.lang,
       mode: f.mode, members: f.members, web: f.web, brief: f.brief, attachments, agents: seatAgents(f.members),
       roles: f.roles || {}, budget: f.budget || null, changes: f.changes || null });
+    // A late response owns only the exact form and recipient list that was submitted.
+    if (S.route.kind !== 'new' || S.newForm !== form || $('start-btn') !== btn ||
+        JSON.stringify(form) !== snapshot || attachments.length !== pendingFor(draftKey).length ||
+        attachments.some((a, i) => pendingFor(draftKey)[i] !== a)) {
+      btn.disabled = false;
+      return;
+    }
     store.set('tablerond.project', f.project);
     // A project grant never automatically enrolls an API in the next conversation.
     const defaults = { mode: f.mode, web: f.web, brief: f.brief };
@@ -674,8 +696,7 @@ async function startChat() {
     if (profiles.length) S.newForm.members = f.members.filter(a => !apiInfo(a));
     removeSent(draftKey, attachments);
     if (drafts.get(draftKey) === f.topic) setDraft(draftKey, '');
-    if (S.newForm.project !== f.project || S.route.kind !== 'new') return;
-    if (S.newForm.topic === f.topic) S.newForm.topic = '';
+    S.newForm.topic = '';
     S.newForm.changes = null; S.newForm.roles = {}; S.newForm.seatChoices = {};
     stickToBottom = true;
     go(chatHash(r.chat));

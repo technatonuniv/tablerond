@@ -85,6 +85,8 @@ Seleziona un progetto nella barra laterale o cerca una frase. Crea una diramazio
 
 Le chat vengono salvate in `.tablerond/` all’interno del progetto. Escludi questa cartella da Git. Quando elimini una chat, la sua cartella viene spostata in `.trash`. Le bozze vengono salvate nella cartella dei dati dell’applicazione.
 
+Se rimuovi un progetto dall’elenco, le chat si fermano e i file restano sul disco. Se Tablerond non riesce a verificare la chat salvata su questo dispositivo, puoi comunque leggerne la cronologia. I partecipanti CLI avviano nuove sessioni e la ricerca sul web viene disattivata.
+
 ## Risolvere i problemi
 
 - **Nessuna risposta** — verifica se ci sono richieste in sospeso, pause, accessi da effettuare o limiti raggiunti.

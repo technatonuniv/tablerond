@@ -69,62 +69,97 @@ def check_args(cmd: list[str]) -> None:
                                f"use the CLI's .exe if it has one.")
 
 
-def run(chat: Chat, cmd: list[str], prompt: str, who: str | None = None, on_line=None,
-        cwd: Path | None = None) -> subprocess.CompletedProcess:
-    """Run one CLI call: prompt on stdin, stdout read line by line (for live activity), killed on stop or timeout."""
-    key = who or current_member("") or f"p{id(cmd)}"
-    check_args(cmd)
-    proc = subprocess.Popen(cmd, cwd=cwd or chat.project, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                            creationflags=NO_WINDOW, start_new_session=not IS_WIN)
-    with chat.lock:
-        chat.procs[key] = proc
-        stopped = chat.stopped
-    if stopped:
-        kill_tree(proc)
-    minutes = CFG.get("turn_timeout_minutes", 25)
-    timed_out = threading.Event()
-    timer = threading.Timer(minutes * 60, lambda: (timed_out.set(), kill_tree(proc)))
-    timer.daemon = True
-    timer.start()
-    err: list[str] = []
-    err_thread = threading.Thread(target=lambda: err.extend(proc.stderr), daemon=True)
-    err_thread.start()
+MAX_CLI_BYTES = 8 * 1024 * 1024
+MAX_GIT_BYTES = 16 * 1024 * 1024
 
-    def feed() -> None:
+
+def capture(cmd, *, timeout, cwd=None, env=None, data=None, limit=None, on_line=None,
+            chat=None, key=None) -> subprocess.CompletedProcess:
+    """Drain both pipes concurrently. A partial response is never a successful review or reply."""
+    remaining = MAX_GIT_BYTES if limit is None else limit
+    lock = threading.Lock()
+    failed = []
+    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=-1,
+                            creationflags=NO_WINDOW, start_new_session=not IS_WIN)
+    if chat is not None:
+        with chat.lock:
+            chat.procs[key] = proc
+            stopped = chat.stopped
+        if stopped:
+            kill_tree(proc)
+
+    def feed():
         try:
-            proc.stdin.write(prompt)
-            proc.stdin.close()
+            with proc.stdin:
+                proc.stdin.write(data)
         except (OSError, ValueError):
             pass
 
-    threading.Thread(target=feed, daemon=True).start()
-    out: list[str] = []
+    def drain(pipe, buf, listener):
+        nonlocal remaining
+        try:
+            with pipe:
+                while True:
+                    # readline without a size can allocate indefinitely for a single record.
+                    chunk = pipe.readline(remaining + 1) if listener else pipe.read1(65536)
+                    if not chunk:
+                        return
+                    with lock:
+                        if len(chunk) > remaining:
+                            raise ValueError("Child process output limit exceeded")
+                        remaining -= len(chunk)
+                    buf.extend(chunk)
+                    if listener:
+                        try:
+                            listener(chunk.decode("utf-8", "replace").strip())
+                        except (ValueError, KeyError, TypeError, AttributeError):
+                            pass
+        except Exception as exc:
+            failed.append(exc)
+            kill_tree(proc)
+
+    out, err = bytearray(), bytearray()
+    readers = [threading.Thread(target=drain, args=args, daemon=True) for args in
+               ((proc.stdout, out, on_line), (proc.stderr, err, None))]
     try:
-        for line in proc.stdout:
-            out.append(line)
-            if on_line:
-                try:
-                    on_line(line.strip())
-                except (ValueError, KeyError, TypeError, AttributeError):
-                    pass
-        proc.wait()
+        for thread in readers:
+            thread.start()
+        if data is not None:
+            threading.Thread(target=feed, daemon=True).start()
+        proc.wait(timeout=timeout)
+        for thread in readers:
+            thread.join(5)
+            if thread.is_alive():
+                raise subprocess.TimeoutExpired(cmd, timeout)
     finally:
-        timer.cancel()
-        err_thread.join(5)
-        for pipe in (proc.stdout, proc.stderr, proc.stdin):
-            try:
-                pipe.close()
-            except OSError:
-                pass
-        with chat.lock:
-            chat.procs.pop(key, None)
-    if timed_out.is_set():
-        raise RuntimeError(tr(chat.lang, "timeout", n=minutes))
+        if proc.poll() is None:
+            kill_tree(proc)
+            proc.wait()
+        if chat is not None:
+            with chat.lock:
+                chat.procs.pop(key, None)
+    if failed:
+        raise failed[0]
+    return subprocess.CompletedProcess(cmd, proc.returncode, bytes(out), bytes(err))
+
+
+def run(chat: Chat, cmd: list[str], prompt: str, who: str | None = None, on_line=None,
+        cwd: Path | None = None) -> subprocess.CompletedProcess:
+    """Run one CLI call with live activity, cancellation and a shared stdout/stderr budget."""
+    key = who or current_member("") or f"p{id(cmd)}"
+    check_args(cmd)
+    minutes = CFG.get("turn_timeout_minutes", 25)
+    try:
+        done = capture(cmd, cwd=cwd or chat.project, data=prompt.encode("utf-8"), limit=MAX_CLI_BYTES,
+                       on_line=on_line, timeout=minutes * 60, chat=chat, key=key)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(tr(chat.lang, "timeout", n=minutes)) from exc
     if chat.stopped:
         raise RuntimeError("stopped")
-    return subprocess.CompletedProcess(cmd, proc.returncode, "".join(out), "".join(err))
-
+    done.stdout = done.stdout.decode("utf-8", "replace").replace("\r\n", "\n")
+    done.stderr = done.stderr.decode("utf-8", "replace").replace("\r\n", "\n")
+    return done
 
 def live_of(chat: Chat, who: str) -> dict:
     return chat.live.get(who) or {}

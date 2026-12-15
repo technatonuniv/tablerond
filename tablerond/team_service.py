@@ -270,6 +270,7 @@ class Teams:
         card = connections.connection(profile["profile"], project, demo=self.demo)
         connections.configured(card, run)
         require(card["signature"] == profile["signature"], "teamChanged")
+        boundary = team_memory.guard(run, seat)
         connections.allowed(card, team_memory.inputs(run, seat))
         rules = mandate.check_context(run, seat)
         if mode == "manage":
@@ -286,7 +287,7 @@ class Teams:
         evidence = next((a["finished"] for a in reversed(run["attempts"])
                          if a["status"] == "submitted" and a.get("signature") == profile["signature"]
                          and a.get("adapter") == config.VERSION and a["mode"] == mode), None)
-        context = dict(seat=seat, mode=mode, card=card, prompt=message, evidence=evidence,
+        context = dict(boundary, seat=seat, mode=mode, card=card, prompt=message, evidence=evidence,
                        pins=run.get("pins", {}).get(seat, {}), reserve=amount if amount or self.demo else None)
         resources.estimate(run, context)
         return context
@@ -317,8 +318,7 @@ class Teams:
                 attempt.update(team_learning.evidence(run, seat, mode, context["card"]))
                 if mode == "meeting":
                     attempt["meeting"] = reports.meeting(run)["id"]
-                if context["pins"]:
-                    run["derived"] = True
+                team_memory.record_access(run, attempt, context)
                 run["attempts"].append(attempt)
                 run["active"] = attempt["id"]
                 if run["remaining"] is not None:
@@ -346,7 +346,7 @@ class Teams:
 
         def cancelled():
             nonlocal last_checked
-            if self.closing.is_set():
+            if self.closing.is_set() or team_memory.expired(context):
                 return True
             try:
                 if connections.project_path(self.room, run["project"], run["scope"]) != project:
@@ -394,7 +394,8 @@ class Teams:
                 if current["active"] != ident:
                     return
                 attempt = current["attempts"][-1]
-                if current["status"] == "stopped" or seat in reports.held(current) or attempt.get("cancelled"):
+                if (team_memory.expired(context) or current["status"] == "stopped" or seat in reports.held(current)
+                        or attempt.get("cancelled")):
                     error = "teamCancelled"
                 if not error:
                     attempt["reply"] = reply

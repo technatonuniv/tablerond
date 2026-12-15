@@ -162,6 +162,19 @@ class LocalTest(Base):
         finally:
             conn.close()
 
+    def test_json_export_is_history_without_continuation_permissions(self):
+        c, key = self.start(web=True)
+        with c.lock:
+            c.state["sessions"]["claude"] = "fixture-1"
+            c.save()
+        status, body = self.get("/api/export?fmt=json&chat=" + key)
+        self.assertEqual(status, 200)
+        saved = json.loads(body)
+        self.assertFalse(saved["sessions"] or saved["seen"] or saved["web"])
+        self.assertEqual(saved["messages"][0]["text"], "Topic")
+        self.assertEqual(c.state["sessions"]["claude"], "fixture-1")
+        self.assertTrue(c.state["web"])
+
     def test_cli_changes_and_file_dialog_require_both_proofs(self):
         for url in ("/api/agents/path", "/api/pick-cli"):
             for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):

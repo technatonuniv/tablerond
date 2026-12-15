@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Keep private storage out of attachments and Git summaries. Scope history to the selected folder,
+  print only the local opener path and exclude local errors from participant prompts.
+- Bind CLI continuations and web permission to a verified local chat revision. Stop active chats
+  when removing a project. Preserve new recipient choices across delayed requests.
+- Require owner approval for budget transfers and staffing outside approved grades. Preserve
+  disclosure restrictions and check context expiry before dispatch and on receipt.
+- Bound child output and history processing, pin parent directories during file operations,
+  and display formatting controls in review dialogs. Invalid UTF-8 patches require manual review.
+
 ## 0.10.0 — 2026-12-15
 
 - Apply staffing, delegation and review policies to Team assignments. Add scoped temporary

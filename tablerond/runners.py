@@ -15,7 +15,7 @@ from . import providers, safeio
 from .api_runner import ask_api
 from .config import CFG, SAFE_VALUE, save_settings
 from .registry import agent_defaults, all_agent_ids, base_of, custom_spec
-from .procs import SEAT, current_member, current_workdir, live_of, run
+from .procs import MAX_CLI_BYTES, SEAT, current_member, current_workdir, live_of, run
 from .usage import QUOTAS, claude_context, claude_limits, codex_rollout, parse_claude_stream, parse_codex_rollout, reserve_call
 from .clis import AGENT_INFO, STATE_LOCK, agent_exe
 
@@ -168,7 +168,7 @@ def ask_codex(chat: Chat, prompt: str) -> str:
                     chat.state["sessions"][me] = thread
             elif '"turn.completed"' in line:
                 turn = (json.loads(line).get("usage") or {})
-        text = out.read_text(encoding="utf-8", errors="replace").strip() if out.exists() else ""
+        text = safeio.read_bytes(out, MAX_CLI_BYTES).decode("utf-8", "replace").strip() if out.exists() else ""
         if not text:
             raise RuntimeError((done.stderr or done.stdout or f"exit code {done.returncode}")[-800:])
         usage = {"model": agent.get("model") or None}

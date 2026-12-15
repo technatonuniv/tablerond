@@ -64,8 +64,32 @@ def inputs(run, seat):
 
 
 def restricted(run):
-    return bool(run.get("derived") or any(run.get("pins", {}).values()) or
-                any(not item.get("deleted") for item in run.get("memory", [])))
+    notes = run.get("memory", [])
+    # Older management and workspace turns did not mark their derived output.
+    legacy = notes and any(a.get("mode") in ("manage", "workspace") and "protected" not in a
+                           for a in run.get("attempts", []))
+    return bool(run.get("derived") or legacy or any(run.get("pins", {}).values()) or
+                any(not item.get("deleted") for item in notes))
+
+
+def guard(run, seat):
+    """Snapshot the earliest applicable expiry before assembling the prompt."""
+    versions = {n["version"] for n in visible(run, seat)}
+    deadlines = [n["expires"] for n in run.get("memory", [])
+                 if n.get("expires") and n.get("version") in versions]
+    if deadline := run.get("resources", {}).get("deadline"):
+        deadlines.append(deadline)
+    return dict(expires=min(deadlines, default=None), protected=bool(versions or restricted(run)))
+
+
+def record_access(run, attempt, context):
+    attempt["protected"] = context["protected"]
+    if attempt["protected"]:
+        run["derived"] = True
+
+
+def expired(context):
+    return context.get("expires") is not None and time.time() >= context["expires"]
 
 
 def find(run, key):

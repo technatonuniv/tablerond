@@ -63,7 +63,16 @@ def change(p: dict, project_scope: str, data: dict) -> None:
                                                       revision=secrets.token_hex(16))
 
 
+def local_only(message: dict) -> bool:
+    # Raw failure details and unverified system history are for the owner alone.
+    return message.get("who") == "system" and (
+        bool(message.get("unverified")) or message.get("key") in ("failed", "save_error")
+        or "error" in (message.get("args") or {}))
+
+
 def include_message(message: dict, rule: dict) -> bool:
+    if local_only(message):
+        return False
     # Exclude automatic commit notices and worktree reports, including their file lists.
     if rule["git"]:
         return True

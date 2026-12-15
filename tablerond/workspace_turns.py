@@ -9,7 +9,7 @@ from . import (api_tools, config, providers, safeio, team_connections as connect
                team_reports as reports, team_tools, work, workspace_tools as tools)
 from .team_policy import require
 from .team_store import digest, record as event, uid
-from . import team_learning, team_mandate, team_operations, team_resources
+from . import team_learning, team_mandate, team_memory, team_operations, team_resources
 
 SCHEMA = {
     "list_files": "[offset,limit]", "read_file": "path,[offset,limit]", "search_code": "query,[offset,limit]",
@@ -90,6 +90,7 @@ def context(ws, data, record, project, team, key, verified):
             for operation in record["tools"]:
                 paths = record["write"] if operation in team_mandate.WRITE else record["paths"]
                 team_mandate.permit_tool(run, seat, operation, paths, controller=ws.teams.controller)
+        boundary = team_memory.guard(run, seat)
         memory = visible(run, seat)
         if memory or restricted(run):
             connections.allowed(card, [dict(category="derived")])
@@ -124,7 +125,7 @@ def context(ws, data, record, project, team, key, verified):
     value = dict(prompt=prompt, card=card, reserve=amount, tokens=tokens, marker=marker,
                  functions=functions, overhead=overhead)
     if team:
-        value.update(seat=seat, mode="workspace")
+        value.update(boundary, seat=seat, mode="workspace")
         team_resources.estimate(run, value)
     return value, snapshot
 
@@ -151,8 +152,7 @@ def reserve(ws, stack, record, team, ctx, key):
         attempt.update(team_resources.estimate(run, ctx), copy=record["id"], write=record["write"],
                        pins=run.get("pins", {}).get(binding["seat"], {}))
         attempt.update(team_learning.evidence(run, binding["seat"], "workspace", card))
-        if attempt["pins"]:
-            run["derived"] = True
+        team_memory.record_access(run, attempt, ctx)
         run["attempts"].append(attempt)
         if run["remaining"] is not None:
             run["remaining"] -= 1
@@ -190,7 +190,8 @@ def settle(ws, record, ctx, key, chat, usage, error):
         run = team["runs"][-1]
         attempt = next((a for a in run["attempts"] if a["id"] == key), None)
         require(attempt and attempt["status"] == "active", "teamCancelled")
-        if run["status"] == "stopped" or b["seat"] in reports.held(run) or attempt.get("cancelled"):
+        if (team_memory.expired(ctx) or run["status"] == "stopped" or b["seat"] in reports.held(run)
+                or attempt.get("cancelled")):
             error = "teamCancelled"
         attempt.update(usage=usage, finished=int(time.time()), status="failed" if error else "proposed", error=error)
         team_resources.finish(run, attempt)
@@ -225,7 +226,7 @@ def dispatch(ws, data, *, deadline=None, automatic=None):
                 raise
 
         def cancelled():
-            if (stop.is_set() or ws.teams.closing.is_set() or not work.enabled()
+            if (stop.is_set() or ws.teams.closing.is_set() or not work.enabled() or team_memory.expired(ctx)
                     or (deadline is not None and time.monotonic() >= deadline)):
                 return True
             try:

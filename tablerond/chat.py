@@ -22,7 +22,7 @@ from .clis import refresh_auth
 from .repo import COMMIT, git, git_head, not_chats
 from .attachments import prepare_attachments, prompt_images, read_attachment, save_attachments, store_attachments
 from .runners import SESSION_ID, participant
-from .history import SEAT_ID, read_state
+from .history import SEAT_ID, read_state, remember
 from . import api_access, providers, safeio, work
 
 
@@ -193,7 +193,7 @@ class Chat:
 
     @classmethod
     def load(cls, folder: Path, project: Path, on_change=None) -> "Chat":
-        state = read_state(folder, project)
+        state = read_state(folder, project, continuation=True)
         state["id"] = folder.name
         state["lang"] = state["lang"] if isinstance(state.get("lang"), str) and state["lang"] in RULES else "en"
         members = state["members"]
@@ -202,8 +202,6 @@ class Chat:
         state["budget"] = clean_budget(state.get("budget"))
         state["max_run"] = max(1, min(100, int(state.get("max_run") or CFG.get("max_run", 10))))
         state["next"] = state.get("next") if state.get("next") in members else members[0]
-        if state.get("mode") not in MODES:
-            state["mode"] = "discuss"
         state["sessions"] = {m: s for m, s in (state.get("sessions") or {}).items()
                              if m in members and isinstance(s, str) and SESSION_ID.fullmatch(s)}
         if not COMMIT.fullmatch(str(state.get("git_head") or "")):
@@ -225,6 +223,8 @@ class Chat:
 
     def allow_api(self, ids, consent=None) -> None:
         with self.lock:
+            if self.stopped:
+                raise ValueError("apiReviewExpired")
             pending = self.pending_api()
             if (not isinstance(ids, list) or not all(isinstance(s, str) for s in ids)
                     or set(ids) != pending.keys() or not all(providers.ready(providers.profile(s)) for s in ids)
@@ -272,7 +272,8 @@ class Chat:
 
     def save(self) -> None:
         self.state["updated"] = time.time()
-        write_json(self.json_path, self.state, root=self.project)
+        raw = write_json(self.json_path, self.state, root=self.project)
+        remember(self.dir, self.project, raw)
         lines = [f"# {self.state['title']}", "", f"_{tr(self.lang, 'project')}: {self.project.name}_", ""]
         for m in self.state["messages"]:
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["t"]))
@@ -325,8 +326,9 @@ class Chat:
         """Tell the participants what was committed in the project since the chat last looked."""
         head, old = git_head(self.project), self.state.get("git_head")
         if head and isinstance(old, str) and COMMIT.fullmatch(old) and head != old:
-            log = (git(self.project, "log", "--oneline", "-n", "30", f"{old}..{head}") or "").strip()
-            stat = (git(self.project, "diff", "--stat", f"{old}..{head}", *not_chats()) or "").strip()
+            log = (git(self.project, "log", "--oneline", "-n", "30", f"{old}..{head}", *not_chats(self.project)) or "").strip()
+            stat = (git(self.project, "diff", "--no-ext-diff", "--no-textconv", "--stat",
+                        f"{old}..{head}", *not_chats(self.project)) or "").strip()
             if log or stat:
                 self.system("changes_since", log=log[:4000], stat=stat[-4000:])
         if head:
@@ -404,6 +406,8 @@ class Chat:
         if base_of(who) not in all_agent_ids():
             raise ValueError("unknown participant")
         with self.lock:
+            if self.stopped:
+                raise ValueError("apiReviewExpired")
             if p := providers.profile(base_of(who)):
                 rule = providers.rule(self.project, p["id"])
                 if rule["level"] == "chat" and not CFG.get("demo"):
@@ -453,12 +457,13 @@ class Chat:
             self.lock.notify_all()
         self.on_change()
 
-    def stop(self) -> None:
+    def stop(self, *, record=True) -> None:
         with self.lock:
             if self.stopped:
                 return
             self.stopped = True
             self.api_allowed.clear()
+            self.api_reviews.pending.clear()
             procs = list(self.procs.values())
             self._grant = self.work_by = None
             if (self.state.get("work") or {}).get("status") == "running":
@@ -466,7 +471,8 @@ class Chat:
             self.lock.notify_all()
         for proc in procs:
             kill_tree(proc)
-        self.system("stopped")
+        if record:
+            self.system("stopped")
 
     # --- turns -----------------------------------------------------------------------------------------
     def has_work(self) -> bool:
@@ -612,6 +618,8 @@ class Chat:
 
     def render(self, m: dict, images: list | None = None, *, text_only=False, access=None) -> str:
         parts = [f"[{self.name(m['who'])}]\n{m['text']}"]
+        if m["who"] == "system":
+            return parts[0]
         for a in m.get("attachments") or []:
             if text_only and a.get("kind") == "image":
                 parts.append(tr(self.lang, "apiImage"))
@@ -639,6 +647,8 @@ class Chat:
         chunks, image_groups = [], []
         truncated = False
         for message in reversed(fresh):
+            if api_access.local_only(message):
+                continue
             if remaining == 0:
                 truncated = True
                 break

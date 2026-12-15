@@ -1,6 +1,7 @@
 """Exercise the actual scheduler and owner endpoints with deterministic participants."""
 import json
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
@@ -371,6 +372,65 @@ class Live(Base):
         with self.assertRaises(ValueError):
             self.ws.execute(dict(copy, request=dict(request_id=uid(), snapshot="V1", tool="create_file",
                                                    arguments=dict(path="draft", text="late"))))
+
+    def test_branch_budget_needs_owner_even_with_assignment_rights(self):
+        branches = {"S2": {"calls": 5}, "S3": {"calls": 3}}
+        self.launch([seat(), seat("senior", "S1"), seat("middle", "S1")], resources=dict(branches=branches))
+        args = dict(seat="S2", destination="S3", metric="calls", amount=2)
+        self.assertEqual(self.manage("reallocate", args)["status"], "needsOwner")
+        run = self.view()["run"]
+        self.assertEqual(run["resources"]["branches"], branches)
+        view = self.action("decision", key=next(iter(run["receipts"])), allow=True)
+        self.assertEqual(view["run"]["resources"]["branches"], {"S2": {"calls": 3}, "S3": {"calls": 5}})
+
+    def test_replacement_and_configuration_respect_grade_scope(self):
+        run = self.launch([seat(), seat("senior", "S1")], grades=["junior"])["run"]
+        assignment = run["seats"]["S2"]["assignment"]
+        for action in ("replace", "configure"):
+            args = dict(seat="S2", profile="demo-local", model="stand-in", reason="coverage")
+            self.assertEqual(self.manage(action, args)["status"], "needsOwner")
+            self.assertEqual(self.view()["run"]["seats"]["S2"]["assignment"], assignment)
+
+    def test_management_memory_remains_restricted_and_checks_expiry(self):
+        from tablerond import team_memory
+        deadline = int(time.time()) + 600
+        self.launch(resources=dict(deadline=deadline))
+        def memory(action, **kw):
+            plan = team_memory.preview(self.teams, dict(id=self.key, revision=self.view()["revision"], action=action, **kw))
+            team_memory.apply(self.teams, dict(token=plan["token"]))
+            return self.view()["run"]
+        entry = dict(kind="fact", scope="project", seat="", text="First", evidence="Verified",
+                     confidence="high", conditions="", expires=deadline - 30)
+        run = memory("add", entry=entry)
+        ctx = team_memory.guard(run, "S1")
+        self.assertFalse(team_memory.expired(ctx))
+        with patch("tablerond.team_memory.time.time", return_value=entry["expires"]):
+            self.assertTrue(team_memory.expired(ctx))
+        self.manage("hire", hire())
+        run = memory("delete", key=run["memory"][0]["id"])
+        self.assertTrue(run["attempts"][-1]["protected"])
+        self.assertTrue(run["derived"])
+        self.assertIn({"category": "derived"}, team_memory.inputs(run, "S1"))
+        self.assertEqual(team_memory.guard(run, "S1")["expires"], deadline)
+        old = dict(run, derived=False, attempts=[dict(mode="manage")])
+        self.assertTrue(team_memory.restricted(old))
+
+    def test_expired_result_cannot_be_submitted(self):
+        self.launch()
+        with patch("tablerond.team_memory.expired", return_value=True):
+            run = self.send()["run"]
+        self.assertEqual(run["attempts"][-1]["status"], "failed")
+        self.assertEqual(run["attempts"][-1]["error"], "teamCancelled")
+        self.assertFalse(run["submissions"])
+
+    def test_invalid_import_graph_never_creates_a_team(self):
+        self.launch()
+        rows = [dict(id="S1", parent="owner", grade="architect"), dict(id="S2", parent="S2", grade="junior")]
+        saved = dict(name="Cycle", sections=dict(roster=rows, brief=dict(criteria={"C1": "required"})))
+        with (patch("tablerond.team_continuity.safeio.read_bytes", return_value=b"{}"),
+              patch.object(team_archive, "verify", return_value=saved)):
+            with self.assertRaisesRegex(ValueError, "archiveInvalid"):
+                team_continuity.template(self.ws, dict(id=uid()))
 
     def test_hierarchy_and_signed_management_turns(self):
         self.launch(limits=dict(hires=3, seats=4))

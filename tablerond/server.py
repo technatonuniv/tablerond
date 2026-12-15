@@ -459,8 +459,13 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             elif fmt == "work":
                 body = chat.reviewed_patch(q.get("review", ""))
                 kind, name = "application/octet-stream", "work.diff"
+            elif fmt == "json":
+                with chat.lock:
+                    exported = dict(chat.state, sessions={}, seen={}, web=False, queue=[])
+                    body = json.dumps(exported, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
+                kind, name = "application/json", "chat.json"
             else:
-                files = {"md": (chat.md_path, "text/markdown; charset=utf-8"), "json": (chat.json_path, "application/json"),
+                files = {"md": (chat.md_path, "text/markdown; charset=utf-8"),
                          "summary": (chat.dir / "summary.md", "text/markdown; charset=utf-8"),
                          "verdict": (chat.dir / "verdict.md", "text/markdown; charset=utf-8")}
                 path, kind = files.get(fmt, files["md"])

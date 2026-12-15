@@ -85,6 +85,8 @@ Wybierz projekt na pasku bocznym lub wyszukaj frazę. Przy wiadomości wybierz *
 
 Czaty znajdują się w folderze `.tablerond/` w projekcie. Wyklucz go z Git. Usunięcie czatu przenosi jego folder do `.trash`. Wersje robocze trafiają do folderu danych aplikacji.
 
+Usunięcie projektu z listy zatrzymuje jego czaty i zachowuje ich pliki. Jeśli Tablerond nie może zweryfikować zapisanego czatu na tym urządzeniu, historia pozostaje dostępna do odczytu. Uczestnicy CLI rozpoczynają nowe sesje, a wyszukiwanie w internecie jest wyłączone.
+
 ## Rozwiązywanie problemów
 
 - **Brak odpowiedzi** – sprawdź, czy żądanie czeka na zgodę, czy czat jest wstrzymany, czy trzeba się zalogować lub czy wyczerpano limit.

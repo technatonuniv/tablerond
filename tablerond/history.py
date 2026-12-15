@@ -1,11 +1,12 @@
 """Project-supplied chat data. Apply structural checks before listing, searching or continuing a chat."""
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 from pathlib import Path
 
-from . import safeio
+from . import api_access, config, safeio
 from .config import BUILTIN, MAX_CHAT, chat_root
 
 SEAT_ID = re.compile(r"[a-z][a-z0-9-]{1,23}(?:~[2-9])?")
@@ -40,11 +41,35 @@ def _message(m, index: int) -> None:
         _require(isinstance(record.get("path", ""), str) and len(record.get("path", "")) <= 4096)
 
 
-def read_state(folder: Path, project: Path) -> dict:
+def _binding(folder: Path, project: Path) -> Path:
+    # The private store binds the last local revision to both directory identities and to demo or live use.
+    key = f"{api_access.scope(project)}/{api_access.scope(folder)}/{bool(config.CFG.get('demo'))}"
+    return config.storage() / "continuations" / (hashlib.sha256(key.encode()).hexdigest() + ".sha256")
+
+
+def remember(folder: Path, project: Path, raw: bytes) -> None:
+    path = _binding(folder, project)
+    safeio.directory(path.parent, root=config.storage(), create=True)
+    safeio.write_bytes(path, hashlib.sha256(raw).digest(), root=config.storage())
+
+
+def _trusted(folder: Path, project: Path, raw: bytes) -> bool:
+    try:
+        known = safeio.read_bytes(_binding(folder, project), 32, root=config.storage())
+        return known == hashlib.sha256(raw).digest()
+    except (ValueError, OSError):
+        return False
+
+
+def read_state(folder: Path, project: Path, *, continuation: bool = False) -> dict:
     _require(folder.parent == chat_root(project) and re.fullmatch(r"[\w-]{1,64}", folder.name))
-    state = safeio.load_json(safeio.read_bytes(folder / "chat.json", MAX_CHAT, root=project))
+    raw = safeio.read_bytes(folder / "chat.json", MAX_CHAT, root=project)
+    state = safeio.load_json(raw)
     _require(isinstance(state, dict) and isinstance(state.get("messages"), list))
     _require(isinstance(state.get("title"), str))
+    state["title"] = state["title"][:120]
+    if state.get("mode") not in config.MODES:
+        state["mode"] = "discuss"
     for field in ("created", "updated"):
         if field in state:
             _require(_number(state[field]) and state[field] < 32_503_680_000)
@@ -64,4 +89,10 @@ def read_state(folder: Path, project: Path) -> dict:
         _message(m, index)
     for count in state.get("seen", {}).values():
         _require(type(count) is int and 0 <= count <= len(state["messages"]))
+    if continuation and not _trusted(folder, project, raw):
+        # History is portable. Local CLI continuations, translated system templates and grants are not.
+        state.update(sessions={}, seen={}, web=False)
+        for message in state["messages"]:
+            if message["who"] == "system":
+                message["unverified"] = True
     return state

@@ -85,6 +85,8 @@ Kies een project in de zijbalk of zoek op een woordgroep. Kies bij een bericht *
 
 Chats staan in `.tablerond/` in het project. Sluit deze map uit van Git. Als je een chat verwijdert, verhuist de bijbehorende map naar `.trash`. Concepten staan in de gegevensmap van de toepassing.
 
+Als je een project uit de lijst verwijdert, stoppen de chats en blijven de bestanden bewaard. Kan Tablerond de opgeslagen chat op dit apparaat niet verifiëren, dan kun je de geschiedenis nog steeds lezen. CLI-deelnemers starten nieuwe sessies en zoeken op internet staat uit.
+
 ## Problemen oplossen
 
 - **Geen antwoord** – Kijk of er een verzoek op je wacht, de chat is gepauzeerd, je moet inloggen of een limiet is bereikt.

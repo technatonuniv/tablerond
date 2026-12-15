@@ -17,11 +17,12 @@ def _items(state):
         if message.get("superseded"):
             continue
         index = message["id"]
-        if message["who"] != "system":
-            for n, match in enumerate(DECISION_RE.finditer(message["text"])):
-                value = match[2].strip()
-                if value:
-                    yield f"D{index}-{n}", value[:180], "decision", value
+        if message["who"] == "system":
+            continue
+        for n, match in enumerate(DECISION_RE.finditer(message["text"])):
+            value = match[2].strip()
+            if value:
+                yield f"D{index}-{n}", value[:180], "decision", value
         for n, item in enumerate(message.get("attachments") or []):
             if item["kind"] != "image":
                 yield f"A{index}-{n}", item["name"][:180], "attachment", item

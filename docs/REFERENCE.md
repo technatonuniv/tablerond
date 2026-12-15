@@ -41,6 +41,8 @@ that branch. **Apply to working folder** brings it into your checkout as uncommi
 For work mode, select the Git repository root and keep the data folder outside it. Choose **Keep branch** or
 **Apply to working folder** to open the full comparison. Review it before confirming. You can download the exact
 patch even when the chat attachment is shortened. A changed copy requires a new comparison.
+Previews show hidden formatting controls as Unicode codes. If the patch is not valid UTF-8,
+download the original and inspect it manually. The dialog will withhold approval.
 
 After stopping or restarting, choose **Refresh changes**. If Git fails or files cannot be included safely,
 the copy is kept for inspection. **Drop** discards the copy. Deleting a chat with reviewed work also asks
@@ -302,7 +304,8 @@ You can change most settings on the page. Tablerond creates `data/settings.json`
 
 Run `python run.py --help` for the full list of options. Use `--project DIR` to add a project on startup.
 To choose a settings folder, pass `--data DIR` or set the `TABLEROND_HOME` environment variable.
-The default address is `http://127.0.0.1:8765/`. Use the private launcher link to open a new tab.
+The default address is `http://127.0.0.1:8765/`. Open the private HTML file shown in the terminal
+or use the desktop launcher to open a new tab.
 For a demo, run `Start-Tablerond.cmd -Demo` on Windows or `./start.sh --demo` on macOS and Linux.
 
 ## Quota
@@ -319,6 +322,11 @@ Outside demo mode, the selected providers receive the prompt, permitted attachme
 Web attachments are fetched by Tablerond from public addresses. Chats are stored in the project's `.tablerond/`
 folder. Add it to the project's `.gitignore` to avoid committing discussions.
 
+Removing a project stops its chats and clears project approvals. The files remain in place.
+When a chat predates local verification, changes outside Tablerond or moves to another installation,
+the history opens with fresh CLI sessions and web access disabled. JSON exports omit continuation
+identifiers. The project file picker and Git summaries exclude private application storage.
+
 Unsent files stay with their chat or new-project form until the tab reloads. Draft text is kept in the private
 data folder in `drafts.json`. On first authenticated use, older browser drafts move there. The browser copy is
 removed only after a successful save. If another draft already exists, the older copy is saved separately as
@@ -330,6 +338,7 @@ removed only after a successful save. If another draft already exists, the older
 | --- | --- |
 | "The Tablerond server is not running" | Start it again from the [launcher](../README.md#connect-your-models). |
 | A participant shows "Not signed in" | Press **Sign in** and finish in the browser, or run `claude auth login` / `codex login`. |
+| "Child process output limit exceeded" | Reduce the selection or CLI verbosity. Combined output is limited to 8 MiB per participant command and 16 MiB per Git command. |
 | "CLI not found" | Press **Rescan** or use the folder button to [select the program](#finding-a-cli). |
 | Port is busy | `--port 8800` or change `port` in `data/settings.json`. |
 | Folder dialog does not open | Type the path. On Linux install `python3-tk` for the dialog. |

@@ -25,10 +25,11 @@ def _alternatives(key):
     return "|".join(sorted({re.escape(m[key]) for m in MARKS.values()}, key=len, reverse=True))
 
 
-AGREED_RE = re.compile(r"^\W*(" + _alternatives("agreed") + r")\W*$", re.M | re.I)
+# Marker syntax is local to one line, including in long whitespace-only input.
+AGREED_RE = re.compile(r"^[^\w\n]*(" + _alternatives("agreed") + r")[^\w\n]*$", re.M | re.I)
 PASS_RE = re.compile(r"^\W*(" + _alternatives("skip") + r")\W*$", re.I)
-DECISION_RE = re.compile(r"^\s*(?:[-*]\s*)?\**(" + _alternatives("decision") +
-                         r")\**\s*[:：]\s*(.+)$", re.M | re.I)
+DECISION_RE = re.compile(r"^[^\S\r\n]*(?:[-*][^\S\r\n]*)?\**(" + _alternatives("decision") +
+                         r")\**[^\S\r\n]*[:：][^\S\r\n]*(\S[^\n]*)$", re.M | re.I)
 RULES = {
     "en": """LANGUAGE: English only, for every reply, explanation and conclusion (file names, identifiers,
 commands and code quotes stay as they are).

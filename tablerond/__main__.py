@@ -62,7 +62,7 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
         if desktop:
             desktop.run(page, args.open)
             return
-        print(f"Tablerond {VERSION}: {access.launch_url(port, key)}\n(settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
+        print(f"Tablerond {VERSION}: {page.as_uri()}\n(settings: {config.SETTINGS_PATH}; Ctrl+C or close this window to stop)",
               flush=True)
         if args.open:
             webbrowser.open(page.as_uri())

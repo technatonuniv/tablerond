@@ -12,9 +12,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, safeio
-from .config import BUILTIN, CFG, NO_WINDOW
-from .repo import COMMIT, git, git_head, not_chats
+from . import config, procs, safeio
+from .config import BUILTIN, CFG
+from .repo import COMMIT, git, git_environment, git_head, not_chats
 
 MAX_SHOWN_DIFF = 290_000
 # Serialize Git mutations, including decisions from two tabs or a cached and a reloaded Chat.
@@ -35,8 +35,8 @@ def worktrees_root() -> Path:
 
 def _run(project: Path, *args: str, stdin: bytes | None = None) -> subprocess.CompletedProcess:
     # Preserve binary patches and line endings exactly. A participant must not be able to install a Git hook.
-    return subprocess.run(["git", "-C", str(project), "-c", f"core.hooksPath={os.devnull}", *args],
-                          input=stdin, capture_output=True, timeout=120, creationflags=NO_WINDOW)
+    return procs.capture(["git", "-C", str(project), "-c", f"core.hooksPath={os.devnull}",
+                          "-c", "core.fsmonitor=false", *args], env=git_environment(), data=stdin, timeout=120)
 
 
 def _checked(project: Path, *args: str, stdin: bytes | None = None) -> bytes:

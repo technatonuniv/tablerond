@@ -85,6 +85,8 @@ Selecione um projeto na barra lateral ou pesquise uma frase. Crie uma ramificaç
 
 As conversas ficam em `.tablerond/` dentro do projeto. Exclua esta pasta do Git. Ao eliminar uma conversa, a respetiva pasta é movida para `.trash`. Os rascunhos ficam na pasta de dados da aplicação.
 
+Ao remover um projeto da lista, as conversas param e os ficheiros permanecem no disco. Se o Tablerond não conseguir verificar a conversa guardada neste dispositivo, pode continuar a ler o histórico. Os participantes CLI iniciam novas sessões e a pesquisa na Web fica desativada.
+
 ## Resolver problemas
 
 - **Sem resposta** — verifique se há um pedido pendente, uma pausa, uma sessão por iniciar ou um limite atingido.

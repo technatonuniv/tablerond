@@ -85,6 +85,8 @@ Choisissez un projet dans la barre latérale ou recherchez une expression. Crée
 
 Les conversations sont enregistrées dans `.tablerond/` au sein du projet. Excluez ce dossier de Git. Supprimer une conversation déplace son dossier dans `.trash`. Les brouillons sont conservés dans le dossier de données de l’application.
 
+Retirer un projet de la liste arrête ses discussions et conserve leurs fichiers. Si Tablerond ne peut pas vérifier la discussion sur cet appareil, l’historique reste consultable. Les participants CLI ouvrent de nouvelles sessions et la recherche web est désactivée.
+
 ## Résoudre un problème
 
 - **Aucune réponse** — vérifiez si une requête est en attente, si la conversation est en pause, si une connexion est nécessaire ou si une limite est atteinte.

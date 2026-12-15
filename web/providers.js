@@ -230,7 +230,7 @@ async function reviewApi(item) {
     };
     modal(t('apiPreview'), h('div', { class: 'stack' },
       h('strong', {}, apiLabel(apiInfo(item.who))), h('span', { class: 'muted small' }, t('apiReviewInfo')),
-      h('pre', { class: 'review-patch', dir: 'auto', tabindex: 0 }, preview.prompt)),
+      h('pre', { class: 'review-patch', dir: 'auto', tabindex: 0 }, wsVisible(preview.prompt))),
     [{ label: t('apiDeny'), cls: 'ghost danger', run: () => decide('deny') },
       { label: t('apiOnce'), cls: 'primary', run: () => decide('approve') }]);
   } catch (e) { fail(profileError(e)); }

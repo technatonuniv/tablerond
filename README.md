@@ -25,7 +25,8 @@ the desktop downloads. Choose the file for your computer or take one portable ZI
 | Portable ZIP | Extract the whole folder. Open `Tablerond.exe`, `Tablerond-macOS.command` or `Tablerond-Linux`. Keep the `runtime` folder with them. |
 
 The browser opens automatically. Choose **+** to add a folder, open **New chat** and write your question.
-Use the small launcher window to reopen the page or quit. Keep the launch link private.
+Use the small launcher window to reopen the page or quit. When running from source, open the
+local HTML file printed in the terminal. Keep the launcher file and the data folder private.
 
 **Taking the ZIP to another computer?** Quit before moving it. Your `data` folder contains private
 settings and drafts. Saved keys can require re-entry after a move. Project folders and models travel separately.
@@ -77,6 +78,10 @@ Under **Project access**, choose a rule for each API profile in that project.
 
 Sharing files and web pages is off by default. Git changes have their own switch, also off by default.
 Other replies may already quote the material. Use **Every request** to check sensitive conversations.
+
+Removing a project stops its chats and keeps their files. If Tablerond cannot verify a saved chat
+against its local record, the history stays readable. CLI participants start new sessions and
+web access is off. Review these settings after importing or moving a chat.
 
 Keys last until the server stops unless you choose **Remember the key on this computer**.
 Tablerond uses Windows DPAPI, macOS Keychain or Linux Secret Service. If secure storage is unavailable,

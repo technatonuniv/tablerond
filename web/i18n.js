@@ -90,7 +90,9 @@ async function switchLanguage(pref) {
 
 function decisionPattern() {
   const terms = (S.meta?.decisions || ['DECISION', 'РЕШЕНИЕ']).map(v => v.replace(/[.*+?^\$\{\}()|[\]\\]/g, '\\$&'));
-  return new RegExp('^\\s*(?:[-*]\\s*)?\\**(?:' + terms.join('|') + ')\\**\\s*[:：]\\s*(.+)$', 'gimu');
+  const pad = '[^\\S\\r\\n\\u2028\\u2029]*';
+  return new RegExp('^' + pad + '(?:[-*]' + pad + ')?\\**(?:' + terms.join('|') + ')\\**' + pad +
+    '[:：]' + pad + '(\\S.*)$', 'gimu');
 }
 function unit(n, type) {
   return new Intl.NumberFormat(LANG, { style: 'unit', unit: type, unitDisplay: 'short' }).format(n);
@@ -98,6 +100,8 @@ function unit(n, type) {
 
 // Read-only Team and advisory updates share connection labels. Other locales use English here.
 const TEAM_TEXT = {
+  invalidPatch: ["This patch contains invalid UTF-8. Download the original for manual review.",
+    "В патче есть некорректные данные UTF-8. Скачайте оригинал для ручной проверки."],
   resourcePreset: ["Resource preset","Профиль ресурсов"],
   policy_custom: ["Custom settings","Свои настройки"],
   policy_short: ["Short · 4 calls","Короткий · 4 вызова"],

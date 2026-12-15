@@ -23,7 +23,7 @@ if TYPE_CHECKING:  # type hints only
 
 _TASKS = {pack(code)["ui"]["tasksSection"] for code in MARKS}
 TASKS_HEAD = re.compile(r"^#+\s*(" + "|".join(map(re.escape, _TASKS)) + r")(?:\s|[:：]|$)", re.I)
-LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?(.+?)\s*$")
+LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s*)?")
 
 
 def parse_tasks(text: str) -> list[str]:
@@ -35,9 +35,11 @@ def parse_tasks(text: str) -> list[str]:
         if start is not None and re.match(r"^#+\s", line.strip()):
             break
         m = LIST_ITEM.match(line)
-        if m:
-            items.append(m.group(1).replace("**", "").strip())
-    return items[:50]
+        if m and (item := line[m.end():].replace("**", "").strip()):
+            items.append(item)
+            if len(items) == 50:
+                break
+    return items
 
 
 def clean_tasks(raw) -> list[str]:

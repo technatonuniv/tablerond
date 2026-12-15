@@ -7,7 +7,7 @@ import os
 import re
 import secrets
 import stat
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 
@@ -51,22 +51,79 @@ def _link(info: os.stat_result) -> bool:
     return stat.S_ISLNK(info.st_mode) or (os.name == "nt" and bool(info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT))
 
 
+if os.name == "nt":
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    _kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    _open_directory = _kernel.CreateFileW
+    _open_directory.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    _open_directory.restype = wintypes.HANDLE
+    _close_handle = _kernel.CloseHandle
+    _close_handle.argtypes = [wintypes.HANDLE]
+    _close_handle.restype = wintypes.BOOL
+
+
+def _pin_directory(path, stack):
+    # Share reads and writes but not DELETE. Keep each ancestor pinned while opening the next one.
+    # OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT.
+    # Request FILE_LIST_DIRECTORY so Windows enforces the share mask for this open.
+    handle = _open_directory(str(path), 1, 3, None, 3, 0x02200000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDONLY)
+    except BaseException:
+        _close_handle(handle)
+        raise
+    stack.callback(os.close, fd)
+    actual, named = os.fstat(fd), path.lstat()
+    if _link(named) or _link(actual) or not stat.S_ISDIR(actual.st_mode) or not os.path.samestat(actual, named):
+        raise ValueError("directory changed")
+    return actual
+
+
 def directory(path: Path, *, root: Path | None = None, create: bool = False) -> Path:
     """Walk below an owner-selected root one real directory at a time. Never mkdir through a project link."""
     base = root if root is not None else path
     parts = path.relative_to(base).parts
     if create and root is None:
         base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if create and parts:
+        with ExitStack() as stack:
+            return _create_directories(base, parts, stack)
     current = base
     for part in (None, *parts):
         if part is not None:
             current /= component(part)
-            if create:
-                current.mkdir(mode=0o700, exist_ok=True)
         info = current.lstat()
         if _link(info) or not stat.S_ISDIR(info.st_mode):
             raise ValueError("unsafe directory")
     return current
+
+
+def _create_directories(base, parts, stack):
+    if os.name == "nt":
+        _pin_directory(base, stack)
+        for part in parts:
+            base /= component(part)
+            base.mkdir(mode=0o700, exist_ok=True)
+            _pin_directory(base, stack)
+    else:
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        fd = os.open(base, flags)
+        stack.callback(os.close, fd)
+        for part in parts:
+            base /= component(part)
+            try:
+                os.mkdir(part, mode=0o700, dir_fd=fd)
+            except FileExistsError:
+                pass
+            fd = os.open(part, flags, dir_fd=fd)
+            stack.callback(os.close, fd)
+    return base
 
 
 def regular(path: Path) -> os.stat_result:
@@ -83,7 +140,15 @@ def _parent(path: Path, root: Path | None):
     if _link(before):
         raise ValueError("unsafe directory")
     if os.name == "nt":
-        yield None, path, before
+        with ExitStack() as stack:
+            base = root if root is not None else parent
+            actual = _pin_directory(base, stack)
+            for part in parent.relative_to(base).parts:
+                base /= component(part)
+                actual = _pin_directory(base, stack)
+            if not os.path.samestat(before, actual):
+                raise ValueError("directory changed")
+            yield None, path, before
     else:
         # Keep the checked directory open across the operation, including the final atomic rename.
         flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW

@@ -5,7 +5,7 @@ import shutil
 import time
 
 from . import safeio, team_archive, team_mandate, team_protocol as protocol, team_reports as reports
-from .team_policy import number, require
+from .team_policy import GRADES, number, require
 from .team_store import digest, record, uid, valid_id
 
 
@@ -62,26 +62,29 @@ def template(ws, data):
     raw = safeio.read_bytes(team_archive.path(ws, valid_id(data["id"])), team_archive.MAX, root=ws.store.home)
     value = team_archive.verify(raw.decode())
     sections = value["sections"]
-    require(sections.get("roster") and sections.get("brief"), "archiveInvalid")
+    require(type(sections.get("roster")) is list and sections["roster"] and
+            type(sections.get("brief")) is dict, "archiveInvalid")
     brief = sections["brief"]
-    pending = list(sections["roster"])
-    known, old = {"owner"}, []
-    require(len({s["id"] for s in pending}) == len(pending) and "owner" not in {s["id"] for s in pending},
-            "archiveInvalid")
-    while pending:
-        available = [s for s in pending if s["parent"] in known]
-        require(available, "archiveInvalid")
-        old.extend(sorted(available, key=lambda s: s["grade"] != "architect"))
-        known.update(s["id"] for s in available)
-        pending = [s for s in pending if s["id"] not in known]
+    # Index once. Untrusted chains must not cause repeated scans before grade checks.
+    children, seen = {}, {"owner"}
+    for person in sections["roster"]:
+        require(type(person) is dict and {"id", "parent", "grade"} <= person.keys(), "archiveInvalid")
+        key, parent = protocol.identifier(person["id"]), protocol.identifier(person["parent"])
+        require(key not in seen and person["grade"] in (*GRADES, "auditor", "expert"), "archiveInvalid")
+        seen.add(key)
+        children.setdefault(parent, []).append(person)
+    old = sorted(children.get("owner", []), key=lambda s: s["grade"] != "architect")
+    for person in old:
+        old.extend(children.get(person["id"], ()))
+    require(len(old) == len(seen) - 1, "archiveInvalid")
     lookup = {s["id"]: f"S{i+1}" for i, s in enumerate(old)}
     lookup["owner"] = "owner"
     members = [dict(grade=s["grade"], specialty=s.get("specialty", ""), parent=lookup[s["parent"]],
                     profile="choose-again") for s in old]
     reports.roster(members)
-    require(set(brief["criteria"]) == {f"C{i+1}" for i in range(len(brief["criteria"]))}, "archiveInvalid")
+    require(type(brief.get("criteria")) is dict and 1 <= len(brief["criteria"]) <= 20 and
+            set(brief["criteria"]) == {f"C{i+1}" for i in range(len(brief["criteria"]))}, "archiveInvalid")
     criteria = [reports.text(brief["criteria"][f"C{i+1}"], 800) for i in range(len(brief["criteria"]))]
-    require(1 <= len(criteria) <= 20, "teamCriteria")
     return dict(name=reports.text(value["name"], 80), roster=[dict(s, profile="", task=reports.text(
         old[i].get("task", ""), 2000, optional=True)) for i, s in enumerate(members)],
         objective=reports.text(brief["objective"], 12000), exclusions=reports.text(

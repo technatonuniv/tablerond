@@ -107,9 +107,10 @@ def save_settings() -> None:
         write_json(SETTINGS_PATH, keep)
 
 
-def write_json(path: Path, data, *, root: Path | None = None) -> None:
-    """Atomic write: a crash never leaves half a file."""
+def write_json(path: Path, data, *, root: Path | None = None) -> bytes:
+    """Atomically save JSON and return the exact bytes written for callers that bind a revision."""
     encoded = json.dumps(data, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
     if len(encoded) > MAX_CHAT:
         raise ValueError("data file too large")
     safeio.write_bytes(path, encoded, root=root)
+    return encoded

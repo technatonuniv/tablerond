@@ -113,8 +113,14 @@ guide headings and round trips with `tests/test_languages.py` and `tests/test_we
   A conflict preserves the older text in a separate `draft-recovered-<digest>.json` file.
 - **File boundaries** — the selected project and data roots are trust anchors. Reject links, reparse points,
   hard-linked files and non-regular objects. Writes use exclusive creation or a new private sibling and atomic
-  replacement. On POSIX, read and write handles are opened relative to checked directory descriptors.
+  replacement. POSIX uses checked directory descriptors for reads, writes and subdirectory creation.
+  Windows holds handles without delete sharing from the selected root through the parent directory.
   Protect the installation and data folder from other users, including through Windows ACLs.
+- **Continuations** — `data/continuations/` stores the SHA-256 digest of each locally saved chat revision.
+  The lookup key binds both directory identities and demo mode. A missing or mismatched record resets
+  sessions, seen offsets and web access. Restored system entries display their original text and stay
+  out of prompts. Local error messages and system attachments always stay out of participant context.
+  The JSON export resets session references, offsets, web access and queued actions.
 - **Chats** — inside each project: `<project>/<chat_dir>/<YYYYMMDD-HHMMSS[-n]>/`.
   - `chat.json` — the full state, written atomically after every change:
 
@@ -131,7 +137,7 @@ guide headings and round trips with `tests/test_languages.py` and `tests/test_we
     | `max_run` | Replies in a row before auto-pause. |
     | `web`, `brief` | Web search allowed; brief replies asked for. |
     | `agents` | `{id: {model, effort}}`; empty value = the CLI default. |
-    | `sessions` | Per seat: Claude `session_id`, Codex `thread_id`, or the session of another CLI — the chat continues them. |
+    | `sessions` | Per seat: Claude `session_id`, Codex `thread_id`, or the session of another CLI. Continuation requires a local match. |
     | `seen` | How many messages each participant has already seen. |
     | `usage` | Last context use per participant: `{model, used, window, cost}`. |
     | `queue` | Owner-requested `turn` and `redo` items. Pending actions are never replayed from disk. |
@@ -185,14 +191,18 @@ activation, review, decisions, stopping and deletion. `peek` loads saved chats o
 a paused thread. The queue is reset on load. A fork copies checked attachments and resets sessions, spend and work.
 Deletion moves the folder to `.trash`. Search reads each project's validated histories. The page refreshes its
 tree when the room revision changes. Slow attachment preparation runs outside locks. After a delayed response
-the room verifies that the receiving instance is still current and running.
+the room verifies that the receiving instance is still current and running. Project removal revokes
+live approvals, stops active participants and evicts cached chats before clearing project permissions.
+A registration counter invalidates work prepared before removal, even if the same folder is added again.
 
 ## Participants
 
 CLI participants run as child processes in the project or authorized worktree. Prompts go to stdin only.
 On Windows, `procs.check_args` rejects shell metacharacters in arguments to batch shims. Saved model, effort
 and session identifiers are checked again before use. Session IDs must fully match `\w[\w.:-]{0,199}`.
-The server parses output line by line for live activity and enforces the turn timer.
+The server parses output line by line for live activity and enforces the turn timer. Two concurrent
+readers share one output budget per command, 8 MiB for participant CLIs and 16 MiB for Git. The Codex
+answer file has its own 8 MiB limit. Exceeding the limit fails the request and discards partial output.
 
 **Claude** uses structured stream output, `--permission-mode dontAsk`, `--setting-sources user` and
 `--strict-mcp-config`. `--tools` restricts the built-in set. `--allowedTools` grants Read, Grep and Glob,
@@ -290,7 +300,9 @@ head)` — no base: uncommitted changes against `HEAD`; a base: `base..HEAD` plu
 `base...head` — commits, `--stat` and the diff, cut at 290 KB, without the chat folder; it becomes the
 attachment `changes.diff` of the new chat. Revisions must match `^(?!-)[\w./@^~{}+-]{1,100}$`, so they cannot be
 read as options. `project_files` lists `git ls-files -co --exclude-standard` (or walks the folder without
-dot-folders and build output).
+dot-folders and build output). Logs, status and comparisons share a path selection rooted at the
+chosen project that excludes chats and private storage. Git lists use NUL separators. The file picker
+and attachment reader both check resolved names against the same private boundaries.
 
 ## Direct CLI work mode
 
@@ -409,6 +421,11 @@ fresh destination. A change to the review rule rechecks authorship. Teams use En
 Russian controls with English fallback. The adapter can prove the destination and requested
 settings. It cannot certify the backend model, effort or provider chain for independent review.
 
+Budget moves require an owner decision. Replacing or configuring an existing seat outside the
+permitted grade list requires the same review. Every reservation records inherited restrictions,
+including management and copy turns. Removing a note does not release derived content. The earliest
+applicable note expiry and run deadline are checked before transmission and again on settlement.
+
 ### Managed copies
 
 `Workspaces` binds each registration to a project identity and a chat folder or Team assignment.
@@ -512,6 +529,7 @@ The server accepts IPv4 loopback only. Host must uniquely match its address and 
 must match that Host. At most 32 connections get handlers. A 10-second input deadline covers request
 headers and the body. POST accepts JSON with one nonnegative length of at most 48 MB, without transfer encoding.
 
+The source launcher prints the opener file URI and keeps the key out of stdout.
 A launch file in the data folder passes a per-run key in a URL fragment and a separate HMAC for static
 resources in the query. A valid launch serves HTML directly and sets an HttpOnly, SameSite=Strict cookie
 for the static UI. The fragment and query are immediately removed from the address bar. The tab keeps its

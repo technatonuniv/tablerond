@@ -11,7 +11,7 @@ from .team_store import digest, uid
 
 PERMISSION = {"configure": "hire", "hire": "hire", "appoint": "appoint", "freeze": "freeze", "resume": "freeze",
               "meet": "meet", "consult": "meet", "skill": "skill", "replace": "hire", "retire": "hire"}
-OWNER_APPROVAL = {"takeover", "handback"}
+OWNER_APPROVAL = {"takeover", "handback", "reallocate"}
 
 
 def prompt(run, seat, revision, note):
@@ -132,6 +132,8 @@ def effect(run, actor, req, project, demo, *, owner=False):
         return dict(proposal=True)
     require(owner or mandate.permitted(run, actor, PERMISSION.get(action, "assign")), "teamAuthority")
     if action in OWNER_APPROVAL:
+        require(owner, "teamAuthority")
+    if action in ("takeover", "handback"):
         require(args["result"] in {s.get("workspace") for s in run["sources"]}, "teamStale")
         run.setdefault("handoffs", []).append(dict(action=action, manager=actor, **args))
         return dict(workspace=args["result"])
@@ -156,7 +158,7 @@ def effect(run, actor, req, project, demo, *, owner=False):
     elif action == "appoint":
         appoint(run, actor, target, args, owner)
     elif action in ("configure", "replace"):
-        require(owner or policy["future"], "teamAuthority")
+        require(owner or policy["future"] and seats[target]["grade"] in policy["grades"], "teamAuthority")
         capacity(run)
         card = profile(run, args, project, demo)
         mandate.revoke(run, target)
@@ -294,6 +296,8 @@ def process(run, attempt, reply, project, demo):
                     or resources.exhausted(run) or any(resources.exhausted(run, s) for s in resources.lineage(run, actor))
                     or req["action"] in OWNER_APPROVAL or
                     req["action"] in ("hire", "replace", "configure") and not policy["future"] or
+                    req["action"] in ("replace", "configure") and
+                    run["seats"][req["arguments"]["seat"]]["grade"] not in policy["grades"] or
                     "objective" in req["arguments"] and (not policy["future"] or
                     req["arguments"].get("seat") in policy["rights"])):
                 result.update(status="needsOwner")

@@ -43,6 +43,7 @@ class Room:
         self.lock = threading.RLock()
         self.rev_lock = threading.Lock()  # separate: chats bump it while holding their own lock
         self._guards = weakref.WeakValueDictionary()
+        self._epochs: dict[str, int] = {}
         self.chats: dict[str, Chat] = {}
         self.rev = 0
         self.summaries: dict[str, tuple[int, dict]] = {}
@@ -78,9 +79,28 @@ class Room:
         self.touch()
         return {"id": project_id(folder), "path": str(folder), "name": folder.name}
 
+    def _registration(self, pid):
+        with self.lock:
+            return self.project(pid), self._epochs.get(pid, 0)
+
+    def _check_registration(self, pid, registration):
+        if self._registration(pid) != registration:
+            raise KeyError("project registration changed")
+
     def remove_project(self, pid: str) -> None:
         with self.lock:
-            providers.forget_project(self.project(pid))
+            project = self.project(pid)
+            self._epochs[pid] = self._epochs.get(pid, 0) + 1
+            # Revoke active grants before the persisted access rules can revert to their defaults.
+            for cache in (self.chats, self.copies, self.summaries):
+                for key in list(cache):
+                    if key.startswith(pid + "/"):
+                        value = cache.pop(key)
+                        if cache is self.chats:
+                            value.stop(record=False)
+                        elif cache is self.copies:
+                            value[1].stop(record=False)
+            providers.forget_project(project)
             CFG["projects"] = [p for p in CFG.get("projects", []) if project_id(p) != pid]
             save_settings()
         self.touch()
@@ -100,14 +120,15 @@ class Room:
         live = self.chats.get(key)
         path = folder / "chat.json"
         try:
-            safeio.directory(folder, root=self.project(pid))
+            registration = self._registration(pid)
+            safeio.directory(folder, root=registration[0])
             mtime = safeio.regular(path).st_mtime_ns
-        except (OSError, ValueError):
+        except (KeyError, OSError, ValueError):
             return None
         cached = self.summaries.get(key)
         if not cached or cached[0] != mtime:
             try:
-                state = read_state(folder, self.project(pid))
+                state = read_state(folder, registration[0])
             except (OSError, ValueError):
                 return None
             spent = state["spent"]
@@ -116,7 +137,10 @@ class Room:
                               "updated": updated, "count": len(state.get("messages", [])),
                               "mode": state.get("mode", "discuss"), "usd": spent.get("usd") or 0,
                               "tokens": spent.get("tokens") or 0, "forked": bool(state.get("forked_from"))})
-            self.summaries[key] = cached
+            with self.lock:
+                if self._epochs.get(pid, 0) != registration[1]:
+                    return None
+                self.summaries[key] = cached
         return dict(cached[1], status=live.status() if live else "idle", busy=list(live.busy) if live else [],
                     waiting=bool(live and live.api_reviews.pending))
 
@@ -130,7 +154,7 @@ class Room:
 
     def search(self, query: str, pid: str | None = None, limit: int = 60) -> list[dict]:
         words = [w for w in query.lower().split() if w][:8]
-        if not words:
+        if not words or limit <= 0:
             return []
         hits = []
         for p in self.projects():
@@ -148,6 +172,9 @@ class Room:
                         snippet = m["text"][max(0, at - 60):at + 140].replace("\n", " ")
                         hits.append({"key": f"{p['id']}/{folder.name}", "title": state.get("title"), "project": p["name"],
                                      "id": m["id"], "who": m["who"], "t": m.get("t"), "snippet": snippet})
+                        if len(hits) >= 2 * limit:
+                            hits.sort(key=lambda h: h["t"] or 0, reverse=True)
+                            del hits[limit:]
         hits.sort(key=lambda h: h["t"] or 0, reverse=True)
         return hits[:limit]
 
@@ -180,7 +207,8 @@ class Room:
     def new_chat(self, pid: str, topic: str, *, lang: str = "en", first: str = "claude", max_run: int | None = None,
                  agents=None, members=None, mode: str = "discuss", web: bool = False, brief: bool = False,
                  attachments=None, roles=None, budget=None, changes=None, api_consent=None) -> Chat:
-        project = self.project(pid)
+        registration = self._registration(pid)
+        project = registration[0]
         members = clean_members(members, strict=True)
         if mode in ("discuss", "blind") and len(members) < 2:
             raise ValueError("a discussion needs at least two participants")
@@ -193,12 +221,14 @@ class Room:
         # Web requests and validation must not block other chats or reserve a folder on network failure.
         prepared = prepare_attachments(attachments, project)
         with self.lock:
+            self._check_registration(pid, registration)
             folder = self.free_folder(pid)
         chat = Chat.create(folder, project, topic, lang=lang if lang in RULES else "en", first=first,
                            max_run=max(1, min(100, int(max_run or CFG.get("max_run", 10)))),
                            agents=agents, members=members, mode=mode, web=web, brief=brief,
                            prepared=prepared, roles=roles, budget=budget, on_change=self.touch, api_consent=api_consent)
         with self.lock:
+            self._check_registration(pid, registration)
             self.chats[f"{pid}/{folder.name}"] = chat
             chat.start()
         self.touch()
@@ -207,12 +237,14 @@ class Room:
     def fork(self, key: str, mid: int) -> str:
         """A new chat with the history up to message `mid`: try another direction without losing this one."""
         pid, _, _ = self.split(key)
+        registration = self._registration(pid)
         src = self.peek(key)
         with src.lock:
             state = json.loads(json.dumps(src.state))
         if not 0 <= mid < len(state["messages"]):
             raise ValueError("no such message")
         with self.lock:
+            self._check_registration(pid, registration)
             folder = self.free_folder(pid)
             messages = state["messages"][:mid + 1]
             copied = set()
@@ -240,10 +272,14 @@ class Room:
 
     @per_chat
     def edit(self, key: str, operation) -> None:
+        pid = key.partition("/")[0]
+        registration = self._registration(pid)
         chat = self.peek(key)
         operation(chat)
-        if key not in self.chats:
-            self.copies[key] = (safeio.regular(chat.json_path).st_mtime_ns, chat)
+        with self.lock:
+            self._check_registration(pid, registration)
+            if key not in self.chats:
+                self.copies[key] = (safeio.regular(chat.json_path).st_mtime_ns, chat)
         self.touch()
 
     def rename(self, key: str, title: str) -> None:
@@ -288,21 +324,27 @@ class Room:
     def peek(self, key: str) -> Chat:
         """The live chat or a read-only copy from disk."""
         with self.lock:
+            pid = key.partition("/")[0]
+            registration = self._registration(pid)
             chat = self.chats.get(key)
             if chat:
                 return chat
-        pid, _, folder = self.split(key)
-        mtime = safeio.regular(folder / "chat.json").st_mtime_ns
-        cached = self.copies.get(key)
-        if cached and cached[0] == mtime:
-            return cached[1]
-        chat = Chat.load(folder, self.project(pid))
-        self.copies[key] = (mtime, chat)
+            pid, _, folder = self.split(key)
+            mtime = safeio.regular(folder / "chat.json").st_mtime_ns
+            cached = self.copies.get(key)
+            if cached and cached[0] == mtime:
+                return cached[1]
+        chat = Chat.load(folder, registration[0])
+        with self.lock:
+            self._check_registration(pid, registration)
+            self.copies[key] = (mtime, chat)
         return chat
 
     @per_chat
     def active(self, key: str) -> Chat:
         """A chat that runs: a stopped or saved one is loaded again (paused) and continues its sessions."""
+        pid = key.partition("/")[0]
+        registration = self._registration(pid)
         chat = self.peek(key)
         if chat.thread and chat.thread.is_alive():
             if not chat.stopped:
@@ -315,6 +357,7 @@ class Room:
             chat = Chat.load(folder, self.project(pid), self.touch)
         chat.on_change = self.touch
         with self.lock:
+            self._check_registration(pid, registration)
             self.copies.pop(key, None)
             self.chats[key] = chat
         chat.system("resumed")

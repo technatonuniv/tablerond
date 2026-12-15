@@ -47,7 +47,7 @@ def ask_api(chat: Chat, prompt: str, who: str, *, test=False) -> str:
 
     def before_send():
         try:
-            return providers.confirm_dispatch(p, chat.project, access)
+            return not cancelled() and providers.confirm_dispatch(p, chat.project, access)
         except (ValueError, OSError, RecursionError):
             return False
 

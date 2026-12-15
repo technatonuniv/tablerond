@@ -541,17 +541,27 @@ async function resolveWork(chat, work, action) {
   } catch (e) { fail(e); poll(true); return false; }
 }
 
+function patchPreview(bytes) {
+  // A lossy decoder could give two different byte sequences the same displayed diff.
+  const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  return wsVisible(text);
+}
+
 function reviewChanges(chat, work, action) {
   const path = '/api/export?fmt=work&chat=' + encodeURIComponent(chat) + '&review=' + encodeURIComponent(work.review);
   const submit = async () => {
     if (action === 'apply' && !confirm(t('workApplyConfirm'))) return false;
     return resolveWork(chat, work, action);
   };
-  request(path).then(r => r.text()).then(text => {
+  request(path).then(r => r.arrayBuffer()).then(bytes => {
     if (chat !== S.route.key || S.chat?.work?.review !== work.review) return toast(t('previewExpired'));
+    const download = { label: t('downloadDiff'), run: () => { downloadFile(path); return false; } };
+    let text;
+    try { text = patchPreview(bytes); }
+    catch { return modal(t('reviewChanges'), h('p', { class: 'error' }, tt('invalidPatch')), [download]); }
     modal(t('reviewChanges'), h('div', { class: 'stack' }, h('p', {}, t('workBranch', { b: work.branch })),
-      h('pre', { class: 'review-patch', tabindex: 0 }, text)), [
-      { label: t('downloadDiff'), run: () => { downloadFile(path); return false; } },
+      h('pre', { class: 'review-patch', dir: 'ltr', tabindex: 0 }, text)), [
+      download,
       { label: t(action === 'apply' ? 'workApply' : 'workKeep'), cls: 'primary', run: submit },
     ]);
   }).catch(fail);
@@ -566,7 +576,7 @@ function workCard(c) {
   return h('div', { class: 'agent work-card' },
     h('div', { class: 'agent-head' }, icon('branch'), h('b', {}, t('workTitle')), h('span', { class: 'ver' }, who(w.by))),
     h('div', { class: 'path' }, h('span', {}, t('workBranch', { b: w.branch }))),
-    w.status === 'ready' && w.stat ? h('pre', { class: 'work-stat' }, w.stat) : null,
+    w.status === 'ready' && w.stat ? h('pre', { class: 'work-stat' }, wsVisible(w.stat)) : null,
     pending ? h('p', { class: 'muted' }, t('workInterrupted'), ' ', w.error || '') : null,
     w.status === 'unverified' ? h('p', { class: 'muted' }, t('workUnverified')) : null,
     choices ? h('div', { class: 'field-row wrap' },

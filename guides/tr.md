@@ -85,6 +85,8 @@ Kenar çubuğundan proje seçin veya bir ifade arayın. Farklı bir yol denemek 
 
 Sohbetler proje içindeki `.tablerond/` klasöründe tutulur. Bu klasörü Git takibinin dışında bırakın. Bir sohbeti sildiğinizde klasörü `.trash` içine taşınır. Taslaklar uygulamanın veri klasöründe saklanır.
 
+Projeyi listeden kaldırdığınızda sohbetler durur ve dosyalar korunur. Tablerond kayıtlı sohbeti bu cihazda doğrulayamasa da geçmişi okuyabilirsiniz. CLI katılımcıları yeni oturumlar başlatır ve web araması kapatılır.
+
 ## Sorun giderme
 
 - **Yanıt yok** – Onay bekleyen istek, duraklatma, oturum açma gereksinimi veya dolan limit olup olmadığını kontrol edin.

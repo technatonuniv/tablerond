@@ -85,6 +85,8 @@ Select a project in the sidebar or search for a phrase. Fork a message to try a 
 
 Chats live in `.tablerond/` inside the project. Exclude that folder from Git. Deleting a chat moves its folder to `.trash`. Drafts are stored in the application's data folder.
 
+Removing a project from the list stops its chats and keeps their files. If Tablerond cannot verify the saved chat locally, you can still read the history. CLI participants start new sessions and web search is off.
+
 ## When something goes wrong
 
 - **No reply** — check for a pending request, pause, sign-in or limit.

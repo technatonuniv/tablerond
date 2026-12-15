@@ -116,6 +116,45 @@ async function testRouting() {
   assert.equal(run("pendingFor('bbbbbbbbbb/two').length"), 1);
 }
 
+async function testDelayedChatCreation() {
+  const {run, sandbox} = fixture();
+  sandbox.button = {disabled: false};
+  sandbox.document.getElementById = () => sandbox.button;
+  run("S.route={kind:'new',pid:'aaaaaaaaaa'}; S.meta={demo:true,agents:{cloud:{api:true,found:true}},defaults:{agents:{}}};" +
+    "S.newForm={project:S.route.pid,draftProject:S.route.pid,topic:'first',members:['cloud','codex'],mode:'ask'};" +
+    "let finish, submitted; api=(_,body)=>new Promise(resolve=>{submitted=body;finish=resolve});" +
+    "const lateChat=startChat(); S.newForm.members.splice(0,2,'claude'); S.newForm.topic='second'; finish({chat:'created'});");
+  await run('lateChat');
+  assert.equal(run("submitted.members.join()"), 'cloud,codex');
+  assert.equal(run("S.newForm.members.join()"), 'claude');
+  assert.equal(run("S.newForm.topic"), 'second');
+  assert.equal(run("button.disabled"), false);
+  assert.equal(run("S.meta.defaults.mode"), undefined);
+  run("const second=startChat(); S.newForm={...S.newForm}; finish({chat:'created'});");
+  await run('second');
+  assert.equal(run("S.newForm.topic"), 'second');
+  assert.equal(run("button.disabled"), false);
+}
+
+function testReviewAndRendering() {
+  const {run} = fixture();
+  assert.throws(() => run("patchPreview(Uint8Array.from([255]))"), /utf-8/i);
+  assert.equal(run("patchPreview(new TextEncoder().encode('\\ufefftest\\u202e\\r\\n'))"),
+    '⟦U+feff⟧test⟦U+202e⟧⟦U+000d⟧\n');
+  assert.notEqual(run("wsVisible('⟦U+202e⟧')"), run("wsVisible('\\u202e')"));
+  assert.equal(run("decisionPattern().test('DECISION:\\nnext line')"), false);
+  assert.equal(run("inline('['.repeat(5000)).length"), 5000);
+  assert.match(run("inline('[name](https://example.invalid)')"), /href="https:\/\/example.invalid"/);
+  run("const pieces=[]; h=(tag,attrs,...text)=>({tag,text}); " +
+    "highlightSnippet({append(...parts){pieces.push(...parts)}},'<mark> A+B',['mark','MARK','A+B']);");
+  assert.equal(run("pieces.map(p=>p.text?.[0]??p).join('')"), '<mark> A+B');
+  assert.equal(run("pieces.filter(p=>p.tag==='mark').length"), 2);
+  assert.equal(run("messageEl({id:0,t:1,who:'system',key:'stopped',unverified:true,text:'original'}).text[0]"), 'original');
+  run("document.getElementById=()=>({replaceChildren(){}}); S.chat={pins:[]}; S.meta={agents:{}};" +
+    "S.msgs=[{id:1,who:'claude',text:'DECISION: Blue\\nDECISION: red\\nDECISION: blue'}]; renderStrip();");
+  assert.equal(run("JSON.parse(S.extrasSig)[0].map(x=>x.text).join()"),'red,blue');
+}
+
 function testLanguages() {
   const {run, sandbox} = fixture();
   assert.equal(run("Object.keys(TEAM_DEMO.en).sort().join()"), run("Object.keys(TEAM_DEMO.ru).sort().join()"));
@@ -214,5 +253,7 @@ async function testApiConsent() {
   await testApiConsent();
   await testDrafts();
   await testRouting();
-  console.log('PASS: Markdown, 18 locales, API consent, request proofs, stale server, draft migration and isolation, delayed attachments and sends');
+  await testDelayedChatCreation();
+  testReviewAndRendering();
+  console.log('PASS: Markdown, 18 locales, API consent, request proofs, stale server, draft migration and isolation, delayed attachments and sends, recipient selection, previews and decision rendering');
 })().catch(error => { console.error(error); process.exitCode = 1; });

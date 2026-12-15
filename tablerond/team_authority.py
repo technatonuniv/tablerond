@@ -103,10 +103,11 @@ class Roster:
             require(manager.branch == "delivery" and GRADES.index(manager.grade) < GRADES.index(grade), "reporting line")
             require(actor == OWNER or (actor == parent and self.can(actor, task, "hire")), "hire denied")
             require(p.depth is None or len(self.ancestors(parent)) < p.depth, "depth")
-        live = [s for s in self.seats.values() if not s.retired]
-        require(p.seats is None or len(live) < p.seats, "seat limit")
+        if p.seats is not None or p.reports is not None:
+            live = [s for s in self.seats.values() if not s.retired]
+            require(p.seats is None or len(live) < p.seats, "seat limit")
+            require(p.reports is None or sum(s.parent == parent for s in live) < p.reports, "report limit")
         require(p.hires is None or self.hires < p.hires, "hire limit")
-        require(p.reports is None or sum(s.parent == parent for s in live) < p.reports, "report limit")
         key = f"S{len(self.seats) + 1}"
         self.seats[key] = Seat(grade, parent, profile, branch)
         self.hires += 1

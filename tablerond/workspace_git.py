@@ -6,7 +6,7 @@ import stat
 import subprocess
 from pathlib import Path
 
-from . import config, safeio, team_tools, workspace_files as files
+from . import procs, safeio, team_tools, workspace_files as files
 from .repo import COMMIT
 from .team_policy import require
 
@@ -21,10 +21,10 @@ def _git(root, *args, data=b"", index=None):
     if index:
         env["GIT_INDEX_FILE"] = str(index)
     try:
-        done = subprocess.run(["git", "-C", str(root), "--literal-pathspecs", "-c", f"core.hooksPath={os.devnull}",
+        done = procs.capture(["git", "-C", str(root), "--literal-pathspecs", "-c", f"core.hooksPath={os.devnull}",
                                "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args],
-                              env=env, input=data, capture_output=True, timeout=60, creationflags=config.NO_WINDOW)
-    except (OSError, subprocess.SubprocessError) as exc:
+                              env=env, data=data or None, timeout=60)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError("wsGit") from exc
     require(not done.returncode, "wsGit")
     return done.stdout

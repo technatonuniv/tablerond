@@ -188,8 +188,6 @@ class Schedule:
         for ctx in contexts:
             card = ctx["card"]
             ctx["id"] = uid()
-            if ctx["pins"]:
-                run["derived"] = True
             run["attempts"].append(dict(id=ctx["id"], batch=self.id, seat=ctx["seat"], mode=ctx["mode"],
                 meeting=reports.meeting(run)["id"] if ctx["mode"] == "meeting" else None,
                 expected=team["revision"], **team_learning.evidence(run, ctx["seat"], ctx["mode"], card),
@@ -197,6 +195,7 @@ class Schedule:
                 started=now, status="active", adapter=config.VERSION, provider=card["provider"], model=card["model"],
                 input=digest(ctx["prompt"]), signature=card["signature"], reserved=ctx["reserve"],
                 version=reports.candidate(run)))
+            team_memory.record_access(run, run["attempts"][-1], ctx)
             if run["remaining"] is not None:
                 run["remaining"] -= 1
             self.left -= 1
@@ -235,7 +234,7 @@ class Schedule:
         raw, error, usage, reply = "", "", dict(sent=False, unknown=False), None
 
         def cancelled():
-            if self.expired():
+            if self.expired() or team_memory.expired(ctx):
                 return True
             try:
                 state = self.teams.store.load(self.key)
@@ -271,7 +270,8 @@ class Schedule:
         for ctx, reply, error, usage, raw, finished, tick in answers:
             seat, mode = ctx["seat"], ctx["mode"]
             attempt = attempts[ctx["id"]]
-            if run["status"] == "stopped" or seat in reports.held(run) or self.expired() or attempt.get("cancelled"):
+            if (run["status"] == "stopped" or seat in reports.held(run) or self.expired() or
+                    team_memory.expired(ctx) or attempt.get("cancelled")):
                 error = "teamCancelled"
             if error:
                 status = "failed"

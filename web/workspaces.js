@@ -1,7 +1,7 @@
 /* One modal per owner action. All grants live on the server and expire on restart. */
 'use strict';
 const wsApi = (route, body) => api('/api/workspace/' + route, body);
-const wsVisible = text => String(text).replace(/[\r\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
+const wsVisible = text => String(text).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\u27e6\ufeff]/g,
   c=>'⟦U+'+c.charCodeAt(0).toString(16).padStart(4,'0')+'⟧');
 const wsJSON = value => h('pre', {class:'team-prompt', dir:'ltr'}, wsVisible(JSON.stringify(value,null,2)));
 const wsRead = ['list_files','read_file','search_code','get_diff'];

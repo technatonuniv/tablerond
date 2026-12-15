@@ -9,11 +9,11 @@ Version 0.10.0 connects the six stages to the Team workspace. Release history be
 
 | Stage | Available | Verification |
 | --- | --- | --- |
-| 1. Authority | Supervised, delegated and hierarchical staffing, individual grants, instructions, skill versions and management receipts | Policy matrix, hierarchy, revocation and duplicate-request tests |
+| 1. Authority | Supervised, delegated and hierarchical staffing, individual grants, instructions, skill versions and management receipts | Policy matrix, grade scope, budget approval, revocation and duplicate-request tests |
 | 2. Reports | Reusable teams, controlled inputs, meetings, amendments, critical objections and versioned independent review | Stateless API fixtures, panel, delivery and recovery tests |
 | 3. Copies | Git and directory copies, twelve tools, text and native proposals, protected checks, retained ZIPs and owner transfer | Disposable repositories, empty folders, interrupted operations and conflict tests |
 | 4. Execution | Parallel writers, budget reserves, alternate candidates, handoff and integration | Barrier tests, stop conditions, scoped approvals and independent review |
-| 5. Continuity | Scoped notes, automatic checkpoints, encrypted backups, verified restore, observer, alerts and history | Reconstruction, corruption, expiry, consent and packaged launcher tests |
+| 5. Continuity | Scoped notes, automatic checkpoints, encrypted backups, verified restore, observer, alerts and history | Reconstruction, retained disclosure rules, send-time expiry, consent and packaged launcher tests |
 | 6. Planning | Forecasts, comparable profiles, reported defects, optional scheduling and staffing choices | Known and missing costs, sample thresholds, branch limits and overlapping intervals |
 
 A confirmed protocol exchange does not certify local process isolation or the actual model

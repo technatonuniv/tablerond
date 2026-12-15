@@ -85,6 +85,8 @@ Elige un proyecto en la barra lateral o busca una frase. Crea una rama desde un 
 
 Los chats se guardan en `.tablerond/` dentro del proyecto. Excluye esa carpeta de Git. Al eliminar un chat, su carpeta se mueve a `.trash`. Los borradores se guardan en la carpeta de datos de la aplicación.
 
+Al quitar un proyecto de la lista, se detienen sus chats y se conservan los archivos. Si Tablerond no puede verificar el chat guardado en este equipo, podrás seguir leyendo el historial. Los participantes de CLI iniciarán sesiones nuevas y la búsqueda web quedará desactivada.
+
 ## Solución de problemas
 
 - **Sin respuesta** — comprueba si hay una solicitud pendiente, una pausa, una sesión por iniciar o un límite alcanzado.

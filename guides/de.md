@@ -85,6 +85,8 @@ Wähle ein Projekt in der Seitenleiste oder suche nach einem Ausdruck. Mit **Ab 
 
 Chats liegen im Projekt unter `.tablerond/`. Schließe diesen Ordner von Git aus. Beim Löschen eines Chats wandert sein Ordner nach `.trash`. Entwürfe liegen im Datenordner der Anwendung.
 
+Wenn du ein Projekt aus der Liste entfernst, werden seine Chats gestoppt. Die Dateien bleiben erhalten. Kann Tablerond den gespeicherten Verlauf lokal nicht bestätigen, bleibt er lesbar. Die CLI-Teilnehmer starten neue Sitzungen und die Websuche ist ausgeschaltet.
+
 ## Probleme beheben
 
 - **Keine Antwort** – Prüfe, ob eine Anfrage auf Freigabe wartet, der Chat pausiert, eine Anmeldung fehlt oder ein Limit erreicht ist.
