@@ -301,6 +301,7 @@ def test_agent(who: str, lang: str = "en") -> dict:
     if (custom_spec(who) or {}).get("prompt", "stdin") != "stdin":
         raise ValueError("private prompts require stdin")
     api = providers.profile(who)
+    test_info = AGENT_INFO.get(who)
     if not api and not reserve_call(who):
         raise ValueError("daily limit reached")
     with tempfile.TemporaryDirectory(prefix="tablerond-test-") as tmp:
@@ -324,8 +325,9 @@ def test_agent(who: str, lang: str = "en") -> dict:
         return {"ok": bool(reply), "seconds": round(time.time() - started, 1)}
     ok = "ok" in reply.lower()
     spec = custom_spec(who)
-    if spec and ok:
+    if spec and ok and test_info and test_info is AGENT_INFO.get(who) and test_info.get("stamp"):
         spec["verified"] = True
+        spec["verified_stamp"] = test_info["stamp"]
         save_settings()
         with STATE_LOCK:
             AGENT_INFO.setdefault(who, {})["verified"] = True

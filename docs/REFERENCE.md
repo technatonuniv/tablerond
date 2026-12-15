@@ -109,7 +109,7 @@ These switches control direct inclusion. Replies and quoted text may contain the
 Review sensitive material before sharing it. Changes cannot recall data already sent.
 
 Requests include rules, roles and up to the last 60,000 characters of eligible history. API participants
-have no direct project access, file tools, images or work mode. The reply appears when complete.
+have no direct project access or images. Managed work uses the separate tool flow below.
 
 ### Costs
 
@@ -121,6 +121,97 @@ sending. Reported token counts adjust the charge. Missing usage or an uncertain 
 in place. Stopping cannot cancel charges already incurred. Prices, discounts and extra fees can differ.
 Set a billing limit with the provider where available.
 
+## Teams
+
+Choose **Teams** in the
+sidebar. In demo mode the same workflow uses stand-ins. **Team simulation** is a separate
+in-memory walkthrough with synthetic files.
+
+1. Select **New team**, name the roster and choose an API profile for the Architect.
+   One seat is enough for a solo report. Give each additional contributor a concrete assignment.
+   Choose a manager higher in the reporting line. Auditors report to the owner. Experts advise
+   an auditor without receiving a vote.
+2. Enter the objective, exclusions and one to twenty acceptance criteria. For a registered
+   project, optionally list relative UTF-8 filenames using forward slashes. You can also select
+   marked decisions and text attachments from one saved discussion. Only checked items enter
+   the brief. Project files and copied chat items remain snapshots even if their sources change.
+3. Configure the dispatch allowance and review level. Level 1 allows a separate owner review.
+   The current roster builder uses auditors for levels 2 and 3. Level 4 requires at least two
+   voting auditors. For arbitration, add another auditor last. Optional review with appointed
+   auditors uses advisory opinions and owner adjudication.
+4. Choose **Check readiness**. Inspect the recipients, minimum call count, release information
+   and input previews. A selected file requires file sharing for each recipient. Patches require
+   Git sharing. Imported conclusions and ambiguous attachments require both. You can remove inputs
+   or change the project's sharing rules in Participants. No model is contacted at this step.
+   If only part of the work is feasible, **Start available work only** keeps unmet criteria
+   and blocked reviewers on the assignment. It never grants access or waives required review.
+5. **Create assignment** saves the brief. Use **Preview request** on a ready seat to review
+   the exact text. In a live run **Send this request once** authorizes one potentially billable
+   API request. A multi-person delivery starts with a plan. Children submit before
+   their manager. The Architect produces the combined candidate.
+6. To coordinate groups, convene a discussion, independent poll or blind round. Each answer
+   uses a dispatch. Adopting an agreement reopens affected tasks and invalidates their downstream
+   results. Resolve objections with a scoped direction. Other branches can continue.
+7. Review evidence, votes and open findings on the current candidate. A critical finding blocks
+   acceptance until an independent recheck or an explicit waiver. Replacing an auditor restarts
+   the fixed panel and keeps earlier votes and findings visible. Return a contribution for revision
+   or choose **Accept report**. **Download local report** works even when no calls remain.
+   Its plain-text output includes the candidate and evidence. Review it before sharing.
+
+**Run a batch** shows the next independent requests together. Bound the total calls, parallel
+slots, deadline, milestone and reserve for final work. Automatic continuation requires a
+separate grant and free sharing by every recipient. Restricted context requires exact approval.
+By default a missing controller heartbeat ends a batch after 45 seconds. Use Stop before closing
+the tab to interrupt work immediately. Pause allows an admitted request to finish.
+Freeze interrupts the selected seat. Stop closes scheduling for the run.
+Use **Release control** to hand a paused assignment to another server with the same data folder.
+After a restart, inspect attempts, record any interruption and resume explicitly. An uncertain
+charge can remain reserved in the provider ledger. Consult provider history before retrying.
+Resumption preserves usage. A new assignment or copied roster never imports old approvals.
+
+The private data directory stores Team snapshots separately from projects. The files include
+the exact selected inputs, submitted text, objections and historical versions. Removing a project
+from the sidebar does not erase these copies. Do not select sensitive files. API prompts and
+responses are subject to the selected provider's policies. No Team participant can run a CLI,
+execute code, inspect arbitrary project paths, apply changes, publish or send messages externally.
+
+### Working copies
+
+Enable work mode in defaults. Select a registered project outside Tablerond storage. Use a
+paused chat or ready delivery assignment. Enter one relative UTF-8 file path per line, including
+prospective files. Limits are 1,024 paths, 256 KiB per file and 2 MiB per snapshot. Select
+writable paths and tools independently. Hidden, private and linked files are excluded.
+Git reads committed blobs from HEAD and reports local differences. A folder without Git
+uses the selected files as a baseline. No repository is initialized.
+
+One exchange shows the exact prompt and a separate tool approval. A follow-up to the same
+profile can include the preceding result. Repeated Team operations require explicit limits and
+an automatic subset of the permitted tools. Every underlying operation needs permission.
+Automatic continuation stops at a hold, expiry or exhausted dispatch allowance. A pending
+proposal may be reviewed after continuing on the same controller. Restart invalidates grants.
+
+Checks compare owner-defined text and JSON rules against the baseline. Build produces a
+source ZIP. Neither executes project code. A Team snapshot with required checks must pass
+before submission. Use **Reconstruct or combine** for verified versions sharing a base.
+Conflicting inputs stay separate. Review each comparison page before Keep, Apply, Export or
+removal. Check projected results again when local inputs differ. Team transfer requires the
+accepted snapshot. Source ZIPs and versions remain under the private data directory after
+working-copy removal. A quarantined operation needs inspection before manual recovery.
+
+### Continuity
+
+Use **Team memory** for explicit owner notes with scope, evidence and applicability. Expiry
+removes notes from new prompts and exports. It does not erase historical responses or backups.
+**Observer** inspects a snapshot without starting work. **Forecast and usage** shows historical
+ranges only when comparable runs exist. The scheduler can optionally prioritize longer ready
+tasks with enough evidence. It never switches profiles or raises limits.
+
+Select sections in **Checkpoints and backups**. Local archives are unencrypted. Downloads
+require browser encryption and a password of at least 12 characters. Keep the password safe.
+Archives are limited to 16 MiB. Imported material is saved separately and remains inactive.
+Use **Recover a saved snapshot** to bind selected files to a new copy. Configure profiles and
+permissions locally. Never include secrets in project files, instructions or history.
+
 ## Finding a CLI
 
 Tablerond checks the usual installation folders and command search path at startup. On Windows,
@@ -130,6 +221,21 @@ of Claude Code or Codex are available, Tablerond picks the newest one that repor
 Use the folder button next to a CLI to choose a trusted executable or paste its absolute path.
 This changes the program for all seats, chats and roles using that CLI. Choose **Find automatically**
 to remove the override. Other CLI arguments, including the Gemini preset's output format, stay in place.
+
+### Checking for CLI updates
+
+Choose **Participants → Check for CLI updates** without opening a project. Check one installation
+or all recognized copies. A newer local copy is listed separately from the latest published
+version. Manual checks bypass a fresh cache. Failed checks retain stale information and use
+a temporary retry delay. Automatic checks at startup and once per day require opt-in.
+
+The local server requests public distribution tags from `registry.npmjs.org` for recognized
+[Codex CLI](https://github.com/openai/codex), [Claude Code](https://code.claude.com/docs/en/setup)
+and [Gemini CLI](https://github.com/google-gemini/gemini-cli) installations. The request names
+the package. It includes no paths, installed versions, prompts, account data or credentials.
+Demo mode uses synthetic metadata. There is no update installer. A Desktop bundle without a
+matching public CLI channel is shown as unsupported. If a selected executable changes, rescan
+participants before using it again.
 
 ## Other CLIs
 

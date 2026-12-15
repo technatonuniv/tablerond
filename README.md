@@ -103,7 +103,56 @@ You can set a different discussion language under **More options**.
 [Korean](guides/ko.md) · [Polish](guides/pl.md) · [Portuguese](guides/pt.md) · [Russian](guides/ru.md) ·
 [Spanish](guides/es.md) · [Turkish](guides/tr.md) · [Ukrainian](guides/uk.md)
 
-## Project notes
+## Teams and reports
+
+Open **Teams → New team**. Start with one Architect, an objective and one acceptance criterion
+per line. Add contributors with assignments or separate auditors if needed. Choose a text-only
+assignment or a registered project. You can select UTF-8 files, individual decisions and text
+attachments from one saved discussion. Review the copied material before creating the run.
+
+**Check readiness** makes no model calls. Each **Preview request** shows the exact prompt
+and recipient. **Send this request once** authorizes one call. **Run a batch** can authorize
+multiple requests with time, concurrency and call limits. Local and cloud API profiles share
+daily limits with chats. Reports use stateless text requests. File work has separate controls.
+CLI connections remain unavailable for Team until their embedded actions can be isolated.
+The owner can pause, freeze a participant, convene a meeting, return work or accept a report.
+Acceptance never changes project files.
+
+After a restart, review the saved state and take control before continuing. Use **New run**
+after acceptance or Stop, or **Copy roster** for a separate team. Protect the portable data
+folder. It contains the brief, selected inputs, attempts and reports under `teams/`.
+Demo runs use `teams-demo/` and stand-in participants. See the [reference](docs/REFERENCE.md#teams).
+
+**Observer** shows assignments and decision history. **Forecast and usage** separates estimates
+from recorded usage. **Checkpoints and backups** saves selected data locally or downloads an
+encrypted archive. Store the password separately. Local data stays unencrypted. Imported
+snapshots can be reconstructed in a new copy after you select and review the destination.
+Team controls are available in English and Russian. The offline guide covers all 18 languages.
+
+In **Participants → Check for CLI updates**, check one installation or all recognized copies.
+Automatic public metadata checks are off by default. Tablerond never installs updates or changes
+your selected CLI during a check.
+
+## Team simulation
+
+Start Tablerond with `--demo` and choose **Team simulation** in the sidebar. No project
+or account is needed. Try a solo report or a sample edit. Set the dispatch allowance to 3
+to see a pending edit pause before execution. Select review level 4 to try a split vote
+or a critical finding. The two examples use in-memory files and simulated participants,
+tests and builds. Closing the dialog clears the simulation. Regular chats are unchanged.
+
+## Working copies
+
+Enable work mode in defaults, then open **Working copies** in the chat panel or on a Team
+member. Enter relative UTF-8 file paths, including any new paths, and select write access and
+tools separately. Review the baseline before creation. Git uses a fresh branch from HEAD.
+A plain folder stays outside Git. Keep the portable data folder outside your project.
+
+Review the exact request and recipient before sending. Confirm the proposed tool separately.
+Optional checks compare text or validate JSON. Build creates a source ZIP. Neither runs project
+code. Review all comparison pages before transferring files. Team requires acceptance first.
+Snapshots and ZIPs remain under `copies/` or `copies-demo/` after removing a working copy.
+Demo participants are simulated. File operations on a selected project are real.
 
 [Security and privacy](docs/REFERENCE.md#security) · [Architecture](docs/ARCHITECTURE.md) ·
 [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](AGENTS.md) · [MIT license](LICENSE)

@@ -18,6 +18,102 @@ function modal(title, body, actions = []) {
   return dlg;
 }
 
+// Demo-only walkthrough. Every edit starts a new preview and drops all prior simulated decisions.
+function openTeamDemo() {
+  if (!S.meta?.demo) return;
+  const text = teamDemoText(), controls = {};
+  const grid = h('div', { class: 'api-grid' });
+  const summary = h('div', { class: 'team-summary', role: 'status', 'aria-live': 'polite' });
+  const next = h('button', { type: 'button', class: 'btn primary', hidden: true });
+  const reset = h('button', { type: 'button', class: 'btn', hidden: true }, text.more);
+  const body = h('div', { class: 'api-editor team-demo' }, h('div', { class: 'muted' }, text.intro), grid, summary);
+  const dialog = modal(text.title, body);
+  dialog.querySelector('.dialog-actions').append(reset, next);
+  let version = 0;
+  function field(key, values, initial) {
+    const el = values ? h('select', {}, values.map((value, i) =>
+      h('option', { value }, key === 'level' ? (i + 1) + ' · ' + text.levels[i] : text[value === 'tie' ? 'split' : value]))) :
+      h('input', { type: 'number', min: 1, max: 1000000, required: true });
+    if (initial != null) el.value = initial;
+    controls[key] = el;
+    grid.append(h('label', {}, text[key], el));
+    el.addEventListener('input', () => update([]));
+  }
+  field('scenario', ['report', 'code']);
+  field('staffing', ['supervised', 'delegated', 'hierarchy']);
+  field('review', ['optional', 'selected', 'all']);
+  field('level', [1, 2, 3, 4]);
+  field('panel', ['majority', 'tie', 'critical']);
+  field('edits', ['ask', 'repeat']);
+  for (const key of ['tests', 'builds']) field(key, ['disabled', 'ask', 'automatic']);
+  field('seats', null, 5);
+  field('allowance', null, S.meta.defaults.max_run || 10);
+  reset.onclick = () => { update([]); controls.scenario.focus(); };
+  async function update(choices) {
+    const seq = ++version;
+    const data = Object.fromEntries(Object.entries(controls).map(([k, el]) => [k, el.value]));
+    const code = data.scenario === 'code';
+    const active = choices.length > 0;
+    data.seats = Number(data.seats);
+    data.allowance = Number(data.allowance);
+    data.level = data.review === 'optional' ? 0 : Number(data.level);
+    controls.panel.parentElement.hidden = data.level !== 4 || (!code && data.review === 'selected');
+    for (const [k, el] of Object.entries(controls)) {
+      el.disabled = active || (!code && ['staffing', 'edits', 'tests', 'builds'].includes(k)) ||
+        (k === 'level' && !data.level);
+    }
+    reset.hidden = !active;
+    grid.hidden = active;
+    next.disabled = true;
+    if (!controls.seats.checkValidity() || !controls.allowance.checkValidity()) {
+      summary.replaceChildren();
+      return;
+    }
+    try {
+      const state = await api('/api/team/simulate', { ...data, decisions: choices });
+      if (seq !== version || !dialog.open) return;
+      const { preview, usage, steps } = state;
+      const prompts = preview.prompts;
+      const status = { blocked: fill(text.blocked, { n: preview.seats }), continue: text.paused,
+        done: text.done, accept: text.ready, tie: text.dispute, waive: text.risk }[state.next];
+      summary.replaceChildren(h('div', { class: 'field-row' },
+        h('strong', {}, active ? fill(text.occupied, { n: state.seats }) : fill(text.preview, { n: preview.seats })),
+        h('span', {}, fill(text.callCount, { n: usage.counts.dispatches || 0 })),
+        h('span', {}, fill(text.left, { n: usage.remaining }))));
+      if (!active && !preview.blocked) summary.append(h('div', {}, h('strong', {}, text.prompts),
+        h('ol', {}, prompts.map(k => h('li', {}, text[k])))));
+      if (active) {
+        const staffed = steps.includes('staffed'), auditors = state.seats - 1 - Number(staffed);
+        summary.prepend(h('div', { class: 'team-roster' }, h('strong', {}, text[data.scenario]),
+          h('div', {}, text.architect, staffed && ' → ' + text.senior,
+            auditors > 0 && ' · ' + fill(text.audit, { n: auditors }))));
+      }
+      if (steps.length) summary.append(h('div', { class: 'team-steps' },
+        steps.map(k => h('span', { class: 'badge' }, text.steps[k]))));
+      if (state.diff) summary.append(h('pre', { dir: 'ltr' }, state.diff));
+      if (!code && steps.includes('submit')) summary.append(h('strong', {}, text.answer));
+      if (state.delivery?.waived.length) summary.append(h('div', { class: 'notice warn' }, text.waived));
+      if (status) summary.append(h('div', { class: 'notice' +
+        (preview.blocked || ['continue', 'waive', 'tie'].includes(state.next) ? ' warn' : '') }, status));
+      next.hidden = ['blocked', 'done'].includes(state.next);
+      next.textContent = next.hidden ? '' : fill(text[state.next], { n: data.allowance });
+      next.onclick = () => update([...choices, state.next]);
+      next.disabled = false;
+      if (active) (next.hidden ? reset : next).focus();
+    } catch {
+      if (seq !== version || !dialog.open) return;
+      summary.textContent = text.error;
+      next.hidden = false;
+      next.textContent = text.retry;
+      next.onclick = () => update(choices);
+    } finally {
+      if (seq === version) next.disabled = false;
+    }
+  }
+  update([]);
+  controls.scenario.focus();
+}
+
 // An installation belongs to a CLI, not a particular seat, chat or role.
 function canChooseCli(id) {
   const info = S.meta?.agents?.[baseOf(id)];

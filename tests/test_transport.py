@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import socket
 import threading
 import time
@@ -121,6 +122,20 @@ class FetchTest(Base):
         self.assertFalse(c.dir.exists())
 
 
+def post_json(port, url, headers, data):
+    # The server can reject headers before reading the body. Send both together to avoid a
+    # Windows TCP reset when a second send races the server closing a rejected connection.
+    body = json.dumps(data).encode("ascii")
+    fields = {"Host": f"127.0.0.1:{port}", "Content-Type": "application/json",
+              "Content-Length": str(len(body)), **headers}
+    head = f"POST {url} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items())
+    with socket.create_connection(("127.0.0.1", port), timeout=4) as conn:
+        conn.sendall(head.encode("ascii") + b"\r\n" + body)
+        with http.client.HTTPResponse(conn) as response:
+            response.begin()
+            return response.status, response.read()
+
+
 class LocalTest(Base):
     def setUp(self):
         super().setUp()
@@ -150,17 +165,44 @@ class LocalTest(Base):
     def test_cli_changes_and_file_dialog_require_both_proofs(self):
         for url in ("/api/agents/path", "/api/pick-cli"):
             for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):
-                # The server rejects headers before reading the body. Send both together to avoid a
-                # Windows TCP reset when a second send races the server closing a rejected connection.
-                body = b'{"agent":"codex","path":""}'
-                fields = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json",
-                          "Content-Length": str(len(body)), **headers}
-                head = f"POST {url} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in fields.items())
-                with socket.create_connection(("127.0.0.1", self.port), timeout=4) as conn:
-                    conn.sendall(head.encode("ascii") + b"\r\n" + body)
-                    with http.client.HTTPResponse(conn) as response:
-                        response.begin()
-                        self.assertEqual(response.status, 403)
+                self.assertEqual(post_json(self.port, url, headers, {"agent": "codex", "path": ""})[0], 403)
+
+    def test_page_scripts_are_all_served_and_private(self):
+        code, page = self.get("/")
+        self.assertEqual(code, 200)
+        paths = re.findall(r'<script src="([^"]+)"', page.decode())
+        self.assertIn("/team-controls.js", paths)
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(self.get(path, {})[0], 403)
+                self.assertEqual(self.get(path, {"Cookie": self.cookie}), (200, (config.WEB / path[1:]).read_bytes()))
+
+    def test_installer_workflow_exercises_demo_team_and_retained_build(self):
+        from desktop.smoke import check_team
+        chat, key = self.start(max_run=1)
+        self.assertTrue(wait(lambda: chat.paused))
+        def request(route, args=None):
+            status, body = self.get(route, data=args)
+            self.assertEqual(status, 200, body[:100])
+            return body
+        self.http.shutdown()
+        self.http.server_close()
+        with patch.dict(config.CFG, demo=True):
+            self.http = server.serve(self.room, 0)
+            self.port = self.http.server_port
+            self.headers = {"Cookie": access.set_cookie(self.port, self.http.key).split(";")[0],
+                            access.HEADER: access.api_token(self.http.key)}
+            check_team(request, self.pid, key, self.project)
+
+    def test_all_managed_actions_require_two_proofs_and_same_origin(self):
+        with patch.dict(config.CFG, demo=True):
+            _, post = server.routes(self.room)
+        for url in post:
+            if url.startswith(("/api/team/", "/api/workspace/", "/api/cli/")):
+                for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):
+                    self.assertEqual(post_json(self.port, url, headers, {})[0], 403)
+        for url in ("/api/team/archives", "/api/workspace/view", "/api/workspace/artifact"):
+            self.assertEqual(self.get(url, {"Cookie": self.cookie})[0], 403)
 
     def test_api_settings_are_private_and_never_serialize_the_key(self):
         from tablerond import providers, api_client
@@ -170,8 +212,8 @@ class LocalTest(Base):
         secret = "demo-only-fictional-key"
         body = {"op": "add", "provider": "glm", "model": "demo-glm", "key": secret}
         for headers in ({}, {"Cookie": self.cookie}, {**self.headers, "Origin": "https://other.invalid"}):
-            self.assertEqual(self.get(route, headers, body)[0], 403)
-        self.assertEqual(self.get(route, data={**body, "key": secret * 1000})[0], 400)
+            self.assertEqual(post_json(self.port, route, headers, body)[0], 403)
+        self.assertEqual(post_json(self.port, route, self.headers, {**body, "key": secret * 1000})[0], 400)
         with patch.object(api_client, "request", return_value=api_client.Answer("Safe reply", (5, 6), False)) as request:
             code, result = self.get(route, data=body)
             self.assertEqual(code, 200)

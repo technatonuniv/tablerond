@@ -18,7 +18,7 @@ function fixture() {
     removeItem(k) { delete this[k]; },
   });
   const sandbox = vm.createContext({
-    crypto: crypto.webcrypto, TextEncoder, setTimeout, clearTimeout, queueMicrotask,
+    crypto: crypto.webcrypto, TextEncoder, TextDecoder, Blob, isSecureContext:true, setTimeout, clearTimeout, queueMicrotask,
     localStorage: storage(), sessionStorage: storage(), location,
     history: {replaceState() { location.hash = ''; }},
     addEventListener(name, fn) { handlers[name] = fn; },
@@ -45,7 +45,7 @@ function fixture() {
     }
   });
   const run = script => vm.runInContext(script, sandbox);
-  for (const name of ['i18n.js', 'session.js', 'app.js', 'features.js', 'providers.js', 'guide.js']) {
+  for (const name of ['i18n.js', 'session.js', 'app.js', 'features.js', 'updates.js', 'teams.js', 'workspaces.js', 'team-controls.js', 'team-records.js', 'team-insights.js', 'providers.js', 'guide.js']) {
     run(fs.readFileSync(path.join(__dirname, '../web', name), 'utf8'));
   }
   for (const id of ['en', 'ru']) {
@@ -118,6 +118,20 @@ async function testRouting() {
 
 function testLanguages() {
   const {run, sandbox} = fixture();
+  assert.equal(run("Object.keys(TEAM_DEMO.en).sort().join()"), run("Object.keys(TEAM_DEMO.ru).sort().join()"));
+  assert.equal(run("Object.keys(TEAM_DEMO.en.steps).sort().join()"), run("Object.keys(TEAM_DEMO.ru.steps).sort().join()"));
+  assert.equal(run("LANG='ru'; teamDemoText().title"), 'Симуляция команды');
+  assert.equal(run("LANG='ar'; teamDemoText().title"), 'Team simulation');
+  assert.equal(run("Object.values(TEAM_TEXT).every(v=>v.length===2 && v.every(x=>typeof x==='string' && x.length))"),true);
+  assert.equal(run("LANG='ru';tt('teams')"),'Команды');
+  assert.equal(run("LANG='fr';tt('teams')"),'Teams');
+  assert.equal(run("releaseSummary({status:'update',latest:'1.0.0',stale:true})"),'Update available · v1.0.0 · Stale data');
+  assert.equal(run("location.hash='#/teams/abc/123';routeFromHash().run"),'123');
+  assert.equal(run("S.route=routeFromHash();S.newForm.project='unrelated';currentProject()"),'');
+  assert.equal(run("S.teamProject='chosen';currentProject()"),'chosen');
+  const report = run("localReport({name:'Demo',run:{id:'r',status:'paused',criteria:{C1:'source'},objective:'task',submissions:{},objections:[{seat:'S1',conflict:'private',private:true}]},usage:{calls:1,unknown:1,tokens:0,unpriced:1,cost:0},ready:[]})");
+  assert.ok(report.includes('source') && report.includes('Unknown') && report.includes('Objection') && !report.includes('private'));
+  run("LANG='en'; S.meta={demo:false}; openTeamDemo()");
   const catalogs = {};
   for (const file of fs.readdirSync(path.join(__dirname, '../web/locales'))) {
     const code = file.replace('.json', '');
@@ -169,6 +183,19 @@ async function testApiConsent() {
 (async () => {
   testLanguages();
   const {run, sandbox} = fixture();
+  sandbox.content = JSON.stringify({format:1, private:'тест архива'});
+  sandbox.archive = await run("encryptRecord(content,'backup fixture 123')");
+  const restored = await run("decryptRecord(archive,'backup fixture 123')");
+  assert.equal(run("wsVisible('safe\\u202eabc\\r')"),'safe⟦U+202e⟧abc⟦U+000d⟧');
+  assert.equal(restored.content,sandbox.content);
+  assert.equal(restored.fingerprint,crypto.createHash('sha256').update(sandbox.content).digest('hex'));
+  await assert.rejects(run("decryptRecord(archive,'incorrect password')"),/archiveInvalid/);
+  const tampered = new Uint8Array(await sandbox.archive.arrayBuffer());
+  tampered[tampered.length-1] ^= 1;
+  sandbox.tampered = new Blob([tampered]);
+  await assert.rejects(run("decryptRecord(tampered,'backup fixture 123')"),/archiveInvalid/);
+  sandbox.isSecureContext = false;
+  await assert.rejects(run("encryptRecord(content,'backup fixture 123')"),/archiveCrypto/);
   assert.equal(run("withProgram('gemini --output-format json', '/some folder/gemini')"), '"/some folder/gemini" --output-format json');
   assert.equal(run("withProgram('\\\"old file\\\" --resume', '/other/tool')"), '"/other/tool" --resume');
   run("S.meta={demo:false,agents:{codex:{found:false},other:{custom:true},cloud:{api:true},old:{custom:true,needs_stdin:true}}}");

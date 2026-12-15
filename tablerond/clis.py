@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .cli_paths import chosen_path, custom_executable, find_candidates
+from . import cli_versions
 from .config import BUILTIN, CFG, IS_WIN, NO_WINDOW, SETTINGS_LOCK, save_settings
 from .i18n import tr
 from .registry import cli_ids, custom_spec
@@ -20,7 +21,7 @@ from .procs import kill_tree
 from .usage import QUOTAS, codex_home, codex_latest_limits
 
 
-VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+VERSION_RE = re.compile(r"(\d{1,12})\.(\d{1,12})\.(\d{1,12})(?:[-+][0-9a-zA-Z.+-]+)?")
 AGENT_INFO: dict = {a: {"found": False, "scanning": True} for a in BUILTIN}
 DETECTED = threading.Event()
 STATE_LOCK = threading.Lock()
@@ -29,6 +30,7 @@ _SCAN_LOCK = threading.Lock()
 
 
 def probe_version(path: Path) -> tuple[int, ...] | None:
+    before = cli_versions.stamp(path)
     try:
         done = subprocess.run([str(path), "--version"], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=20, creationflags=NO_WINDOW, stdin=subprocess.DEVNULL)
@@ -36,8 +38,11 @@ def probe_version(path: Path) -> tuple[int, ...] | None:
         return None
     if done.returncode:
         return None
-    match = VERSION_RE.search(done.stdout or "") or VERSION_RE.search(done.stderr or "")
-    return tuple(int(x) for x in match.groups()) if match else None
+    for text in (done.stdout, done.stderr):
+        if match := VERSION_RE.search(text or ""):
+            probe = cli_versions.Probe(map(int, match.groups()), path, text.strip(), match[0][:101], before)
+            return probe if probe.stamp else None
+    return None
 
 
 def pick_latest(paths: list[Path], probe=probe_version) -> tuple[Path | None, tuple | None, list]:
@@ -46,7 +51,7 @@ def pick_latest(paths: list[Path], probe=probe_version) -> tuple[Path | None, tu
         return None, None, []
     with ThreadPoolExecutor(max_workers=min(8, len(paths))) as pool:
         versions = list(pool.map(probe, paths))
-    listed = [{"exe": str(p), "version": ".".join(map(str, v)) if v else None} for p, v in zip(paths, versions)]
+    listed = [cli_versions.details(p, v) for p, v in zip(paths, versions)]
     best = None
     for path, version in zip(paths, versions):
         if version and (best is None or version > best[1]):
@@ -103,9 +108,11 @@ def detect_agent(who: str, *, override=None) -> dict:
         first = spec["argv"][0] if override is None else override
         exe = custom_executable(first)
         version = probe_version(Path(exe)) if exe else None
-        return {"found": bool(exe), "scanning": False, "exe": exe or "", "custom": True,
-                "manual": Path(first).is_absolute(), "verified": bool(spec.get("verified")),
-                "version": ".".join(map(str, version)) if version else None,
+        signature = cli_versions.stamp(Path(exe)) if exe else ""
+        verified = bool(signature and spec.get("verified") and signature == spec.get("verified_stamp"))
+        return {"found": bool(exe), "scanning": False, "exe": exe or "", "custom": True, "stamp": signature,
+                "manual": Path(first).is_absolute(), "verified": verified,
+                "version": getattr(version, "label", None), "candidates": [cli_versions.details(exe, version)] if exe else [],
                 "name": spec.get("name") or who, "models": [], "efforts": [], "has_effort": bool(spec.get("effort_flag")),
                 "has_model": bool(spec.get("model_flag")), "command": " ".join([first, *spec["argv"][1:]]),
                 "default_model": "", "default_effort": ""}
@@ -113,9 +120,22 @@ def detect_agent(who: str, *, override=None) -> dict:
         override = (CFG.get(who) or {}).get("exe") or ""
     paths = [Path(os.path.expandvars(os.path.expanduser(override)))] if override else find_candidates(who)
     exe, version, listed = pick_latest(paths)
+    # A pinned selection never executes other programs. Reuse earlier probes only for
+    # still-discoverable copies with the same filesystem identity, size and timestamps.
+    known = (CFG.get(who) or {}).get("copies")
+    if override and isinstance(known, dict) and known:
+        for path in find_candidates(who):
+            signature = cli_versions.stamp(path)
+            cached = known.get(signature)
+            if (not signature or signature == getattr(version, "stamp", "") or not isinstance(cached, dict)
+                    or not cli_versions.order(cached.get("version")) or cached.get("distribution") not in cli_versions.NOTES):
+                continue
+            listed.append(dict(exe=str(path), stamp=signature, version=cached["version"],
+                               distribution=cached["distribution"]))
     info = {"found": bool(exe), "scanning": False, "exe": str(exe or ""), "candidates": listed, "custom": False, "manual": bool(override),
             "verified": True, "name": tr("en", who), "has_effort": True, "has_model": True,
-            "version": ".".join(map(str, version)) if version else None}
+            "stamp": getattr(version, "stamp", ""),
+            "version": next((c["version"] for c in listed if c["exe"] == str(exe)), None)}
     if who == "claude":
         info["models"] = [{"id": "opus", "name": "Opus"}, {"id": "sonnet", "name": "Sonnet"},
                           {"id": "haiku", "name": "Haiku"}]
@@ -161,11 +181,15 @@ def auth_status(who: str, exe: str) -> dict | None:
 def refresh_auth(who: str, on_done=None) -> None:
     if CFG.get("demo"):
         return
-    exe = (AGENT_INFO.get(who) or {}).get("exe")
-    if exe and who in BUILTIN:
-        status = auth_status(who, exe)
+    info = AGENT_INFO.get(who)
+    if info and info.get("exe") and who in BUILTIN:
+        try:
+            status = auth_status(who, agent_exe(who))
+        except RuntimeError:
+            status = None
         with STATE_LOCK:
-            AGENT_INFO[who] = dict(AGENT_INFO[who], auth=status)
+            if AGENT_INFO.get(who) is info and not info.get("changed"):
+                AGENT_INFO[who] = dict(info, auth=status)
     if on_done:
         on_done()
 
@@ -252,6 +276,12 @@ def set_path(who: str, path: str) -> dict:
         info = _full(who, override=target)
         if path and not info["found"]:
             return {"invalid": True}
+        if target and who in BUILTIN:
+            with STATE_LOCK:
+                previous = AGENT_INFO.get(who, {}).get("candidates", [])
+            seen = {c.get("stamp") for c in info["candidates"]}
+            info["candidates"].extend(c for c in previous if c["exe"] != target and c.get("stamp")
+                                      and c["stamp"] not in seen and c["stamp"] == cli_versions.stamp(Path(c["exe"])))
         with SETTINGS_LOCK:
             if spec and custom_spec(who) is not spec:
                 raise ValueError("CLI removed")
@@ -261,8 +291,14 @@ def set_path(who: str, path: str) -> dict:
                 record.setdefault("auto_command", Path(record["argv"][0]).name)
                 record["argv"] = [target, *record["argv"][1:]]
                 record["verified"] = info["verified"] = False
+                record.pop("verified_stamp", None)
             else:
                 record["exe"] = target
+                if target:
+                    record["copies"] = {c["stamp"]: dict(version=c["version"], distribution=c["distribution"])
+                                        for c in info["candidates"] if c.get("stamp") and c.get("distribution")}
+                else:
+                    record.pop("copies", None)
             try:
                 save_settings()
             except Exception:
@@ -306,7 +342,15 @@ def _detect_all(on_done) -> None:
 
 def agent_exe(who: str) -> str:
     DETECTED.wait(60)
-    exe = (AGENT_INFO.get(who) or {}).get("exe")
+    info = AGENT_INFO.get(who) or {}
+    exe = info.get("exe")
     if not exe:
         raise RuntimeError(f"{who} CLI not found")
+    if info.get("changed") or ("stamp" in info and
+                               (not info["stamp"] or cli_versions.stamp(Path(exe)) != info["stamp"])):
+        with STATE_LOCK:
+            if AGENT_INFO.get(who) is info:
+                info.update(verified=False, auth=None, changed=True)
+                AGENTS_REV[0] += 1
+        raise RuntimeError(f"{who} CLI changed. Rescan participants before using it.")
     return exe

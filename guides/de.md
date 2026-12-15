@@ -57,13 +57,23 @@ Dollarbeträge sind Schätzungen. Vor dem Senden reserviert Tablerond den Betrag
 
 ## Vorgeschlagene Änderungen prüfen
 
-Der Arbeitsmodus ist standardmäßig aus. Nur Claude Code und Codex CLI dürfen auf deinen Auftrag hin eine separate Git-Arbeitskopie bearbeiten. Lies vor deiner Entscheidung den vollständigen Vergleich.
+Der Arbeitsmodus ist standardmäßig aus. Claude Code und Codex CLI können direkt in einem separaten Git-Branch arbeiten. Geeignete API-Profile können Tablerond-Werkzeuge in einer separaten Kopie mit oder ohne Git anfordern.
+
+Öffne **Working copies** im Chat oder auf der Karte eines Teammitglieds. Gib relative Pfade für vorhandene und neue UTF-8-Dateien an. Wähle Schreibrechte und Werkzeuge getrennt aus. Git verwendet den letzten Commit ohne lokale Änderungen. Prüfe Empfänger, Anfrage und vorgeschlagene Aktion. Prüfungen nutzen Text- oder JSON-Regeln. Der Build erstellt eine ZIP-Datei mit den Quellen. Lies vor Übernahme oder Export alle Seiten des Vergleichs.
 
 - **Branch behalten** speichert einen Commit auf dem separaten Branch.
 - **Auf Arbeitsordner anwenden** übernimmt die Änderungen ohne Commit in deinen Arbeitsordner.
 - **Verwerfen** löscht die separat vorgenommenen Änderungen.
 
 Meldet Git ein Problem, prüfe vor dem nächsten Versuch die Arbeitskopie.
+
+## Teams, Prüfung und Sicherung
+
+Wähle **Teams → New team**. Bestimme den Architekten, beschreibe das Ziel und trage pro Zeile ein Abnahmekriterium ein. Füge Prüfer hinzu und lege ein gemeinsames Aufruflimit fest. Prüfe eine Anfrage oder genehmige eine begrenzte Serie. Wiederholte Änderungen erfordern eine eigene Freigabe. **Forecast and usage** zeigt den Verbrauch. Die Prognose verändert das Limit nicht.
+
+Gib den Stand zur Prüfung frei. Die Abnahme des Berichts lässt das Projekt unverändert. Bestätige die Übernahme separat. Prüfe nach einem Neustart abgebrochene Versuche. Wähle unter **Checkpoints and backups** die zu sichernden Daten aus. Lokale Prüfpunkte sind unverschlüsselt. Bewahre das Passwort der verschlüsselten Sicherung getrennt auf. Importe bleiben in einem inaktiven Archiv.
+
+Prüfe im Teilnehmerbereich manuell auf CLI-Updates oder aktiviere die tägliche Prüfung. Tablerond ruft öffentliche Versionsangaben ab. Du entscheidest über die Installation.
 
 ## Chats finden und speichern
 

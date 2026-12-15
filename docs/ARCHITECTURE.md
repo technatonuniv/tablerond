@@ -36,11 +36,35 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `usage` | Context and plan limits (Claude stream, Codex session files), daily call counts. |
 | `cli_paths` | OS-specific discovery, absolute executable paths and validation of manual selections. |
 | `clis` | Finding the CLIs, their models and efforts, sign-in state and sign-in. |
+| `cli_versions` | Product identification, local executable identity and SemVer ordering. |
+| `cli_updates` | Fixed release sources, opt-in checks, portable cache and notifications. |
 | `repo` | Read-only Git and file access: changes to discuss, commits since a chat ran, project files. |
 | `attachments` | Text, image, project-file and web-page attachments, with size and address checks. |
 | `runners` | `ask_claude`, `ask_codex`, `ask_generic`, `demo_agent`, `test_agent`; `AGENTS` is the extension point. |
 | `chat` | `Chat`: state, turn loop, prompts, owner controls, budget, context reset. |
 | `work` | Optional work mode: worktree on a new branch, diff, keep / apply / drop. |
+| `team_policy` | Immutable Team policies, preflight and independent reviewer eligibility. |
+| `team_authority` | Roster, reporting lines, assignment chains and scoped temporary tool grants. |
+| `team_context` | Structured instruction precedence, versioned skill references and meeting visibility. |
+| `team_meter` | Run-local reservations, settlement, elapsed time and stop conditions. |
+| `team_review` | Candidate evidence, review rounds, findings, waivers and owner acceptance. |
+| `team_protocol` | Strict participant envelopes for management and virtual tools. |
+| `team_tools`, `team_session` | In-memory snapshots, tool plans, turn binding, approvals and receipts. |
+| `team_run` | Serialized simulation of assignments, holds, dispatches and management decisions. |
+| `team_demo` | Two fixed demo scenarios with explicit decision points. |
+| `team_store` | Versioned portable team records, integrity checks, controller leases and short transactions. |
+| `team_inputs` | Validated selection of saved decisions and text attachments. |
+| `team_connections` | Connection cards, scoped project input snapshots, API reservation and settlement. |
+| `team_reports` | Supervised reporting tree, dependencies, prompt construction, response schemas and delivery gates. |
+| `team_service` | Owner previews, single-use tickets, report dispatch workers and recovery. |
+| `team_scheduler`, `team_management` | Limited parallel waves, deadlines, dependencies, holds and owner amendments. |
+| `team_memory`, `team_archive` | Scoped notes, portable selections, validation and isolated reconstruction. |
+| `team_analytics` | Comparable runs, usage groups, forecast ranges and opt-in queue ordering. |
+| `workspaces`, `workspace_store` | Registration, controller checks, private manifests, journal and recovery. |
+| `workspace_files`, `workspace_git` | Exact file sets, verified publication and worktree plumbing. |
+| `workspace_tools`, `workspace_jobs` | Shared local executor, protected checks and retained ZIPs. |
+| `workspace_turns`, `workspace_review` | Metered proposals, owner comparison, Team submission and transfer. |
+| `workspace_merge` | Ordered reconstruction and integration of selected versions. |
 | `outputs` | Tasks from a summary (`PLAN.md`, GitHub issues), HTML export. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
@@ -50,13 +74,16 @@ Lower-level modules do not import the application layer. The runner imports Chat
 The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (authentication, transfers and drafts),
 `web/app.js` (core views and polling), `web/features.js` (dialogs and tools) and `web/providers.js`
 (API profiles, controls and consent), plus `web/guide.js` (chapter navigation and folded settings) and `web/app.css`.
+`web/teams.js` renders Teams. `web/workspaces.js` handles working copies. `web/updates.js` renders release checks.
+`web/team-controls.js` handles mandates and amendments, `web/team-insights.js` renders local reports
+and `web/team-records.js` handles memory, archive selection and browser encryption.
 These are deferred scripts in a shared scope. The page starts on `DOMContentLoaded`.
 
 ## Localization
 
 The allowlist in `languages.py` maps 17 languages to 18 BCP 47 tags. Chinese has simplified and traditional
 variants. The UI loads one authenticated `web/locales/<tag>.json` bundle and sets the document language and
-direction. Each pack holds translated UI strings, server text and control markers. The nine chapters in
+direction. Each pack holds translated UI strings, server text and control markers. The ten chapters in
 `guides/<tag>.md` are also readable offline. Both routes restrict filenames to the allowlist. Arabic and
 Hebrew mirror the layout. Code and paths retain their direction. A chat's saved language controls its
 responses, protocol markers, task heading and exported HTML independently of the current UI.
@@ -260,7 +287,7 @@ attachment `changes.diff` of the new chat. Revisions must match `^(?!-)[\w./@^~{
 read as options. `project_files` lists `git ls-files -co --exclude-standard` (or walks the folder without
 dot-folders and build output).
 
-## Work mode
+## Direct CLI work mode
 
 Disabled by default. Only an explicit request for a built-in seat creates an in-memory, single-use grant.
 The server creates a fresh directory under `data/worktrees/` and a branch named `tablerond/<chat>[-n]`
@@ -287,6 +314,115 @@ Only Git removes worktrees. A moved branch, a failed cleanup or an ownership mis
 recursive filesystem fallback. Branch deletion checks the original commit. A restart invalidates pending
 approvals. `refresh` rebuilds a comparison before acceptance. A legacy or unregistered worktree remains
 untouched. Deleting a chat with ready changes also requires its review token.
+
+### Team simulation
+
+Only `--demo` registers `POST /api/team/simulate`. It uses the same loopback, Host,
+Origin, cookie and header checks as other private actions. The request is limited to 16 KiB.
+The browser sends policy choices, a scenario and up to 32 ordered decision labels.
+The server reconstructs a fresh simulation and validates each label at the corresponding
+decision point. The endpoint accepts no participant messages, paths, commands, real
+profiles, credentials or grants. No state persists across requests. Never use replay of
+this walkthrough to drive an external effect. The dialog uses English and Russian labels
+in `web/i18n.js` with English fallback for other locales.
+
+The harness owns the roster, clock, scope, profile catalog, material provenance and job
+fixtures. Only a response to an admitted dispatch can enter the participant parser.
+Reports and meeting answers are inert. Management requests are limited to hire, appoint,
+assign, skill, meet, freeze, resume, submit and escalate. A scoped revision and the originating
+seat bind each proposal. A closed allowance preserves proposals for explicit continuation.
+Stop, revocation and holds invalidate affected turns. Late usage can still be settled.
+The meter uses integer microdollars for monetary bounds and keeps unknown usage separate
+from estimates. All mutations in a run share its reentrant lock.
+
+Both structured text and normalized native calls use a complete object containing
+`request_id`, `tool`, `snapshot` and `arguments`. Only virtual snapshots exist. Pages and
+exact ranges use Unicode character offsets. Patches stage operations in a private map,
+then publish one new version. Job profiles return predefined outcomes for one snapshot.
+The tests also exercise a standalone virtual work session without a roster. The live
+chat offers both the direct CLI workflow and managed copies.
+
+Run `python -m unittest discover -s tests -p "test_team*.py" -v` for focused checks.
+The policy matrix and end-to-end demo cover 486 configurations each. Additional tests
+exercise races, malformed proposals, conflicting instructions, stale results and stops.
+Instruction conflicts are explicit key/value bindings. The simulator does not infer
+contradictions from prose. Review identities, usage bounds and consent are test inputs.
+No result proves provider enforcement, durable recovery, real job isolation or portability.
+
+## Teams
+
+The supervised workflow under `#/teams` runs in both modes. Normal mode uses the stateless,
+text-only adapters in `api_client`. Demo responses pass through the same parser. The owner
+chooses the roster, authorizes exact requests or bounded batches and makes the final decision.
+Report dispatch has no tools. The separate working-copy flow below mediates tool requests.
+CLI authentication is insufficient evidence of isolation.
+
+Each named team uses a versioned JSON snapshot under `data/teams/` or `data/teams-demo/`.
+The 32 MiB record contains the roster, runs, selected materials, attempts, findings, decisions
+and chronological events. An integrity digest detects accidental changes. Its trust boundary
+is the private data directory. A short per-team lock covers readers and atomic writes, including
+on Windows where an open read handle can prevent replacement. A separate nonblocking OS lease
+identifies the controlling process. Each active dispatch has its own lease. A second process can
+inspect a team and request Stop. Taking control requires an explicit release or a lost lease
+and recovery. Unknown formats and checksum failures leave the original intact.
+
+Launch preflight binds the roster, project identity, checked input versions, API configuration
+and access. It checks the initial request size, available storage, daily dispatch capacity
+and known initial reservation limits. Later context sizes depend on responses. Text-only
+assignments need no project. Inputs from a discussion use the validated chat reader and
+attachment boundary. Derived decisions require both file and Git sharing. Team copies no
+provider session, grants, budget, running process or unselected transcript. Each dispatch
+revalidates the recipient, rules and exact prompt. Review tickets expire after ten minutes
+and live only in the current process. The portable record stores an input digest and a
+dispatch intent before network I/O. Calls share the existing API profile ledger and its
+picodollar accounting. Pricing remains an estimate. Uncertain failures retain reservations.
+
+One scheduling lease per team covers a single dispatch or a batch of parallel requests.
+Independent requests share the same starting revision and settle together. The next wave
+requires room for a fresh reservation. The controlling tab renews its private heartbeat
+unless the owner permits disconnected operation. An observer never renews it.
+A submitted plan opens the leaves of the reporting
+tree. Contributions flow only to their manager. Agreement changes invalidate affected
+submissions up to the Architect and all dependent audit votes. Discussion participants can
+see earlier answers. Ask all and Blind round use independent contexts. Only the owner can
+bind a meeting outcome. Objections suspend their own seat. Private reports are excluded from
+participant prompts. Every review first sees the candidate, criteria and permitted source
+material without earlier verdicts. Audit experts have no vote. Their evidence is available
+to the assigned auditor at recheck. Initial votes, subsequent rechecks, tie decisions, waivers
+and owner acceptance are separate records. The local report is generated without a model.
+
+Current limits include one active writer per team, a shared set of
+approved source materials across the selected team and English or Russian Team UI with English
+fallback. Protocol evidence is specific to the response type and adapter version. Requested
+model and default effort are unconfirmed. Organizational independence is enforced by seat and
+branch. Different providers or actual model identities are not attested by these adapters.
+
+### Managed copies
+
+`Workspaces` binds each registration to a project identity and a chat folder or Team assignment.
+Only selected UTF-8 paths, including possible new files, enter the tree. Git reads committed blobs
+without running project checkout filters. A separate worktree on a fresh branch uses a private
+scratch index for Keep so omitted files are preserved. Plain directories use hashed manifests.
+Portable storage holds revisions, intent, receipts, protected checks and source ZIPs outside the tree.
+The executor validates text and structured requests against the same staged snapshot. Approval
+tickets are single-use and bound to the exact operation, revision and recipient. Journal recovery
+compares both manifests and isolates ambiguous states. Tools cannot transfer or publish files.
+Team review takes a frozen complete snapshot. Acceptance and disposition have separate gates.
+A changed destination invalidates every subsequent page and any final confirmation.
+
+### Archives and local analysis
+
+The archive namespace is separate from the scheduler. Version 1 accepts only explicit
+sections. File names, snapshot digests, references and sizes are checked before reconstruction.
+Credentials, sessions, controller leases and tool grants are excluded. Export uses Web Crypto
+in a secure context with AES-256-GCM and PBKDF2-HMAC-SHA256 (600,000 iterations). The header
+is the authenticated ASCII string `TablerondBackup1`, a random 16-byte salt and a random
+12-byte IV, followed by ciphertext and the authentication tag. The server receives no password.
+Imported data cannot dispatch work. A separate owner preview binds a snapshot to a new copy.
+
+Usage counts each attempt once per dimension. Participant time sums durations while active
+time merges overlapping intervals. Historical ranges require three comparable accepted runs.
+The optional queue heuristic only reorders eligible peers with observed durations.
 
 ## Tasks
 
@@ -320,6 +456,28 @@ Claude's effort levels come from `claude --help`. Codex reads model metadata fro
 Sign-in: `claude auth status --json`, `codex login status`. **Sign in** runs `claude auth login` / `codex login`
 with piped output: the first `https://` link is shown on the page, a code can be sent to its stdin, it is killed
 after 15 minutes; when it ends the status is checked again.
+
+### Advisory release checks
+
+Discovery keeps the full version banner for release ordering while preserving numeric local
+selection. A pin probes only the pinned file. Other previously identified copies are compared
+after restart only if they are still discoverable with the same identity stamp. The stamp
+covers resolved location, device, file ID, size and modification time. It is a change detector,
+not a signature of authenticity. A changed CLI needs a rescan before the next dispatch.
+Custom verification is also tied to the tested executable stamp.
+
+The server reads only fixed npm distribution-tag endpoints via the public-address TLS transport.
+It rejects redirects, compressed responses, oversized or malformed data and duplicate tags.
+The eight-second deadline covers DNS, connection and response. Stable uses the latest tag for
+Codex and Gemini and the stable tag for Claude. Optional channels are Codex alpha, Gemini preview
+and Claude latest. Standalone and Desktop Codex are distinct. A numeric Gemini banner also
+requires matching package and entry point evidence. Unsupported products never choose a URL
+from their name or CLI output.
+
+The `cli-updates.json` cache holds preferences, successful versions, timestamps, backoff and
+hashed installation notification keys. A short file transaction reserves a check across
+processes without holding a lock during network I/O. Checks never change the selected program.
+Automatic checks are off by default. Demo checks use an independent in-memory fixture.
 
 ## HTTP
 
@@ -374,6 +532,17 @@ base URLs and external loads in the document itself.
 | `POST /api/agents/custom {name, command, prompt: stdin, output, model_flag, resume?, session_field?}` or `{op: remove\|stdin, id}` | Other CLIs. |
 | `POST /api/agents/test {agent}`, `/api/agents/limit {agent, limit}` | One short test call; daily limit. |
 | `POST /api/rescan`; `/api/auth/login`, `/input`, `/cancel`, `/check {agent}` | Discovery and sign-in. |
+| `GET /api/cli/updates`, `POST /api/cli/check`, `/api/cli/preferences` | Read release cards, request one or all checks, change automatic checks or channel. |
+| `GET /api/team/catalog`, `/api/team/inputs`, `/api/team/view` | Teams and connections, discussion choices, versioned workspace or historical run. |
+| `GET /api/workspace/view`, `/api/workspace/artifact` | Registration metadata and verified ZIP downloads. |
+| `POST /api/workspace/*` | Index, preflight, create, execute, preview, dispatch, confirm, stop, recover, review and decide. |
+| `POST /api/team/preflight`, `/api/team/launch` | Validate a brief, then consume a one-use launch ticket. No model calls. |
+| `POST /api/team/preview`, `/api/team/dispatch` | Show the exact next request, then consume its one-use ticket. |
+| `POST /api/team/control`, `/api/team/simulate` | Run-scoped owner decisions and demo-only synthetic walkthrough respectively. |
+| `POST /api/team/batch-preview`, `batch`, `heartbeat` | Preview a limited wave, start and renew its controller. |
+| `POST /api/team/amend-preview`, `amend`, `memory-preview`, `memory` | Review and confirm owner changes. |
+| `GET /api/team/archives` and `POST /api/team/` with `capture`, `checkpoint`, `inspect`, `restore`, `rebind-preview`, `rebind` | Inert records and reconstruction. |
+| `POST /api/workspace/` with `repeat-preview`, `repeat`, `merge-preview`, `merge` | Bounded exchanges and integration. |
 
 CLI model and effort values must match `^[A-Za-z0-9][\w.\-\[\]:/@]{0,79}$`; flags of other CLIs must look like `-m`
 or `--model`, so nothing else can be smuggled into a command line.

@@ -57,13 +57,23 @@ Dollar amounts are estimates. Before sending, Tablerond reserves room for the fu
 
 ## Review proposed changes
 
-Work mode is off by default. Only Claude Code and Codex CLI can edit a separate Git working copy after you request it. Read the full comparison before deciding.
+Work mode is off by default. Claude Code and Codex CLI can edit a separate Git branch directly. Eligible API profiles can request Tablerond tools in a separate copy with or without Git.
+
+Open **Working copies** in a chat or on a team member’s card. List relative paths for existing and new UTF-8 files. Select writable paths and tools separately. Git uses the last commit and excludes local edits. Check the recipient, request and proposed operation. Checks use fixed text or JSON rules. Build creates a source ZIP. Review every page of the comparison before applying or exporting.
 
 - **Keep branch** saves a commit on the separate branch.
 - **Apply** brings the changes into your working folder without committing.
 - **Drop** discards the separate changes.
 
 If Git reports a problem, inspect the working copy before trying again.
+
+## Teams, review and backups
+
+Open **Teams → New team**. Choose an Architect, describe the goal and list one acceptance criterion per line. Add reviewers and set a shared call limit. Preview a single request or approve a bounded batch. Repeated edits require separate permission. Use **Forecast and usage** to check spending. A forecast never increases the limit.
+
+Submit the snapshot for review. Accepting the report leaves your project unchanged. Confirm any transfer separately. After a restart, review interrupted attempts before resuming. In **Checkpoints and backups**, select what to retain. Local checkpoints are unencrypted. Keep your encrypted backup’s password separately. Imports open in an inactive archive.
+
+In **Participants**, check for CLI updates manually or enable daily checks. Checks read public version information. Installation remains up to you.
 
 ## Find and save chats
 

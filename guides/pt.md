@@ -57,13 +57,23 @@ Os valores em dólares são estimativas. Antes do envio, o Tablerond reserva o m
 
 ## Rever as alterações propostas
 
-O modo de trabalho está desativado por predefinição. Só o Claude Code e o Codex CLI podem editar uma cópia de trabalho separada do Git quando lhes pedir. Leia a comparação completa antes de decidir.
+O modo de trabalho está desativado por predefinição. O Claude Code e o Codex CLI podem editar diretamente num ramo Git separado. Os perfis de API compatíveis podem pedir ferramentas do Tablerond numa cópia separada, com ou sem Git.
+
+Abra **Working copies** na conversa ou na ficha de um membro da equipa. Indique os caminhos relativos dos ficheiros UTF-8 existentes e novos. Selecione em separado as permissões de escrita e as ferramentas. O Git usa o último commit e exclui as alterações locais. Confira o destinatário, o pedido e a operação proposta. As verificações usam regras de texto ou JSON. A compilação cria um ZIP dos ficheiros de origem. Consulte todas as páginas da comparação antes de aplicar ou exportar.
 
 - **Manter ramo** guarda um commit no ramo separado.
 - **Aplicar à pasta de trabalho** incorpora as alterações sem fazer commit.
 - **Descartar** elimina as alterações da cópia separada.
 
 Se o Git indicar um problema, verifique a cópia de trabalho antes de tentar novamente.
+
+## Equipas, revisão e cópias de segurança
+
+Abra **Teams → New team**. Escolha um arquiteto, descreva o objetivo e introduza um critério de aceitação por linha. Adicione revisores e defina um limite de chamadas partilhado. Reveja um pedido ou autorize uma série limitada. As edições repetidas exigem autorização própria. Consulte o consumo em **Forecast and usage**. A previsão não altera o limite.
+
+Envie a versão para revisão. A aceitação do relatório deixa o projeto intacto. Confirme a transferência em separado. Após reiniciar, verifique as tentativas interrompidas. Em **Checkpoints and backups**, escolha o que pretende guardar. Os pontos de controlo locais ficam sem encriptação. Guarde em separado a palavra-passe da cópia encriptada. Os dados importados ficam num arquivo inativo.
+
+No painel de participantes, procure atualizações da CLI manualmente ou ative a verificação diária. O programa consulta informações públicas sobre as versões. A instalação fica ao seu critério.
 
 ## Encontrar e guardar conversas
 

@@ -57,13 +57,23 @@ Les montants en dollars sont des estimations. Avant l’envoi, Tablerond réserv
 
 ## Examiner les modifications proposées
 
-Le mode travail est désactivé par défaut. Seuls Claude Code et Codex CLI peuvent modifier une copie de travail Git séparée, à votre demande. Lisez le comparatif complet avant de décider.
+Le mode travail est désactivé par défaut. Claude Code et Codex CLI peuvent modifier directement une branche Git distincte. Les profils API compatibles peuvent demander les outils de Tablerond dans une copie séparée, avec ou sans Git.
+
+Ouvrez **Working copies** dans une discussion ou sur la fiche d’un membre. Indiquez les chemins relatifs des fichiers UTF-8 existants ou à créer. Choisissez séparément les droits d’écriture et les outils. Git part du dernier commit sans les modifications locales. Vérifiez le destinataire, la requête et l’opération proposée. Les contrôles portent sur le texte ou le JSON. La compilation produit une archive ZIP des sources. Parcourez toute la comparaison avant le transfert ou l’export.
 
 - **Conserver la branche** enregistre un commit sur la branche séparée.
 - **Appliquer au dossier de travail** y intègre les modifications sans créer de commit.
 - **Abandonner** supprime les modifications de la copie séparée.
 
 Si Git signale un problème, examinez la copie de travail avant de réessayer.
+
+## Équipes, vérification et sauvegardes
+
+Ouvrez **Teams → New team**. Désignez un architecte, décrivez l’objectif et saisissez un critère d’acceptation par ligne. Ajoutez des réviseurs et fixez une limite d’appels commune. Examinez une requête ou autorisez une série limitée. Les modifications répétées demandent une autorisation distincte. **Forecast and usage** affiche la consommation. La prévision ne modifie pas la limite.
+
+Soumettez l’instantané à la révision. Accepter le rapport laisse le projet intact. Confirmez le transfert séparément. Après un redémarrage, vérifiez les tentatives interrompues. Dans **Checkpoints and backups**, choisissez les données à conserver. Les points de contrôle locaux sont en clair. Conservez le mot de passe de la sauvegarde chiffrée à part. Les données importées restent dans une archive inactive.
+
+Dans le panneau des participants, recherchez les mises à jour des CLI à la demande ou chaque jour. Tablerond consulte les versions publiques. Vous décidez de l’installation.
 
 ## Retrouver et enregistrer des conversations
 

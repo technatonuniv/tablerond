@@ -76,7 +76,8 @@ def smoke(root, vault):
             assert meta["demo"] and meta["version"] == config.VERSION
             assert meta["languages"].keys() == languages.LANGUAGES.keys()
             for code in languages.LANGUAGES:
-                assert json.loads(get("/api/guide?lang=" + code, headers)[0])["text"].startswith("# ")
+                guide = json.loads(get("/api/guide?lang=" + code, headers)[0])["text"]
+                assert guide.startswith("# ") and guide.count("\n## ") == 10 and "ZIP" in guide
                 assert json.loads(get("/api/locale?lang=" + code, headers)[0])["ui"]
             print(expected, "passed packaged demo checks for", len(languages.LANGUAGES), "locales")
         finally:

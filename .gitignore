@@ -7,3 +7,5 @@ discussions/
 # Chat materials when Tablerond itself is opened as a project
 .tablerond/
 *.tmp
+# Local design specification
+/docs/TEAM_MODE.md

@@ -57,13 +57,23 @@ Kwoty w dolarach są szacunkowe. Przed wysłaniem Tablerond rezerwuje kwotę na 
 
 ## Sprawdzanie proponowanych zmian
 
-Tryb pracy jest domyślnie wyłączony. Tylko Claude Code i Codex CLI mogą na twoje polecenie edytować osobną kopię roboczą Git. Przeczytaj całe porównanie przed podjęciem decyzji.
+Tryb pracy jest domyślnie wyłączony. Claude Code i Codex CLI mogą edytować pliki bezpośrednio w osobnej gałęzi Git. Zgodne profile API mogą prosić o użycie narzędzi Tablerond w osobnej kopii z Git lub bez niego.
+
+Otwórz **Working copies** w czacie lub na karcie członka zespołu. Podaj względne ścieżki istniejących i nowych plików UTF-8. Osobno wybierz prawa zapisu i narzędzia. Git korzysta z ostatniego zatwierdzonego stanu bez zmian lokalnych. Sprawdź odbiorcę, żądanie i proponowaną operację. Testy korzystają z reguł dla tekstu lub JSON. Kompilacja tworzy ZIP z plikami źródłowymi. Przejrzyj wszystkie strony porównania przed zastosowaniem zmian lub eksportem.
 
 - **Zachowaj gałąź** zapisuje commit w osobnej gałęzi.
 - **Zastosuj w folderze roboczym** przenosi zmiany do folderu roboczego bez zatwierdzania.
 - **Odrzuć** usuwa zmiany z osobnej kopii.
 
 Jeśli Git zgłosi problem, sprawdź kopię roboczą przed kolejną próbą.
+
+## Zespoły, weryfikacja i kopie zapasowe
+
+Otwórz **Teams → New team**. Wybierz architekta, opisz cel i wpisz po jednym kryterium odbioru w wierszu. Dodaj recenzentów i ustaw wspólny limit wywołań. Sprawdź pojedyncze żądanie lub zatwierdź ograniczoną serię. Powtarzane zmiany wymagają osobnej zgody. **Forecast and usage** pokazuje zużycie. Prognoza nie zmienia limitu.
+
+Przekaż migawkę do weryfikacji. Zatwierdzenie raportu pozostawia projekt bez zmian. Przeniesienie zmian potwierdź osobno. Po ponownym uruchomieniu sprawdź przerwane próby. W **Checkpoints and backups** wybierz dane do zapisania. Lokalne punkty kontrolne są niezaszyfrowane. Hasło do zaszyfrowanej kopii przechowuj osobno. Importowane dane pozostają w nieaktywnym archiwum.
+
+W panelu uczestników sprawdź aktualizacje CLI ręcznie lub włącz codzienne sprawdzanie. Tablerond odczytuje publiczne informacje o wersjach. Ty decydujesz o instalacji.
 
 ## Znajdowanie i zapisywanie czatów
 

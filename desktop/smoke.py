@@ -12,6 +12,47 @@ import tempfile
 import time
 
 
+def check_team(request, pid, chat, project):
+    """Exercise the packaged scheduler and executor with a throwaway project and stand-ins."""
+    def api(route, args=None):
+        return json.loads(request("/api/" + route, args))
+
+    sample = dict(name="Package test", project=pid, roster=[
+        dict(grade="architect", parent="owner", specialty="", profile="demo-local")],
+        brief=dict(objective="Check the packaged application", exclusions="", criteria=["Return a report"],
+                   assignments=[""], files=[], allowance=1, language="en",
+                   review=dict(level=0, rule="majority", threshold=None)))
+    plan = api("team/preflight", sample)
+    ident = api("team/launch", dict(token=plan["token"]))["id"]
+    route = "team/view?id=" + ident
+    revision = api(route)["revision"]
+    plan = api("team/batch-preview", dict(id=ident, revision=revision, calls=1, parallel=1, seconds=30,
+                                         reserve=0, unattended=False, disconnect=False))
+    api("team/batch", dict(token=plan["token"]))
+    for _ in range(50):
+        view = api(route)
+        if not view["run"]["active"]:
+            break
+        time.sleep(0.1)
+    assert view["delivery"]["ready"] and view["usage"]["calls"] == 1
+    api("team/control", dict(id=ident, run=view["run"]["id"], revision=view["revision"], action="accept",
+                             version=view["delivery"]["version"]))
+    assert api(route)["run"]["status"] == "accepted"
+    api("defaults", dict(work_mode=True))
+    plan = api("workspace/preflight", dict(binding=dict(chat=chat), paths=["example.txt"], write=["example.txt"],
+                                           tools=["create_file", "build"], tests=[]))
+    assert plan["kind"] == "directory"
+    ref = api("workspace/create", dict(token=plan["token"], kind=plan["kind"]))
+    for tool, args in (("create_file", dict(path="example.txt", text="test")), ("build", dict(profile="source"))):
+        result = api("workspace/execute", dict(ref, request=dict(request_id=tool, tool=tool,
+            snapshot="V1" if tool == "create_file" else "V2", arguments=args)))
+        ref["revision"] += 1
+    review = api("workspace/review", dict(ref, action="drop"))
+    assert api("workspace/decide", dict(token=review["token"]))["status"] == "dropped"
+    artifact = request("/api/workspace/artifact?id=" + ref["id"] + "&artifact=" + result["result"]["artifact"])
+    assert artifact.startswith(b"PK") and not (project / "example.txt").exists()
+
+
 def check(executable, version, root, *, discovery=False):
     root = root.resolve()
     project = root / "Project № 1"
@@ -87,8 +128,10 @@ def check(executable, version, root, *, discovery=False):
         for code in meta["languages"]:
             guide = json.loads(request("/api/guide?lang=" + code))["text"]
             assert guide.startswith("# ") and "--demo" in guide and "python run.py" not in guide
+            assert guide.count("\n## ") == 10 and "ZIP" in guide
             assert json.loads(request("/api/locale?lang=" + code))["ui"]["desktopOpen"]
-        for file in ("app.js", "session.js", "providers.js", "guide.js", "features.js", "app.css", "icon.svg"):
+        for file in ("app.js", "session.js", "providers.js", "guide.js", "features.js", "app.css", "icon.svg",
+                     "teams.js", "team-controls.js", "team-insights.js", "team-records.js", "updates.js", "workspaces.js"):
             assert request("/" + file)
         pid = json.loads(request("/api/projects/add", {"path": str(project)}))["project"]["id"]
         cid = json.loads(request("/api/chats/new", dict(project=pid, topic="Demo", mode="ask",
@@ -96,7 +139,8 @@ def check(executable, version, root, *, discovery=False):
         state = project / ".tablerond" / cid / "chat.json"
         for _ in range(80):
             if any(m["who"] == "codex" for m in json.loads(state.read_bytes())["messages"]):
-                print(executable.name, version, "OK: isolated PATH, launch, access checks, 18 guides and demo turn")
+                check_team(request, pid, pid + "/" + cid, project)
+                print(executable.name, version, "OK: isolated PATH, launch, access, 18 guides, chat, team, ZIP")
                 return
             time.sleep(0.2)
         raise AssertionError("demo response missing")

@@ -18,10 +18,12 @@ For people and AI agents (Claude, Codex) working on Tablerond.
   child processes as argument lists (never `shell=True`), no platform-only tools without a fallback.
 - **Security.** The server listens on `127.0.0.1` only; `Host` must be our own; POST with a foreign `Origin` → 403;
   every request needs this run's key (`tablerond/access.py`); participants run with read-only tools; values passed
-  to a CLI are validated. The one exception, decided by the maintainer, is the optional **work mode**
-  (`tablerond/work.py`): off by default, only Claude and Codex, only in a separate `git worktree` on a new branch
-  outside the project, no commit or push by the participant; the user keeps, applies or drops the result. Weakening
-  any of this needs a separate decision of the maintainer.
+  to a CLI are validated. Optional **work mode** is off by default. Direct CLI editing (`tablerond/work.py`)
+  remains limited to Claude and Codex in a separate external Git worktree on a new branch. The maintainer
+  also permits any profile with verified isolation to use Tablerond-mediated tools in a registered external
+  Git or non-Git copy in chats and Teams. No participant can commit, push or transfer to the project.
+  Only the owner decides whether to keep, apply, export or drop the result. Weakening any of this needs a
+  separate decision of the maintainer.
 - **Privacy.** Nothing personal goes into the repository: no real paths, names, e-mails, account data or
   transcripts. `data/`, `discussions/` and `.tablerond/` are ignored; keep it that way.
 - **Quota.** Tests never call models: they use stand-in participants (`tablerond.AGENTS`). Try the page with

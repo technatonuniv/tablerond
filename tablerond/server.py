@@ -21,11 +21,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from . import access, api_access, catalog, drafts, key_store, providers, safeio
+from . import access, api_access, catalog, drafts, key_store, providers, safeio, team_inputs
 from .attachments import read_attachment
 from .chat import clean_agents, clean_members
 from .clis import (AGENT_INFO, AGENTS_REV, DETECTED, STATE_LOCK, cancel_login, detect_all, login_input, login_view,
                    refresh_auth, set_path, start_login)
+from .cli_updates import Updates
 from .config import BUILTIN, CFG, MAX_CHAT, MODES, VERSION, WEB, save_settings
 from .i18n import MARKS, system_language
 from .languages import LANGUAGES, RTL, guide, pack
@@ -34,11 +35,17 @@ from .registry import (GEMINI_PRESET, add_custom_agent, agent_defaults, agent_na
                        remove_custom_agent)
 from .repo import git_info, project_files
 from .room import Room, project_id
+from .team_service import Teams
+from . import team_archive, team_management, team_memory, team_scheduler, workspace_merge, workspace_review, workspace_turns
+from .workspaces import Workspaces
 from .runners import test_agent
 from .usage import QUOTAS, calls_today, limit_of
 
 JS = "text/javascript; charset=utf-8"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/i18n.js": ("i18n.js", JS), "/app.js": ("app.js", JS),
+          "/teams.js": ("teams.js", JS), "/updates.js": ("updates.js", JS), "/workspaces.js": ("workspaces.js", JS),
+          "/team-controls.js": ("team-controls.js", JS), "/team-records.js": ("team-records.js", JS),
+          "/team-insights.js": ("team-insights.js", JS),
           "/features.js": ("features.js", JS), "/providers.js": ("providers.js", JS), "/guide.js": ("guide.js", JS), "/session.js": ("session.js", JS),
           "/app.css": ("app.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
@@ -128,10 +135,29 @@ def builtin(data: dict) -> str:
     return who
 
 
-def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
+def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None) -> tuple[dict, dict]:
     """GET and POST handlers. A handler raising KeyError/ValueError answers 4xx with the message."""
+    updates = updates or Updates(demo=bool(CFG.get("demo")))
+    teams = teams or Teams(room, updates)
+    copies = copies or Workspaces(teams)
+
+    def defaults(data):
+        if "work_mode" in data:
+            copies.revoke()
+        set_defaults(data)
+
     def background(fn, *args):
         threading.Thread(target=fn, args=args, daemon=True).start()
+
+    def metadata(query):
+        result = meta()
+        try:
+            for row in updates.status()["rows"]:
+                if row["selected"] and row["agent"] in result["agents"]:
+                    result["agents"][row["agent"]]["release"] = row
+        except (ValueError, OSError, TypeError, RecursionError):
+            pass  # An advisory cache must never prevent access to the page.
+        return result
 
     def poll(q: dict) -> dict:
         with STATE_LOCK:
@@ -140,6 +166,7 @@ def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
                    "scanning": not DETECTED.is_set(), "auth": {a: (AGENT_INFO.get(a) or {}).get("auth") for a in ids},
                    "logins": {a: login_view(a) for a in BUILTIN}}
         out["api_usage"] = providers.usage_view()
+        out["cli_alerts"] = updates.take_alerts()
         if q.get("chat"):
             out["chat"] = room.peek(q["chat"]).view(int(q.get("since") or 0))
         return out
@@ -209,7 +236,7 @@ def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
         return str(data.get("chat", ""))
 
     get = {
-        "/api/meta": lambda q: meta(),
+        "/api/meta": metadata,
         "/api/guide": lambda q: {"text": guide(q.get("lang", "en"))},
         "/api/locale": lambda q: pack(q.get("lang", "en")),
         "/api/drafts": lambda q: drafts.load(),
@@ -240,7 +267,7 @@ def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
         "/api/agents/test": lambda d: test_agent(str(d.get("agent", "")), str(d.get("lang", "en"))),
         "/api/agents/custom": custom,
         "/api/agents/limit": set_limit,
-        "/api/defaults": set_defaults,
+        "/api/defaults": defaults,
         "/api/chats/new": new_chat,
         "/api/chat/say": say,
         "/api/chat/pause": pause,
@@ -263,6 +290,45 @@ def routes(room: Room, *, picker=None) -> tuple[dict, dict]:
             d.get("agents"), d.get("max_run"), d.get("mode"), d.get("web"), d.get("brief"),
             d.get("budget"), d.get("roles"))),
     }
+    get["/api/cli/updates"] = lambda q: updates.status()
+    post["/api/cli/check"] = updates.refresh
+    post["/api/cli/preferences"] = updates.preferences
+    get["/api/team/catalog"] = teams.catalog
+    get["/api/team/inputs"] = lambda q: team_inputs.choices(room, q)
+    get["/api/team/view"] = teams.view
+    post["/api/team/batch-preview"] = lambda d: team_scheduler.preview(teams, d)
+    post["/api/team/batch"] = lambda d: team_scheduler.start(teams, d)
+    post["/api/team/heartbeat"] = lambda d: team_scheduler.heartbeat(teams, d)
+    post["/api/team/amend-preview"] = lambda d: team_management.preview(teams, d)
+    post["/api/team/amend"] = lambda d: team_management.apply(teams, d)
+    post["/api/team/memory-preview"] = lambda d: team_memory.preview(teams, d)
+    post["/api/team/memory"] = lambda d: team_memory.apply(teams, d)
+    get["/api/team/archives"] = lambda q: team_archive.index(copies, q)
+    post["/api/team/capture"] = lambda d: team_archive.capture(copies, d)
+    post["/api/team/checkpoint"] = lambda d: team_archive.checkpoint(copies, d)
+    post["/api/team/inspect"] = lambda d: team_archive.inspect(copies, d)
+    post["/api/team/restore"] = lambda d: team_archive.restore(copies, d)
+    post["/api/team/rebind-preview"] = lambda d: team_archive.rebind_preview(copies, d)
+    post["/api/team/rebind"] = lambda d: team_archive.rebind_create(copies, d)
+    get["/api/workspace/view"] = copies.view
+    post.update({"/api/workspace/index": copies.index, "/api/workspace/preflight": copies.preflight,
+                 "/api/workspace/create": copies.create, "/api/workspace/execute": copies.execute,
+                 "/api/workspace/preview": lambda d: workspace_turns.preview(copies, d),
+                 "/api/workspace/repeat-preview": lambda d: workspace_turns.repeat_preview(copies, d),
+                 "/api/workspace/repeat": lambda d: workspace_turns.repeat(copies, d),
+                 "/api/workspace/merge-preview": lambda d: workspace_merge.preview(copies, d),
+                 "/api/workspace/merge": lambda d: workspace_merge.create(copies, d),
+                 "/api/workspace/dispatch": lambda d: workspace_turns.dispatch(copies, d),
+                 "/api/workspace/confirm": lambda d: workspace_turns.confirm(copies, d),
+                 "/api/workspace/stop": copies.stop, "/api/workspace/recover": copies.recover,
+                 "/api/workspace/review": lambda d: workspace_review.review(copies, d),
+                 "/api/workspace/decide": lambda d: workspace_review.decide(copies, d)})
+    post.update({"/api/team/preflight": teams.preflight, "/api/team/launch": teams.launch,
+                 "/api/team/preview": teams.preview, "/api/team/dispatch": teams.dispatch,
+                 "/api/team/control": teams.control})
+    if CFG.get("demo"):
+        from .team_demo import simulate
+        post["/api/team/simulate"] = simulate
     return get, post
 
 
@@ -272,6 +338,12 @@ class LocalServer(ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
     max_clients = 32
     request_queue_size = 32
+    services = ()
+
+    def server_close(self):
+        for service in self.services:
+            service.close()
+        super().server_close()
 
     def __init__(self, address, handler):
         if address[0] != "127.0.0.1":
@@ -303,7 +375,10 @@ class LocalServer(ThreadingHTTPServer):
 
 def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None, *, picker=None) -> LocalServer:
     """Start the server in a thread. `server.key` is the key the page must present (see access.py)."""
-    get_routes, post_routes = routes(room, picker=picker)
+    updates = Updates(demo=bool(CFG.get("demo")))
+    teams = Teams(room, updates)
+    copies = Workspaces(teams)
+    get_routes, post_routes = routes(room, picker=picker, updates=updates, teams=teams, copies=copies)
     key = key or access.new_key()
 
     demo = bool(CFG.get("demo"))
@@ -430,6 +505,10 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
                     return self.download(q)
                 if url.path == "/api/file":
                     return self.attachment(q)
+                if url.path == "/api/workspace/artifact":
+                    body = copies.artifact(q)
+                    return self.reply(200, body, "application/zip", {
+                        "Content-Disposition": "attachment; filename*=UTF-8''Tablerond-" + q["artifact"] + ".zip"})
                 if url.path in get_routes:
                     return self.send_json(get_routes[url.path](q))
             except (KeyError, ValueError, OSError) as error:
@@ -441,7 +520,8 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
                 return self.reply(403, b"", "text/plain")
             if not self.allowed():
                 return self.send_json({"error": "locked"}, 403)
-            handler = post_routes.get(urlparse(self.path).path)
+            route = urlparse(self.path).path
+            handler = post_routes.get(route)
             if not handler:
                 return self.send_json({"error": "unknown action"}, 404)
             try:
@@ -450,7 +530,10 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
                         or not re.fullmatch(r"[0-9]{1,9}", lengths[0])):
                     raise ValueError("invalid body length")
                 size = int(lengths[0])
-                if size > MAX_BODY or (handler is post_routes["/api/agents/api"] and size > 16_384):
+                if route != "/api/team/restore" and route.startswith(("/api/team/", "/api/workspace/")) and size > 512_000:
+                    raise ValueError("request too large")
+                if size > MAX_BODY or (route.startswith("/api/cli/") or
+                                       route in ("/api/agents/api", "/api/team/simulate")) and size > 16_384:
                     raise ValueError("request too large")
                 if self.headers.get_content_type() != "application/json":
                     raise ValueError("expected JSON")
@@ -469,6 +552,8 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
 
     server = LocalServer((host, port), Handler)
     server.key = key
+    server.services = (updates, teams)
+    threading.Thread(target=updates.automatic, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 

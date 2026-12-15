@@ -11,7 +11,7 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-COMMON = {"run.py", "LICENSE", "README.md", "CHANGELOG.md", "AGENTS.md", "docs/API_PROVIDERS.md",
+COMMON = {"run.py", "LICENSE", "README.md", "README.ru.md", "CHANGELOG.md", "AGENTS.md", "docs/API_PROVIDERS.md",
           "docs/ARCHITECTURE.md", "docs/REFERENCE.md", "docs/ROADMAP.md"}
 LAUNCHERS = {"Windows": {"Start-Tablerond.cmd", "Start-Tablerond.ps1"},
              "macOS": {"start.sh"}, "Linux": {"start.sh"}}

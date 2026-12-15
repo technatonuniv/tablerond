@@ -120,7 +120,8 @@ def read_bytes(path: Path, limit: int, *, root: Path | None = None) -> bytes:
         return data
 
 
-def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: bool = True) -> None:
+def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: bool = True,
+                mode: int | None = None) -> None:
     """Replace through a private, exclusively created sibling, or create a new file without clobbering."""
     component(path.name)
     with _parent(path, root) as (parent_fd, name, before):
@@ -145,6 +146,9 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
         try:
             with os.fdopen(fd, "wb") as stream:
                 stream.write(data)
+                if mode is not None and os.name != "nt":
+                    stream.flush()
+                    os.fchmod(stream.fileno(), mode & 0o777)
             if staged:
                 if not os.path.samestat(before, directory(path.parent, root=root).lstat()):
                     raise ValueError("directory changed")
@@ -160,7 +164,7 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
 
 
 @contextmanager
-def data_lock(path: Path):
+def data_lock(path: Path, *, blocking: bool = True):
     """Lock a stable sibling while other servers may atomically replace a shared JSON file."""
     directory(path.parent, create=True)
     # Do not let a dangling lock-file link create a file outside the private data directory.
@@ -177,10 +181,10 @@ def data_lock(path: Path):
             raise ValueError("changed lock file")
         if os.name == "nt":
             import msvcrt
-            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+            msvcrt.locking(fd, msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            fcntl.flock(fd, fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
     finally:
         os.close(fd)  # releases the OS lock, including on exceptions

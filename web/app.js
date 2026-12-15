@@ -176,6 +176,7 @@ const S = {
 
 function routeFromHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === 'teams') return { kind:'teams', id:parts[1] || '', run:parts[2] || '' };
   if (parts[0] === 'c' && parts[1] && parts[2]) return { kind: 'chat', key: `${parts[1]}/${parts[2]}`, pid: parts[1], focus: parts[3] };
   if (parts[0] === 'search' && parts[1]) return { kind: 'search', q: parts[1] };
   if (parts[0] === 'new' && parts[1]) return { kind: 'new', pid: parts[1] };
@@ -190,6 +191,9 @@ function renderStatic() {
   notifyButton();
   $('side-close').replaceChildren(icon('x'));
   $('new-chat').replaceChildren(icon('plus'), t('newChat'));
+  $('teams').replaceChildren(icon('branch'), tt('teams'));
+  $('team-demo').hidden = !S.meta?.demo;
+  $('team-demo').replaceChildren(icon('branch'), teamDemoText().title);
   $('add-project').replaceChildren(icon('folder'), t('addProject'));
   $('search').placeholder = t('search'); $('search').setAttribute('aria-label', t('search'));
   $('search-icon').replaceChildren(icon('search'));
@@ -245,7 +249,7 @@ function renderBar() {
   const menu = h('button', { class: 'icon-btn hide-wide', type: 'button', title: t('menu'), 'aria-label': t('menu'), onclick: () => toggleDrawer('side-open') }, icon('menu'));
   const panelBtn = iconBtn('panel', t('panel'), () => toggleDrawer('panel-open'), 'show-panel-btn tool-control');
   if (S.route.kind !== 'chat' || !S.chat) {
-    const title = S.route.kind === 'search' ? t('searchTitle', { q: S.route.q }) : S.route.kind === 'chat' ? '' : t('newTitle');
+    const title = S.route.kind === 'teams' ? tt('teams') : S.route.kind === 'search' ? t('searchTitle', { q: S.route.q }) : S.route.kind === 'chat' ? '' : t('newTitle');
     bar.replaceChildren(menu, h('div', { class: 'bar-title' }, h('h1', {}, title)), iconBtn('help', t('guide'), () => openGuide(), 'tool-control'), panelBtn);
     return;
   }
@@ -815,6 +819,8 @@ function agentCard(a, cfg, usage, inChat) {
     if (info.custom) buttons.append(h('button', { class: 'btn small ghost danger', type: 'button', onclick: () => removeCli(a) }, t('removeCli')));
   }
   if (canChooseCli(base)) buttons.append(cliPathButton(base));
+  if (info.release) parts.push(h('button', {class:'btn ghost small', type:'button', onclick:openUpdates},
+    releaseSummary(info.release)));
   parts.push(buttons);
   return h('section', { class: `agent ${tone(a)}` }, parts);
 }
@@ -886,6 +892,7 @@ function renderPanel(force) {
   const kids = [h('div', { class: 'panel-head' }, h('h2', {}, t('participants')), iconBtn('refresh', t('rescan'), rescan)),
     h('p', { class: 'scope' }, inChat ? t('forChat') : t('forNew'))];
   const ids = inChat ? c.members : (S.meta.order || BUILTIN);
+  kids.push(h('button', {class:'btn block small', type:'button', onclick:openUpdates}, icon('down'), tt('updates')));
   if (!inChat) kids.push(h('div', { class: 'api-heading' }, h('b', {}, t('apiProfiles')),
     apiButton('apiAdd', () => editProfile())), h('p', { class: 'scope' }, t('apiLead')));
   else if (c.api_pending?.length) kids.push(h('div', { class: 'notice api-notice' }, t('apiResume'),
@@ -906,6 +913,7 @@ function renderPanel(force) {
       onclick: () => downloadFile('/api/export?chat=' + chatKey + '&fmt=' + fmt) }, icon('down'),
       t({ md: 'exportMd', json: 'exportJson', summary: 'exportSummary', verdict: 'exportVerdict', html: 'exportHtml' }[fmt]));
     const wc = workCard(c); if (wc) kids.push(wc);
+    kids.push(workspaceButton({chat:S.route.key}));
     kids.push(h('div', { class: 'section-title' }, t('chatOptions')),
       h('div', { class: 'agent' },
         h('div', {}, seg(c.mode, ['discuss', 'blind', 'ask'].map(m => [m, t('mode_' + m)]), v => chatSetting({ mode: v }), t('mode'))),
@@ -973,6 +981,7 @@ function onRoute() {
   releaseAttachments();
   S.chat = null; S.since = 0; S.msgs = []; S.extrasSig = ''; S.panelSig = '';
   if (S.route.kind === 'chat') { renderChatShell(); stickToBottom = true; }
+  else if (S.route.kind === 'teams') renderTeams();
   else if (S.route.kind === 'search') renderSearch();
   else renderNew();
   $('search').value = S.route.kind === 'search' ? S.route.q : '';
@@ -988,6 +997,8 @@ async function poll(now) {
     if (seq !== S.pollSeq) return;  // a newer poll (or a route change) took over
     if (!S.online) { S.online = true; $('offline').hidden = true; }
     const scanDone = S.scanning && !r.scanning;
+    if (r.cli_alerts?.length) toast(tt('update') + ' · ' +
+      [...new Set(r.cli_alerts.map(a => who(a.agent) + ' v' + a.latest))].join(', '), 8000);
     S.quotas = r.quotas || {}; S.auth = r.auth || {}; S.logins = r.logins || {}; S.scanning = r.scanning;
     if (scanDone || (r.agents_rev !== S.agentsRev && S.agentsRev !== -1)) {
       S.meta = await api('/api/meta');
@@ -1038,6 +1049,8 @@ async function boot() {
     }
   }
   $('new-chat').addEventListener('click', () => { go('#/new/' + (S.newForm.project || '')); });
+  $('teams').addEventListener('click', () => go('#/teams'));
+  $('team-demo').addEventListener('click', openTeamDemo);
   $('add-project').addEventListener('click', openProjectDialog);
   $('help-guide').addEventListener('click', () => openGuide());
   $('side-close').addEventListener('click', closeDrawers);

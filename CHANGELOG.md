@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0 — 2026-12-15
+
+- Add working copies for chats and Teams with a shared tool executor, verified Git and directory
+  baselines, recovery, protected text checks, retained source ZIPs and owner-controlled transfers.
+- Add supervised Teams with reusable rosters, separate run history, exact per-request
+  consent, selected project and discussion inputs, delivery and audit branches, meetings, objections,
+  versioned findings and a downloadable local report. Share API reservations with ordinary chats.
+  Keep demo state separate and require explicit recovery after a controller exits.
+- Add opt-in parallel batches, bounded repeat grants, controlled handoff, integration previews,
+  owner amendments, scoped notes, observer and usage views, forecasts and scheduling suggestions.
+- Add portable checkpoints, encrypted backup downloads and isolated reconstruction.
+  Update the offline guide and work-mode consent in all 18 languages.
+- Add manual and opt-in daily CLI update checks. Distinguish newer local copies, stable and preview
+  metadata, bundled Codex and unsupported installations. Preserve manual choices and cached results
+  on network failure. Require a rescan if the selected executable changes.
+- Add a demo-only Team simulation with a solo report and an in-memory edit. Preview staffing,
+  per-turn and job approvals, dispatch limits and independent review. Exercise ties, critical
+  findings and separate final acceptance. The simulation cannot call models or change projects.
+- Exercise all 486 base policy combinations in offline tests, including a complete simulated
+  walkthrough for each combination. Cover both request formats and all twelve virtual tools.
+
 ## 0.8.2 — 2026-12-14
 
 - Find Codex Desktop and standalone installations even when the Windows launcher inherited an outdated PATH.

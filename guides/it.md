@@ -57,13 +57,23 @@ Gli importi in dollari sono stime. Prima dell’invio Tablerond riserva l’impo
 
 ## Esaminare le modifiche proposte
 
-La modalità di lavoro è disattivata per impostazione predefinita. Solo Claude Code e Codex CLI possono modificare una copia di lavoro Git separata su tua richiesta. Leggi il confronto completo prima di decidere.
+La modalità di lavoro è disattivata per impostazione predefinita. Claude Code e Codex CLI possono modificare direttamente un ramo Git separato. I profili API compatibili possono richiedere gli strumenti di Tablerond in una copia separata, con o senza Git.
+
+Apri **Working copies** nella chat o nella scheda di un membro del gruppo. Indica i percorsi relativi dei file UTF-8 esistenti e nuovi. Scegli separatamente i permessi di scrittura e gli strumenti. Git parte dall’ultimo commit ed esclude le modifiche locali. Verifica il destinatario, la richiesta e l’operazione proposta. I controlli usano regole per testo o JSON. La compilazione crea uno ZIP dei sorgenti. Leggi tutte le pagine del confronto prima di applicare o esportare.
 
 - **Conserva ramo** salva un commit sul ramo separato.
 - **Applica alla cartella di lavoro** incorpora le modifiche senza creare un commit.
 - **Scarta** elimina le modifiche della copia separata.
 
 Se Git segnala un problema, controlla la copia di lavoro prima di riprovare.
+
+## Gruppi, revisione e backup
+
+Apri **Teams → New team**. Scegli un architetto, descrivi l’obiettivo e inserisci un criterio di accettazione per riga. Aggiungi i revisori e imposta un limite di chiamate condiviso. Esamina una richiesta o autorizza una serie limitata. Le modifiche ripetute richiedono un’autorizzazione separata. Controlla i consumi in **Forecast and usage**. La previsione non modifica il limite.
+
+Invia l’istantanea per la revisione. Accettare il rapporto lascia il progetto invariato. Conferma il trasferimento separatamente. Dopo il riavvio controlla i tentativi interrotti. In **Checkpoints and backups** scegli cosa conservare. I punti di controllo locali restano in chiaro. Conserva a parte la password del backup cifrato. I dati importati restano in un archivio inattivo.
+
+Nel pannello dei partecipanti puoi cercare aggiornamenti della CLI a mano o ogni giorno. Tablerond legge le informazioni pubbliche sulle versioni. Decidi tu cosa installare.
 
 ## Trovare e salvare le chat
 

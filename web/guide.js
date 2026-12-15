@@ -12,7 +12,7 @@ const guideButton = section => h('button', { class: 'btn small ghost', type: 'bu
   onclick: () => openGuide(section) }, icon('doc'), t('guide'));
 
 async function openGuide(section = 'start') {
-  const ids = ['start', 'providers', 'sharing', 'talk', 'files', 'costs', 'work', 'history', 'help'];
+  const ids = ['start', 'providers', 'sharing', 'talk', 'files', 'costs', 'work', 'teams', 'history', 'help'];
   const lang = LANG;
   try {
     const { text } = await api('/api/guide?lang=' + encodeURIComponent(lang));

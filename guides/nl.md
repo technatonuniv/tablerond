@@ -57,13 +57,23 @@ Bedragen in dollars zijn schattingen. Vóór verzending reserveert Tablerond het
 
 ## Voorgestelde wijzigingen controleren
 
-De werkmodus staat standaard uit. Alleen Claude Code en Codex CLI mogen op jouw verzoek een aparte Git-werkkopie bewerken. Lees de volledige vergelijking voordat je beslist.
+De werkmodus staat standaard uit. Claude Code en Codex CLI kunnen rechtstreeks in een aparte Git-branch werken. Geschikte API-profielen kunnen Tablerond-hulpmiddelen aanvragen in een afzonderlijke kopie met of zonder Git.
+
+Open **Working copies** in de chat of op de kaart van een teamlid. Geef relatieve paden op voor bestaande en nieuwe UTF-8-bestanden. Kies schrijfrechten en hulpmiddelen afzonderlijk. Git gebruikt de laatste commit zonder lokale wijzigingen. Controleer de ontvanger, de aanvraag en de voorgestelde bewerking. Controles gebruiken regels voor tekst of JSON. De build maakt een ZIP van de bronbestanden. Bekijk alle pagina’s van de vergelijking voordat je wijzigingen toepast of exporteert.
 
 - **Branch bewaren** legt een commit vast op de aparte branch.
 - **Toepassen op werkmap** neemt de wijzigingen zonder commit over in je werkmap.
 - **Weggooien** verwijdert de wijzigingen uit de aparte kopie.
 
 Meldt Git een probleem? Controleer de werkkopie voordat je het opnieuw probeert.
+
+## Teams, beoordeling en back-ups
+
+Open **Teams → New team**. Kies een architect, beschrijf het doel en vul één acceptatiecriterium per regel in. Voeg beoordelaars toe en stel een gezamenlijke limiet voor aanroepen in. Bekijk één aanvraag of keur een beperkte reeks goed. Herhaalde bewerkingen vereisen aparte toestemming. **Forecast and usage** toont het verbruik. De prognose verandert de limiet niet.
+
+Dien de momentopname ter beoordeling in. Het accepteren van het rapport laat het project ongemoeid. Bevestig de overdracht apart. Controleer na het opnieuw starten de onderbroken pogingen. Kies bij **Checkpoints and backups** wat je wilt bewaren. Lokale controlepunten zijn onversleuteld. Bewaar het wachtwoord van de versleutelde back-up apart. Geïmporteerde gegevens blijven in een inactief archief.
+
+Controleer in het deelnemerspaneel handmatig op CLI-updates of schakel de dagelijkse controle in. Tablerond leest openbare versiegegevens. Je bepaalt zelf wat je installeert.
 
 ## Chats vinden en bewaren
 

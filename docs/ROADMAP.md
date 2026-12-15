@@ -2,6 +2,22 @@
 
 The open items below are ideas for future versions.
 
+## Team mode
+
+[Architecture](ARCHITECTURE.md#teams) · [Guide](REFERENCE.md#teams)
+
+Version 0.9.0 includes a working subset of each milestone.
+See the [changelog](../CHANGELOG.md) for shipped features.
+
+| Milestone | Available | Remaining work |
+| --- | --- | --- |
+| 1. Authority | Offline simulation, grant checks, review and metering | Apply the full management protocol and staffing presets in live runs. |
+| 2. Reports | Reusable teams, exact previews, meetings, objections, independent review, CLI metadata | Verify live provider behavior, model identity and additional adapter isolation. |
+| 3. Copies | Git and directory copies, twelve tools, protected checks, source ZIPs and owner transfer | Larger and binary inputs, wider platform and fault-injection coverage. |
+| 4. Execution | Parallel reports, bounded Team edits, explicit reassignment and integration | Independent concurrent writers, delegated hiring, verified process isolation for project jobs and additional resource policies. |
+| 5. Continuity | Scoped notes, checkpoints, encrypted backups, inert import, observer and history | Automatic milestone coverage, policy-aware migration and more granular recovery and retention. |
+| 6. Planning | Local forecasts, usage breakdowns and optional scheduling by observed duration | Comparable staffing and effort data, verified recommendations and broader optimization. |
+
 ## Implemented for 0.8.2
 
 Desktop discovery checks Windows user and system paths and Codex Desktop installations.
@@ -87,7 +103,6 @@ participant, CLI discovery, sign-in from the page, context and quota, English an
 
 ## Principles we keep
 
-- Claude and Codex only read the project; changes are made only in work mode, which the user turns on, and only
-  in a separate worktree — the working folder changes only when the user applies them.
-- **Stop** stops at once; quota is never spent without the user for longer than `max_run` replies.
+- Work mode starts disabled. Participants edit isolated copies. Only the owner applies changes.
+- **Stop** interrupts work. Ordinary chat uses `max_run`. Teams have their own shared allowance.
 - Standard library only. The page communicates only with the local server. Cloud participants are optional.

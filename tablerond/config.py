@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import safeio
 
-VERSION = "0.8.2"
+VERSION = "0.9.0"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 BUNDLED = bool(getattr(sys, "frozen", False))
@@ -37,7 +37,7 @@ DEFAULTS: dict = {
     "max_run": 10,
     "turn_timeout_minutes": 25,
     "context_reset": 0.8,
-    "work_mode": False,  # agents may edit files, only in a separate worktree; off until the user turns it on
+    "work_mode": False,  # Only isolated copies are editable after an explicit owner grant.
     "chat_dir": ".tablerond",
     "first": "claude",
     "mode": "discuss",

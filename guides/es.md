@@ -57,13 +57,23 @@ Los importes en dólares son estimaciones. Antes del envío, Tablerond reserva p
 
 ## Revisar los cambios propuestos
 
-El modo de trabajo está desactivado de forma predeterminada. Solo Claude Code y Codex CLI pueden editar una copia de trabajo separada de Git cuando se lo pidas. Lee la comparación completa antes de decidir.
+El modo de trabajo está desactivado por defecto. Claude Code y Codex CLI pueden editar directamente en una rama de Git aparte. Los perfiles de API compatibles pueden solicitar herramientas de Tablerond en una copia separada, con o sin Git.
+
+Abre **Working copies** en el chat o en la ficha de un miembro del equipo. Indica las rutas relativas de los archivos UTF-8 existentes y nuevos. Elige por separado los permisos de escritura y las herramientas. Git parte del último commit y excluye los cambios locales. Revisa el destinatario, la solicitud y la operación propuesta. Las comprobaciones usan reglas de texto o JSON. La compilación genera un ZIP de los archivos fuente. Revisa todas las páginas de la comparación antes de aplicar o exportar.
 
 - **Conservar rama** guarda un commit en la rama separada.
 - **Aplicar a la carpeta de trabajo** incorpora los cambios sin hacer commit.
 - **Descartar** elimina los cambios de la copia separada.
 
 Si Git indica un problema, revisa la copia de trabajo antes de volver a intentarlo.
+
+## Equipos, revisión y copias de seguridad
+
+Abre **Teams → New team**. Elige un arquitecto, describe el objetivo y escribe un criterio de aceptación por línea. Añade revisores y fija un límite de llamadas compartido. Revisa una solicitud o autoriza una serie limitada. Las ediciones repetidas requieren un permiso aparte. Consulta el consumo en **Forecast and usage**. La previsión no altera el límite.
+
+Envía la instantánea a revisión. Al aceptar el informe, el proyecto queda intacto. Confirma la transferencia aparte. Después de reiniciar, revisa los intentos interrumpidos. En **Checkpoints and backups**, selecciona qué guardar. Los puntos de control locales se guardan sin cifrar. Conserva aparte la contraseña de la copia cifrada. Los datos importados permanecen en un archivo inactivo.
+
+En el panel de participantes puedes buscar actualizaciones de la CLI a mano o activar la consulta diaria. Solo se consulta información pública de versiones. Tú decides qué instalar.
 
 ## Buscar y guardar chats
 

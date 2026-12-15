@@ -4,7 +4,8 @@
 const apiInfo = seat => S.meta?.agents?.[baseOf(seat)]?.api ? S.meta.agents[baseOf(seat)] : null;
 const apiLabel = p => [S.meta.providers[p.provider].name, p.resource, p.model].filter(Boolean).join(' · ');
 const apiProfiles = members => [...new Set(members.map(baseOf))].map(apiInfo).filter(Boolean);
-const currentProject = () => S.route.kind === 'chat' ? S.route.pid : S.newForm.project;
+const currentProject = () => S.route.kind === 'chat' ? S.route.pid :
+  S.route.kind === 'teams' ? S.teamProject || '' : S.newForm.project;
 const apiRule = id => S.meta?.api_access?.[currentProject()]?.[baseOf(id)] ||
   { level: 'chat', attachments: false, git: false, revision: 'default' };
 const apiScope = r => [t('apiText'), r.attachments && t('apiFiles'), r.git && t('apiGit')].filter(Boolean).join(' · ');

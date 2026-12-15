@@ -57,13 +57,23 @@ Dolar tutarları tahminidir. Tablerond, göndermeden önce en uzun olası yanıt
 
 ## Önerilen değişiklikleri inceleme
 
-Çalışma modu varsayılan olarak kapalıdır. Yalnızca Claude Code ve Codex CLI, siz istediğinizde ayrı bir Git çalışma kopyasını düzenleyebilir. Karar vermeden önce karşılaştırmanın tamamını okuyun.
+Çalışma modu varsayılan olarak kapalıdır. Claude Code ve Codex CLI ayrı bir Git dalında doğrudan düzenleme yapabilir. Uyumlu API profilleri Git kullanan veya kullanmayan ayrı bir kopyada Tablerond araçlarını talep edebilir.
+
+Sohbette veya ekip üyesinin kartında **Working copies** bölümünü açın. Mevcut ve yeni UTF-8 dosyaları için göreli yolları girin. Yazma izinlerini ve araçları ayrı ayrı seçin. Git son commit’i temel alır ve yerel değişiklikleri dışarıda bırakır. Alıcıyı, isteği ve önerilen işlemi inceleyin. Denetimler metin veya JSON kuralları kullanır. Derleme, kaynak dosyaları bir ZIP arşivinde toplar. Uygulamadan veya dışa aktarmadan önce karşılaştırmanın tüm sayfalarını okuyun.
 
 - **Dalı sakla** ayrı dalda bir commit oluşturur.
 - **Çalışma klasörüne uygula** değişiklikleri commit etmeden çalışma klasörünüze aktarır.
 - **Sil** ayrı kopyada yapılan değişiklikleri siler.
 
 Git bir sorun bildirirse yeniden denemeden önce çalışma kopyasını inceleyin.
+
+## Ekipler, inceleme ve yedekleme
+
+**Teams → New team** bölümünü açın. Bir mimar seçin, hedefi açıklayın ve her satıra bir kabul ölçütü yazın. İnceleme yapacak kişileri ekleyin ve ortak çağrı sınırını belirleyin. Tek bir isteği inceleyin veya sınırlı bir dizi isteği onaylayın. Yinelenen düzenlemeler ayrıca izin gerektirir. **Forecast and usage** bölümünde kullanımı izleyin. Tahmin sınırı değiştirmez.
+
+Anlık görüntüyü incelemeye gönderin. Raporun kabulü projeyi değiştirmez. Aktarımı ayrıca onaylayın. Yeniden başlatınca kesilen işlemleri inceleyin. **Checkpoints and backups** bölümünde saklanacak verileri seçin. Yerel denetim noktaları şifrelenmez. Şifreli yedek parolasını ayrı saklayın. İçe aktarılan veriler etkin olmayan bir arşivde kalır.
+
+Katılımcı panelinde CLI güncellemelerini elle denetleyin veya günlük denetimi açın. Yalnızca herkese açık sürüm bilgileri alınır. Kuruluma siz karar verirsiniz.
 
 ## Sohbetleri bulma ve kaydetme
 
