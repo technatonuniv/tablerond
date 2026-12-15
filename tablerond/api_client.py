@@ -1,4 +1,4 @@
-"""Stateless API adapters. Only one text request, no tools, redirects, provider sessions or retries."""
+"""Stateless API adapters. One request per call. No redirects, provider sessions or retries."""
 from __future__ import annotations
 
 import http.client
@@ -11,7 +11,7 @@ from contextlib import closing
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from . import network
+from . import api_tools, network, team_protocol
 from .catalog import ENDPOINTS
 from .config import CFG, VERSION
 
@@ -34,7 +34,20 @@ class Answer:
     truncated: bool
 
 
-def encode(p: dict, prompt: str, maximum: int):
+def encode(p: dict, prompt: str, maximum: int, options=None):
+    body = _encode(p, prompt, maximum)
+    if options:
+        team_protocol.fields(options, "", "effort native structured")
+        if options.get("effort"):
+            if p["provider"] != "openai" or options["effort"] not in ("low", "medium", "high"):
+                raise RequestError("apiUnavailable", unbilled=True)
+            body["reasoning"] = dict(effort=options["effort"])
+        if options.get("native"):
+            body["tools"] = api_tools.definition(ENDPOINTS[p["provider"]].protocol, options["native"])
+    return body
+
+
+def _encode(p: dict, prompt: str, maximum: int):
     provider, model = p["provider"], p["model"]
     protocol = ENDPOINTS[provider].protocol
     if protocol == "gemini":
@@ -84,10 +97,11 @@ def _counts(usage, a, b, total=None):
     return x, y
 
 
-def decode(protocol: str, data: dict) -> Answer:
+def decode(protocol: str, data: dict, native=(), *, structured=False) -> Answer:
     if data.get("error"):
         raise RequestError("apiBadReply")
     usage = data.get("usage")
+    tool = api_tools.extract(protocol, data, native) if native else None
     if protocol == "responses":
         if data.get("status") not in ("completed", "incomplete", None):
             raise RequestError("apiBadReply")
@@ -106,18 +120,29 @@ def decode(protocol: str, data: dict) -> Answer:
         counts = _counts(data.get("usageMetadata"), "promptTokenCount", "candidatesTokenCount", "totalTokenCount")
         truncated = item.get("finishReason") == "MAX_TOKENS"
     elif protocol == "ollama":
-        text = data["message"]["content"]
+        text = tool or data["message"]["content"]
         counts = _counts(data, "prompt_eval_count", "eval_count")
         truncated = data.get("done_reason") == "length"
     else:
         item = data["choices"][0]
-        text = item["message"]["content"]
+        text = tool or item["message"]["content"]
         counts = _counts(usage, "prompt_tokens", "completion_tokens", "total_tokens")
         truncated = item.get("finish_reason") == "length"
+    if native and not tool:
+        try:
+            team_protocol.fields(team_protocol.decode(text, native=False), "report")
+        except (ValueError, TypeError):
+            raise RequestError("apiBadReply") from None
+    text = tool or text
     if not isinstance(text, str) or not text.strip():
         raise RequestError("apiBadReply")
     # Some compatible services put a reasoning block in front of the final message.
-    text = re.sub(r"^\s*<think>.*?</think>", "", text, flags=re.S).strip()
+    if structured or native:
+        if not tool and not truncated:
+            api_tools.check_text(protocol, data)
+        text = text.strip()
+    else:
+        text = re.sub(r"^\s*<think>.*?</think>", "", text, flags=re.S).strip()
     if not text or text.startswith("<think>") or len(text.encode("utf-8")) > 1_000_000:
         raise RequestError("apiBadReply")
     return Answer(text, counts, truncated)
@@ -134,7 +159,7 @@ def _connect(endpoint, url, deadline):
     return network.public_connection(url, deadline)
 
 
-def request(p: dict, key: str, prompt: str, maximum: int, stopped, before_send=None) -> Answer:
+def request(p: dict, key: str, prompt: str, maximum: int, stopped, before_send=None, *, options=None) -> Answer:
     deadline = time.monotonic() + min(600, max(1, int(CFG.get("turn_timeout_minutes", 25)) * 60))
     if CFG.get("demo") or stopped() or not _SLOTS.acquire(blocking=False):
         raise RequestError("apiUnavailable", unbilled=True)
@@ -147,7 +172,7 @@ def request(p: dict, key: str, prompt: str, maximum: int, stopped, before_send=N
     def exchange():
         try:
             result.set_result(_exchange(p, key, prompt, maximum, deadline, active,
-                                        lambda: cancelled.is_set() or stopped(), before_send))
+                                        lambda: cancelled.is_set() or stopped(), before_send, options))
         except RequestError as error:
             result.set_exception(error)
         except Exception:
@@ -171,12 +196,12 @@ def request(p: dict, key: str, prompt: str, maximum: int, stopped, before_send=N
                 raise RequestError("apiNetwork", unbilled=not active) from None
 
 
-def _exchange(p, key, prompt, maximum, deadline, active, cancelled, before_send):
+def _exchange(p, key, prompt, maximum, deadline, active, cancelled, before_send, options=None):
     sent = False
     try:
         endpoint = ENDPOINTS[p["provider"]]
         url = urlsplit(endpoint.address(p))
-        payload = json.dumps(encode(p, prompt, maximum), ensure_ascii=False).encode("utf-8")
+        payload = json.dumps(encode(p, prompt, maximum, options), ensure_ascii=False).encode("utf-8")
         headers = _headers(p["provider"], key)
         with closing(_connect(endpoint, url, min(deadline, time.monotonic() + 10))) as conn:
             sock = conn.sock
@@ -198,7 +223,9 @@ def _exchange(p, key, prompt, maximum, deadline, active, cancelled, before_send)
                 raw = response.read(MAX_RESPONSE + 1)
                 if len(raw) > MAX_RESPONSE or response.length:
                     raise RequestError("apiBadReply")
-        answer = decode(endpoint.protocol, json.loads(raw.decode("utf-8")))
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=team_protocol.unique)
+        answer = decode(endpoint.protocol, data, (options or {}).get("native"),
+                        structured=bool(options and options.get("structured")))
         if key and key in answer.text:
             raise RequestError("apiBadReply")
         return answer

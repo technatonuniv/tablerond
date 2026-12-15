@@ -158,6 +158,31 @@ in-memory walkthrough with synthetic files.
    or choose **Accept report**. **Download local report** works even when no calls remain.
    Its plain-text output includes the candidate and evidence. Review it before sharing.
 
+### Authority and limits
+
+Keep supervised staffing for a first run. Delegated staffing lets authorized managers act
+within the approved pool. Hierarchical staffing can also delegate assignment rights. Changing
+staffing leaves editing, tests and builds independent. Select allowed grades, profiles and
+writers. An ID such as S1 identifies a seat. Exact relative paths include prospective files.
+For a planned code delivery, mark the code category and grant at least one eligible writer.
+The optional plan gate waits for an explicit owner decision. Individual settings accept
+JSON with examples next to the inputs. Map seats to criterion IDs to see uncovered work.
+
+Use the seat controls for a question, suggestion, direction or management turn. Questions
+consume a call and cannot issue orders. Only a direction reopens the corresponding task.
+Management requests may require a separate owner decision. Drag a seat ID to another manager
+or use Reassign to inspect the proposed reporting line, limits and changed assignments.
+Skills are versioned instructions. Pin a reviewed version to a seat. Missing tool rights
+are shown separately. A temporary grant specifies operation, path, uses and expiration.
+
+Set a wall deadline, active seconds, parallel calls, run and branch limits, completion
+reserves and a stopping milestone. Cost limits use integer picodollars. Unknown billing
+is shown separately. The application rejects strict upstream limits a profile cannot enforce.
+For OpenAI profiles an explicit low, medium or high effort is sent with the request.
+The provider may decline unsupported settings. The actual reasoning effort remains unknown.
+A protocol test sends disposable data after each of three separate approvals. The result
+measures the ability to exchange structured messages. CLI isolation is checked separately.
+
 **Run a batch** shows the next independent requests together. Bound the total calls, parallel
 slots, deadline, milestone and reserve for final work. Automatic continuation requires a
 separate grant and free sharing by every recipient. Restricted context requires exact approval.
@@ -190,10 +215,16 @@ an automatic subset of the permitted tools. Every underlying operation needs per
 Automatic continuation stops at a hold, expiry or exhausted dispatch allowance. A pending
 proposal may be reviewed after continuing on the same controller. Restart invalidates grants.
 
+A compatible adapter can request the native Tablerond function. Text mode uses a single
+JSON envelope. Both pass through the same permission checks. After a denial or invalid
+reply, inspect the proposal and request a correction. Unverified CLI execution is blocked.
+
 Checks compare owner-defined text and JSON rules against the baseline. Build produces a
-source ZIP. Neither executes project code. A Team snapshot with required checks must pass
+source ZIP. Both operate only on snapshot data. Arbitrary project commands are blocked.
+Review any flagged test changes and explain their effect before Team submission.
+A retained ZIP has its own verification, comparison and acceptance controls. A Team snapshot with required checks must pass
 before submission. Use **Reconstruct or combine** for verified versions sharing a base.
-Conflicting inputs stay separate. Review each comparison page before Keep, Apply, Export or
+Select the source version for each conflict and review a fresh comparison. Both inputs survive. Review each comparison page before Keep, Apply, Export or
 removal. Check projected results again when local inputs differ. Team transfer requires the
 accepted snapshot. Source ZIPs and versions remain under the private data directory after
 working-copy removal. A quarantined operation needs inspection before manual recovery.
@@ -203,12 +234,19 @@ working-copy removal. A quarantined operation needs inspection before manual rec
 Use **Team memory** for explicit owner notes with scope, evidence and applicability. Expiry
 removes notes from new prompts and exports. It does not erase historical responses or backups.
 **Observer** inspects a snapshot without starting work. **Forecast and usage** shows historical
-ranges only when comparable runs exist. The scheduler can optionally prioritize longer ready
-tasks with enough evidence. It never switches profiles or raises limits.
+ranges only when comparable runs exist. After acceptance, enter the number of confirmed
+defects per assignment, including zero after checking. Profile comparisons require matching
+task inputs, scope, difficulty and review rules. A recommendation needs at least three
+successful first-pass observations per alternative with known cost and defect counts.
+Automatic routing is limited to eligible unstarted tasks and approved fallback profiles.
+It cannot increase the spending limit or certify the actual model behind a profile.
 
 Select sections in **Checkpoints and backups**. Local archives are unencrypted. Downloads
 require browser encryption and a password of at least 12 characters. Keep the password safe.
-Archives are limited to 16 MiB. Imported material is saved separately and remains inactive.
+Each archive is limited to 16 MiB. Automatic checkpoints can have several parts. Keep all
+parts listed in the assignment. To restore, verify each and select the snapshot to reconstruct.
+A roster template includes its brief. Select profiles and review rules again before launch.
+Imported material is saved separately and remains inactive.
 Use **Recover a saved snapshot** to bind selected files to a new copy. Configure profiles and
 permissions locally. Never include secrets in project files, instructions or history.
 

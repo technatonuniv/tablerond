@@ -14,13 +14,26 @@ ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}")
 MANAGEMENT = {
     "hire": ("grade profile model purpose staffing_reason expected_benefit selection_reason", "effort"),
     "appoint": ("seat perform assign delegate", ""),
-    "assign": ("seat tools", ""),
+    "assign": ("seat tools", "objective"),
     "skill": ("seat name version", ""),
     "meet": ("mode question participants inputs calls decider output", ""),
     "freeze": ("seat", ""),
     "resume": ("hold", ""),
     "submit": ("result evidence", ""),
     "escalate": ("instruction impact evidence alternative", ""),
+    "configure": ("seat profile model reason", "effort"),
+    "replace": ("seat profile model reason", "effort"),
+    "split": ("seat objective reason", ""),
+    "transfer": ("seat parent reason", ""),
+    "retire": ("seat parent reason", ""),
+    "return": ("seat reason", ""),
+    "review": ("seat result evidence", ""),
+    "ready": ("seat result evidence", ""),
+    "takeover": ("seat result reason", ""),
+    "handback": ("seat result reason", ""),
+    "reallocate": ("seat destination metric amount", ""),
+    "consult": ("seat question output", ""),
+    "deliver": ("result evidence", ""),
 }
 
 
@@ -83,9 +96,9 @@ def management(raw):
         for name, value in args.items():
             if name in ("perform", "assign", "delegate", "tools", "participants", "inputs"):
                 require(type(value) is list and all(identifier(v) for v in value), "reference list")
-            elif name in ("version", "calls"):
+            elif name in ("version", "calls", "amount"):
                 require(number(value), "invalid count")
-            elif name in ("seat", "profile", "decider", "hold", "name", "question", "grade", "mode"):
+            elif name in ("seat", "profile", "decider", "hold", "name", "grade", "mode", "parent", "destination", "metric"):
                 identifier(value)
             else:
                 require(type(value) is str and (value.strip() or name == "effort") and len(value) <= 8192, "text")

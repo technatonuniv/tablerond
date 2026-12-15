@@ -71,6 +71,10 @@ Meldet Git ein Problem, prüfe vor dem nächsten Versuch die Arbeitskopie.
 
 Wähle **Teams → New team**. Bestimme den Architekten, beschreibe das Ziel und trage pro Zeile ein Abnahmekriterium ein. Füge Prüfer hinzu und lege ein gemeinsames Aufruflimit fest. Prüfe eine Anfrage oder genehmige eine begrenzte Serie. Wiederholte Änderungen erfordern eine eigene Freigabe. **Forecast and usage** zeigt den Verbrauch. Die Prognose verändert das Limit nicht.
 
+Legen Sie fest, wer Mitglieder hinzufügen und Aufgaben delegieren darf. Geben Sie in den erweiterten Einstellungen zulässige Pfade und schreibberechtigte Plätze wie S1 an. Regeln Sie Änderungen, Tests und ZIP-Erstellung getrennt. Nutzen Sie für parallele Aufgaben eigene Kopien. Prüfen Sie vor dem Protokolltest den Empfänger. Jeder Schritt kann einen API-Aufruf kosten.
+
+Fragen und Vorschläge lassen eingereichte Arbeit unverändert. Eine Anweisung öffnet betroffene Aufgaben erneut. Bei Bedarf können Sie ein Mitglied oder eine ganze Gruppe anhalten. Vergleichen Sie die Varianten, begründen Sie geänderte Tests und prüfen Sie die gewählte Version. Bei der Abnahme entsteht ein lokaler Sicherungspunkt, bei Bedarf in mehreren Teilen. Erfassen Sie bestätigte Fehler für spätere Vergleiche.
+
 Gib den Stand zur Prüfung frei. Die Abnahme des Berichts lässt das Projekt unverändert. Bestätige die Übernahme separat. Prüfe nach einem Neustart abgebrochene Versuche. Wähle unter **Checkpoints and backups** die zu sichernden Daten aus. Lokale Prüfpunkte sind unverschlüsselt. Bewahre das Passwort der verschlüsselten Sicherung getrennt auf. Importe bleiben in einem inaktiven Archiv.
 
 Prüfe im Teilnehmerbereich manuell auf CLI-Updates oder aktiviere die tägliche Prüfung. Tablerond ruft öffentliche Versionsangaben ab. Du entscheidest über die Installation.

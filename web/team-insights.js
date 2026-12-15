@@ -1,6 +1,6 @@
 /* Read-only views use the latest already-fetched revision and never renew a controller. */
 'use strict';
-const statValue = n => n==null ? tt('unknown') : String(n);
+const statValue = n => n==null ? tt('unknown') : typeof n==='number'&&!Number.isInteger(n)?n.toFixed(3):String(n);
 const statRange = (v,format=statValue) => v ? v.map(n=>n==null?tt('unknown'):format(n)).join(' – ') : tt('unknown');
 const teamStats = rows => h('div',{class:'team-stats'},rows.map(([key,value])=>
   h('div',{},h('bdi',{},statValue(value)),h('small',{},tt(key)))));
@@ -30,6 +30,12 @@ function teamInsights(state) {
     body.append(teamDetail(tt('by_'+dimension),Object.entries(groups).map(([name,value])=>teamBox(
       h('strong',{},dimension==='purpose'||dimension==='effort'?tt(name):name),usagePanel(value)))));
   if (run.optimization?.length) body.append(teamDetail(tt('optimize'),wsJSON(run.optimization)));
+  if (run.staffingHistory?.length) body.append(teamDetail(tt('fallback'),wsJSON(run.staffingHistory)));
+  for(const [id,cohort] of Object.entries(analytics.alternatives)) {
+    body.append(teamDetail(tt('alternatives')+' · '+id,cohort.recommendation?wsJSON(cohort.recommendation):
+      teamNote(tt('evidenceLimit')),cohort.rows.map(wsJSON)));
+  }
+  body.append(teamDetail(tt('policy_operations'),wsJSON(run.operations||[])));
   modal(tt('insights'),body);
 }
 
@@ -58,6 +64,8 @@ function teamObserver(state) {
   const body = teamBox(teamText(state.name+' · '+run.id),teamNote(tt('observeHint')),
     teamStats(Object.entries(analytics.inbox)),teamText(run.objective),Object.values(run.seats).map(person),
     teamDetail(tt('memoryTitle'),wsJSON(run.memory||[])),teamDetail(tt('review'),wsJSON(run.candidates),wsJSON(run.findings)),
+    teamDetail(tt('meetings'),wsJSON(run.meetings)),teamDetail(tt('ws_compare'),wsJSON(run.comparisonHistory||[])),
+    teamDetail(tt('coverage'),wsJSON(state.coverage)),teamDetail(tt('policy_operations'),wsJSON(run.operations||[])),
     teamDetail(tt('decisions'),wsJSON(run.decisions)),teamDetail(tt('why'),reasons));
   modal(tt('observe'),body);
 }
@@ -73,10 +81,24 @@ function teamInbox(state) {
   });
   const open = run.findings.filter(f=>!run.resolutions.some(r=>r.version===state.delivery?.version && r.key===f.id));
   const pending = run.objections.filter(o=>!o.resolution);
+  const focus=seat=>teamBtn(seat,()=>{
+    dialog.close();
+    const card=document.getElementById('team-seat-'+seat);
+    if(card){card.scrollIntoView({block:'center'});card.querySelector('button')?.focus({preventScroll:true});}
+  },'small');
+  const grouped=new Map();
+  for(const row of Object.values(run.receipts||{}))if(row.outcome.status==='needsOwner'){
+    const name=JSON.stringify([row.request.action,row.request.arguments]);
+    if(!grouped.has(name))grouped.set(name,[]);
+    grouped.get(name).push(row);
+  }
   const box = teamBox(teamNote(tt('inboxHint')),h('div',{class:'api-grid'},display),
-    open.map(f=>teamNote(f.seat+' · '+f.criterion+' · '+f.evidence,true)),
+    [...grouped.values()].map(rows=>teamDetail(rows[0].request.action+' × '+rows.length,wsJSON(rows[0].request.arguments),
+      teamRow([...new Set(rows.map(r=>r.actor))].map(focus)))),
+    Object.entries(run.signals||{}).map(([id,s])=>teamRow(focus(id),teamNote(tt(s.reason),true))),
+    open.map(f=>teamRow(focus(f.seat),teamNote(f.criterion+' · '+f.evidence,true))),
     pending.map(o=>teamNote(o.seat+' · '+o.conflict,true)),teamDetail(tt('history'),wsJSON(run.events)));
-  modal(tt('inbox'),box);
+  const dialog=modal(tt('inbox'),box);
 }
 
 const inboxSeen = new Map();

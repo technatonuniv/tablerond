@@ -48,28 +48,38 @@ def template(team):
 
 
 def review_rule(data):
-    fields(data, "level rule threshold")
+    flags = ("blind", "organizational", "different_model", "different_provider", "distinct_models", "distinct_providers")
+    fields(data, "level rule threshold", "categories " + " ".join(flags))
     level = data["level"]
     require(number(level, 0) and level <= 4, "teamReview")
     try:
-        return Review("all" if level else "optional", level, rule=data["rule"], threshold=data["threshold"],
-                      blind=True)
+        categories = data.get("categories", [])
+        require(type(categories) is list and set(categories) <= {"code", "report", "architecture"}, "teamReview")
+        return Review("selected" if categories else "all" if level else "optional", level, frozenset(categories),
+                      rule=data["rule"], threshold=data["threshold"], **{k: data.get(k, k == "blind") for k in flags})
     except ValueError:
         raise ValueError("teamReview") from None
 
 
 def identity(seat):
     return Identity(seat["id"], "audit" if seat["grade"] == "auditor" else "authors",
-                    role="auditor" if seat["grade"] == "auditor" else "delivery")
+                    role="auditor" if seat["grade"] == "auditor" else "delivery",
+                    provider=seat.get("verifiedProvider"), model=seat.get("verifiedModel"))
 
 
 def start_delivery(run, version):
     participants = list(run["seats"].values())
     authors = tuple(identity(s) for s in participants if s["grade"] in GRADES)
-    candidate = Candidate(version, frozenset({"report"}), frozenset(run["criteria"]), authors)
+    categories = {"report", *run.get("categories", [])}
+    if any(s.get("workspace") for s in run["sources"]):
+        categories.add("code")
+    candidate = Candidate(version, frozenset(categories), frozenset(run["criteria"]), authors)
     review = review_rule(run["review"])
     voters = [identity(s) for s in participants if s["grade"] == "auditor"]
+    if review.scope == "selected" and not review.required(candidate.categories):
+        review, voters = Review(), []
     if review.level == 1 and not voters:
+        require(not any(s.get("ownerAuthored") for s in run["sources"]), "wsIndependent")
         voters = [Identity(OWNER, role="owner")]
     arbitrator = None
     if review.rule == "arbitration" and voters:
@@ -84,7 +94,10 @@ def start_delivery(run, version):
 
 
 def brief(data, members, project, *, demo, imported=()):
-    fields(data, "objective exclusions criteria assignments files allowance review language")
+    fields(data, "objective exclusions criteria assignments files allowance review language", "categories difficulty")
+    require(data.get("difficulty", "unknown") in ("unknown", "low", "medium", "high"), "teamDecision")
+    categories = data.get("categories", [])
+    require(type(categories) is list and set(categories) <= {"code", "architecture", "report"}, "teamReview")
     objective = text(data["objective"], 12000)
     exclusions = text(data["exclusions"], optional=True)
     require(type(data["criteria"]) is list and 1 <= len(data["criteria"]) <= 20, "teamCriteria")
@@ -105,12 +118,16 @@ def brief(data, members, project, *, demo, imported=()):
         except ValueError as exc:
             issues.append(dict(seat=key, reason=str(exc)))
         seats[key] = dict(member, task=task, signature=card["signature"], assignment=uid())
+        if demo:
+            seats[key].update(verifiedProvider=card["provider"], verifiedModel=card["model"])
     run = dict(id=uid(), status="ready", objective=objective, exclusions=exclusions, criteria=criteria,
                review=data["review"], language=data["language"], sources=sources, seats=seats, events=[],
                retired=[], review_history=[],
                allowance=data["allowance"], remaining=data["allowance"], attempts=[], active=None,
                submissions={}, candidates=[], plan=None, agreements=[], meetings=[], objections=[], decisions=[],
                frozen=[], directions={}, findings=[], resolutions=[], tie=None)
+    run["categories"] = categories
+    run["difficulty"] = data.get("difficulty", "unknown")
     delivery = start_delivery(run, "preview")
     counts = {}
     for seat in members:
@@ -145,13 +162,36 @@ def candidate(run):
     return entry["version"] if entry else None
 
 
+def coverage(run):
+    """Tie claims to assigned work and the exact submitted copy. Never infer test success from prose."""
+    targets = run.get("mandate", {}).get("targets", {})
+    evidence = run["submissions"].get("S1", {}).get("evidence", {})
+    source = next((s for s in run["sources"] if s.get("workspace")), None)
+    rows = {}
+    for key in run["criteria"]:
+        seats = [s for s, keys in targets.items() if key in keys] if targets else ["S1"]
+        assignments = {s: run["seats"][s]["assignment"] for s in seats if s in run["seats"]}
+        attempts = {s: run["submissions"].get(s, {}).get("attempt") for s in seats}
+        reason = ""
+        if not seats or len(assignments) != len(seats):
+            reason = "uncovered"
+        elif not all(attempts.values()) or not evidence.get(key):
+            reason = "unverified"
+        elif not source and "code" in run.get("categories", []):
+            reason = "wsAcceptance"
+        rows[key] = dict(assignments=assignments, attempts=attempts, reason=reason,
+                         evidence=evidence.get(key, ""), source=source and source["version"])
+    return rows
+
+
 def delivery(run):
     version = candidate(run)
     if not version:
         return None
     result = start_delivery(run, version)
-    for criterion, evidence in run["submissions"]["S1"]["evidence"].items():
-        result.check(version, criterion, "pass" if evidence else "unverified", evidence or "missing")
+    for criterion, item in coverage(run).items():
+        result.check(version, criterion, "unverified" if item["reason"] else "pass",
+                     item["reason"] or item["evidence"])
     for item in run["findings"]:
         key = result.flag(item["seat"], version, item["criterion"], item["evidence"])
         require(key == item["id"], "teamIntegrity")
@@ -200,14 +240,21 @@ def ready(run):
         return []
     held = set(run["frozen"]).union(*run.get("holds", {}).values()) | {
         o["seat"] for o in run["objections"] if not o.get("resolution")}
+    held.update(a["seat"] for a in run["attempts"] if a.get("copy") and a["status"] == "active")
     if run["planning"] and not run["plan"]:
         return [] if "S1" in held else [("S1", "plan")]
+    if run["plan"] and run.get("mandate", {}).get("planApproval") and not run.get("planConfirmed"):
+        return []
     results = run["submissions"]
     tasks = []
     d = delivery(run)
     discussion = meeting(run)
     if discussion:
         waiting = [p for p in discussion["people"] if p not in discussion["answers"]]
+        if "calls" in discussion:
+            spent = sum(a.get("meeting") == discussion["id"] and a.get("usage", {}).get("sent") is not False
+                        for a in run["attempts"])
+            waiting = waiting[:max(0, discussion["calls"] - spent)]
         if discussion["mode"] == "discuss":
             waiting = waiting[:1]
         tasks.extend((key, "meeting") for key in waiting if key not in held)
@@ -222,7 +269,7 @@ def ready(run):
         grade = seat["grade"]
         if grade in GRADES:
             tasks.append((key, "report" if key == "S1" else "contribute"))
-        elif d:
+        elif d and (d.current.voters or d.current.arbitrator):
             if d.current.arbitrator and d.current.arbitrator.seat == key:
                 if d.current.tally() == "arbitrator" and not run["tie"]:
                     tasks.append((key, "arbitrate"))
@@ -242,15 +289,32 @@ def ready(run):
 def prompt(run, key, mode):
     """Build fresh context from the current dependencies. No transcript or earlier votes."""
     from .team_memory import visible
+    from .team_mandate import effective
     seat = run["seats"][key]
     data = dict(owner_memory=visible(run, key), role=seat["grade"], specialty=seat["specialty"], assignment=seat["task"],
                 objective=run["objective"], exclusions=run["exclusions"], criteria=run["criteria"],
                 sources=run["sources"])
+    blind = mode in ("audit", "advise") and run["review"].get("blind", True)
+    if blind:
+        data["owner_memory"] = [m for m in data["owner_memory"] if m["kind"] == "decision"]
+    data["rules"] = effective(run, key, blind=blind)
+    data["responsibilities"] = run.get("mandate", {}).get("targets", {}).get(key, [])
+    data["dependencies"] = {s: run["submissions"][s]["report"] for s in seat.get("after", [])
+                            if s in run["submissions"] and not blind}
+    if seat.get("feedback") and not blind:
+        data["feedback"] = seat["feedback"]
+    if not blind:
+        data["suggestions"] = [m["text"] for m in run.get("messages", [])
+                               if m["kind"] == "suggestion" and m["active"] and m["seat"] == key]
     if mode == "plan":
         data["team"] = [{k: s[k] for k in ("id", "grade", "parent", "specialty", "task")}
                         for s in run["seats"].values() if s["grade"] in GRADES]
     if mode == "meeting":
         discussion = meeting(run)
+        if "inputs" in discussion:
+            data["sources"] = [s for s in run["sources"] if s["name"] in discussion["inputs"]]
+            data["owner_memory"] = [m for m in data["owner_memory"] if m["kind"] == "decision"]
+            data["decider"] = discussion["decider"]
         data["question"] = discussion["question"]
         data["expected"] = discussion["expected"]
         if discussion["mode"] == "discuss":
@@ -347,8 +411,13 @@ def apply_reply(team, attempt, reply):
         return "objection"
     if mode == "plan":
         run["plan"] = reply["report"]
+        run["planConfirmed"] = False
     elif mode == "meeting":
-        meeting(run)["answers"][seat] = reply["report"]
+        current = meeting(run)
+        if not current or attempt.get("meeting", current["id"]) != current["id"]:
+            attempt["error"] = "teamCancelled"
+            return "failed"
+        current["answers"][seat] = reply["report"]
     elif mode == "recheck":
         require(reply["resolved"].keys() <= {item["id"] for item in open_findings(run)}, "teamReply")
         for key, reason in reply["resolved"].items():
@@ -359,6 +428,8 @@ def apply_reply(team, attempt, reply):
         entry = dict(reply, attempt=attempt["id"])
         if mode == "report":
             entry["version"] = uid()
+            entry["inputs"] = [s["version"] for s in run["sources"]]
+            entry["assignments"] = {k: s["assignment"] for k, s in run["seats"].items() if s["grade"] in GRADES}
             run["candidates"].append(entry)
         elif mode == "audit":
             for key, value in entry["critical"].items():
@@ -374,7 +445,7 @@ def invalidate(run, seats):
     queue = list(seats)
     for key in queue:
         while key != OWNER:
-            if key in affected:
+            if key in affected or key not in run["seats"]:
                 break
             affected.add(key)
             queue.extend(k for k, s in run["seats"].items() if key in s.get("after", []))
@@ -382,7 +453,16 @@ def invalidate(run, seats):
     if "S1" in affected:
         affected.update(k for k, s in run["seats"].items() if s["grade"] not in GRADES)
         affected.add(OWNER)
+    if "S1" in affected or any(run["seats"][s]["grade"] == "auditor" for s in affected if s in run["seats"]):
+        stale = [item for item in run["resolutions"] if item["version"] == candidate(run)
+                 and item["seat"] in affected and not item["waive"]]
+        if stale or run.get("tie"):
+            run.setdefault("review_history", []).append(dict(version=candidate(run), resolutions=stale, tie=run["tie"]))
+            run["resolutions"] = [item for item in run["resolutions"] if item not in stale]
         run["tie"] = None
+        for attempt in run["attempts"]:
+            if attempt.get("mode") == "recheck" and attempt.get("seat") in affected:
+                attempt["superseded"] = True
     for key in affected:
         run["submissions"].pop(key, None)
     return sorted(affected)
@@ -398,11 +478,14 @@ def replace_auditor(team, data, card):
     connections.allowed(card, run["sources"])
     old = run["seats"][key]
     cap = run.get("limits", {}).get("hires")
-    require(cap is None or len(run["retired"]) + run.get("hires", 0) < cap, "teamCapacity")
+    from .team_management import hires
+    require(cap is None or hires(run) < cap, "teamCapacity")
     require(key not in held(run), "teamHeld")
     retired = run.setdefault("retired", [])
     successor = "S" + str(len(run["seats"]) + len(retired) + 1)
-    new = dict(old, id=successor, profile=card["id"], signature=card["signature"], assignment=uid(), previous=key)
+    new = dict(old, id=successor, profile=card["id"], signature=card["signature"], assignment=uid(), previous=key,
+               verifiedProvider=card["provider"] if card["transport"] == "demo" else None,
+               verifiedModel=card["model"] if card["transport"] == "demo" else None)
     retired.append(dict(old, reason=reason, successor=successor))
     # Keep panel order, especially the last seat reserved for arbitration.
     run["seats"] = {s["id"]: s for s in (new if k == key else v for k, v in run["seats"].items())}
@@ -424,6 +507,7 @@ def replace_auditor(team, data, card):
         if attempt.get("mode") == "recheck" and attempt.get("version") == candidate(run):
             attempt["superseded"] = True
     run["tie"] = None
+    start_delivery(run, "preview")
     run["decisions"].append(dict(action="replace", seat=key, successor=successor, reason=reason))
     record(team, "replace", previous_seat=key, successor=successor)
 
@@ -431,6 +515,10 @@ def replace_auditor(team, data, card):
 def decision(team, data):
     run = team["runs"][-1]
     action = data["action"]
+    if action in ("stop", "pause", "handover"):
+        run["guard"] = uid()
+    if action == "freeze":
+        run.setdefault("guards", {})[data["seat"]] = uid()
     require(run["status"] not in FINAL, "teamClosed")
     if action == "stop":
         run["status"] = "stopped"
@@ -500,6 +588,7 @@ def decision(team, data):
                                        for d in run["decisions"]) < cap, "teamCapacity")
             require(seat in run["submissions"] and run["seats"][seat]["grade"] in GRADES, "teamStale")
             run["directions"][seat] = text(data["reason"])
+            run.get("takeovers", {}).pop(seat, None)
             invalidate(run, [seat])
         else:
             require(d and data["version"] == candidate(run), "teamStale")

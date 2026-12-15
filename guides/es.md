@@ -71,6 +71,10 @@ Si Git indica un problema, revisa la copia de trabajo antes de volver a intentar
 
 Abre **Teams → New team**. Elige un arquitecto, describe el objetivo y escribe un criterio de aceptación por línea. Añade revisores y fija un límite de llamadas compartido. Revisa una solicitud o autoriza una serie limitada. Las ediciones repetidas requieren un permiso aparte. Consulta el consumo en **Forecast and usage**. La previsión no altera el límite.
 
+Elija quién puede añadir miembros y delegar tareas. En los ajustes avanzados, indique las rutas permitidas y los puestos con permiso de escritura, como S1. Configure por separado los cambios, las pruebas y la creación de ZIP. Use copias distintas para las tareas en paralelo. Compruebe el destinatario antes de probar el protocolo. Cada paso puede consumir una llamada a la API.
+
+Las preguntas y sugerencias conservan el trabajo entregado. Una instrucción vuelve a abrir las tareas afectadas. Puede suspender a un miembro o a su grupo. Compare las propuestas, justifique los cambios en las pruebas y compruebe la versión elegida. Al aceptar se crea un punto de control local, que puede tener varias partes. Registre los defectos confirmados para futuras comparaciones.
+
 Envía la instantánea a revisión. Al aceptar el informe, el proyecto queda intacto. Confirma la transferencia aparte. Después de reiniciar, revisa los intentos interrumpidos. En **Checkpoints and backups**, selecciona qué guardar. Los puntos de control locales se guardan sin cifrar. Conserva aparte la contraseña de la copia cifrada. Los datos importados permanecen en un archivo inactivo.
 
 En el panel de participantes puedes buscar actualizaciones de la CLI a mano o activar la consulta diaria. Solo se consulta información pública de versiones. Tú decides qué instalar.

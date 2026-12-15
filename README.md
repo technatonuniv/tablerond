@@ -110,13 +110,21 @@ per line. Add contributors with assignments or separate auditors if needed. Choo
 assignment or a registered project. You can select UTF-8 files, individual decisions and text
 attachments from one saved discussion. Review the copied material before creating the run.
 
+In **Staffing policy** choose how much the Architect can delegate. Start with a supervised run.
+For file work, enable work mode and specify the paths, writers (such as S1) and allowed
+operations. Set separate policies for edits, tests and ZIP builds. Give parallel tasks
+separate copies. Assign a reviewer outside the delivery group when code needs independent review.
+
 **Check readiness** makes no model calls. Each **Preview request** shows the exact prompt
 and recipient. **Send this request once** authorizes one call. **Run a batch** can authorize
 multiple requests with time, concurrency and call limits. Local and cloud API profiles share
 daily limits with chats. Reports use stateless text requests. File work has separate controls.
 CLI connections remain unavailable for Team until their embedded actions can be isolated.
 The owner can pause, freeze a participant, convene a meeting, return work or accept a report.
-Acceptance never changes project files.
+A question or suggestion preserves submitted work. A direction reopens affected tasks.
+After checking a candidate, record any confirmed defects to improve future comparisons.
+Acceptance saves a local checkpoint. Transferring files and accepting an archive each need
+a separate owner decision. A protocol check uses disposable input and can cost three calls.
 
 After a restart, review the saved state and take control before continuing. Use **New run**
 after acceptance or Stop, or **Copy roster** for a separate team. Protect the portable data

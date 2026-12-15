@@ -13,7 +13,7 @@ from .team_store import ID, digest, uid, valid_id
 from .workspace_store import space, version
 
 MAX = 16 * 1024 * 1024
-SECTIONS = ("roster", "brief", "memory", "history", "snapshots", "artifacts")
+SECTIONS = ("roster", "brief", "memory", "skills", "history", "snapshots", "artifacts")
 
 
 def subset(value, keys):
@@ -37,7 +37,7 @@ def verify(raw):
     sections = value["sections"]
     require(type(value["name"]) is str and type(sections) is dict and sections and sections.keys() <= set(SECTIONS),
             "archiveInvalid")
-    for key in ("roster", "memory", "snapshots", "artifacts"):
+    for key in ("roster", "memory", "skills", "snapshots", "artifacts"):
         items = sections.get(key, [])
         require(type(items) is list and all(type(i) is dict for i in items), "archiveInvalid")
     for key in ("brief", "history"):
@@ -58,7 +58,7 @@ def verify(raw):
         require(all("\0" not in text for text in item["files"].values()), "archiveInvalid")
     require(all((copy, "V1") in seen for copy, _ in seen), "archiveInvalid")
     for item in sections.get("artifacts", []):
-        team_protocol.fields(item, "id workspace snapshot sha256 data")
+        team_protocol.fields(item, "id workspace snapshot sha256 data", "provenance")
         key = valid_id(item["id"])
         ref = valid_id(item["workspace"]), version(item["snapshot"])
         require(key not in archives and ("snapshots" not in sections or ref in seen), "archiveInvalid")
@@ -68,23 +68,73 @@ def verify(raw):
     return value
 
 
-def capture(ws, data):
+def checkpoint_parts(team, run, parts):
+    """Split large local milestones into independently verifiable portable records."""
+    header = dict(format=1, team=team["id"], run=run["id"], name=team["name"], revision=team["revision"])
+
+    def part(sections):
+        raw = pack(dict(header, sections=sections))
+        verify(raw)
+        return dict(content=raw, size=len(raw.encode()), fingerprint=files.fingerprint(raw.encode()))
+
+    # Preserve the usual single-file archive whenever it fits.
+    if len(team_protocol.encode(parts).encode()) < MAX - 1024:
+        return part(parts)
+    records = []
+    primary = subset(parts, "roster brief skills memory")
+    if primary:
+        records.append(part(primary))
+    for name, value in parts.get("history", {}).items():
+        if isinstance(value, list):
+            block, size = [], 0
+            for row in value:
+                length = len(team_protocol.encode(row).encode()) + 1
+                if size + length > MAX - 1024 and block:
+                    records.append(part(dict(history={name: block})))
+                    block, size = [], 0
+                block.append(row)
+                size += length
+            if block:
+                records.append(part(dict(history={name: block})))
+        elif value:
+            records.append(part(dict(history={name: value})))
+    bases = {s["id"]: s for s in parts.get("snapshots", []) if s["version"] == "V1"}
+    with_changes = set()
+    for snapshot in parts.get("snapshots", []):
+        if snapshot["version"] != "V1":
+            records.append(part(dict(snapshots=[bases[snapshot["id"]], snapshot])))
+            with_changes.add(snapshot["id"])
+    for key in bases.keys() - with_changes:
+        records.append(part(dict(snapshots=[bases[key]])))
+    for artifact in parts.get("artifacts", []):
+        records.append(part(dict(artifacts=[artifact])))
+    require(records, "wsSize")
+    return dict(records[0], more=records[1:])
+
+
+def capture(ws, data, *, milestone=False):
     team_protocol.fields(data, "id revision run sections")
     chosen = data["sections"]
     require(type(chosen) is list and chosen and set(chosen) <= set(SECTIONS), "teamDecision")
     team = ws.teams.store.load(data["id"])
     run = next((r for r in team["runs"] if r["id"] == data["run"]), None)
-    require(run and number(data["revision"]) and team["revision"] == data["revision"] and not run["active"], "teamBusy")
+    from .team_mandate import parallel_writes
+    require(run and number(data["revision"]) and team["revision"] == data["revision"] and not run["active"]
+            and not parallel_writes(run), "teamBusy")
     parts = {}
     if "roster" in chosen:
         parts["roster"] = [subset(s, "id grade parent specialty profile task after") for s in run["seats"].values()]
     if "brief" in chosen:
-        parts["brief"] = subset(run, "objective exclusions language criteria review limits allowance plan agreements requirements")
+        parts["brief"] = subset(run, "objective exclusions language criteria review limits allowance plan agreements requirements categories difficulty")
+        parts["brief"]["settings"] = subset(run.get("mandate", {}), "staffing planApproval targets grades instructions efforts resources")
+    if "skills" in chosen:
+        parts["skills"] = [subset(item, "name version purpose instructions tools inputs bindings digest")
+                           for item in run.get("library", {}).values() if not item["revoked"]]
     if "memory" in chosen:
         parts["memory"] = [m for m in run.get("memory", []) if not m.get("deleted") and
                            (not m.get("expires") or m["expires"] > time.time())]
     if "history" in chosen:
-        parts["history"] = subset(run, "submissions findings resolutions review_history meetings objections decisions")
+        parts["history"] = subset(run, "submissions findings resolutions review_history meetings objections decisions operations disputes qualityHistory")
         parts["history"]["attempts"] = [subset(a, "id seat mode started finished status provider model usage version reply")
                                        for a in run["attempts"]]
     if "snapshots" in chosen or "artifacts" in chosen:
@@ -93,29 +143,44 @@ def capture(ws, data):
                 parts[section] = []
         root = ws.store.root
         captured = set()
-        for folder in safeio.directory(root, root=ws.store.home).iterdir() if root.exists() else ():
+        required = set(run.get("copies", [])) | {s["workspace"] for s in run["sources"] if "workspace" in s}
+        required.update(x["workspace"] for x in run.get("operations", []) if x.get("status") != "admitted")
+        for folder in sorted(safeio.directory(root, root=ws.store.home).iterdir()) if root.exists() else ():
             if not ID.fullmatch(folder.name):
                 continue
             with ws.store.lock(folder.name):
-                copy = ws.store.load(folder.name)
+                try:
+                    copy = ws.store.load(folder.name)
+                except (KeyError, OSError, TypeError, ValueError):
+                    require(folder.name not in required, "wsIntegrity")
+                    continue
                 binding = copy["binding"]
                 if binding.get("team") != team["id"] or binding["run"] != run["id"]:
                     continue
                 require(not copy["pending"] and copy["status"] not in ("creating", "quarantined"), "wsPending")
                 captured.add(copy["id"])
                 if "snapshots" in parts:
+                    selected = {"V1", copy["current"]}
+                    selected.update(a["snapshot"] for a in copy["artifacts"])
+                    if copy["id"] in run.get("candidatesByCopy", {}):
+                        selected.add(run["candidatesByCopy"][copy["id"]]["snapshot"])
                     for label in copy["versions"]:
+                        if milestone and label not in selected:
+                            continue
                         value = files.contents(ws.store.snapshot(copy, label))
                         parts["snapshots"].append(dict(id=copy["id"], version=label, files=value, digest=digest(value)))
-                        require(len(team_protocol.encode(parts).encode()) <= MAX, "wsSize")
+                        require(milestone or len(team_protocol.encode(parts).encode()) <= MAX, "wsSize")
                 if "artifacts" in parts:
                     for item in copy["artifacts"]:
                         raw = jobs.read(folder, item)
+                        provenance = subset(item, "actor created profile name purpose version size parameters evidence accepted decisions")
                         parts["artifacts"].append(dict(subset(item, "id workspace snapshot sha256"),
-                                                       data=base64.b64encode(raw).decode("ascii")))
-                        require(len(team_protocol.encode(parts).encode()) <= MAX, "wsSize")
-        require(all(s["workspace"] in captured for s in run["sources"] if "workspace" in s), "wsIntegrity")
+                                                       provenance=provenance, data=base64.b64encode(raw).decode("ascii")))
+                        require(milestone or len(team_protocol.encode(parts).encode()) <= MAX, "wsSize")
+        require(required <= captured, "wsIntegrity")
     require(ws.teams.store.load(team["id"])["revision"] == team["revision"], "teamStale")
+    if milestone:
+        return checkpoint_parts(team, run, parts)
     raw = pack(dict(format=1, team=team["id"], run=run["id"], name=team["name"],
                     revision=team["revision"], sections=parts))
     verify(raw)
@@ -139,6 +204,13 @@ def save(ws, data, *, imported=False):
     require(files.fingerprint(raw.encode()) == data["fingerprint"], "archiveInvalid")
     key = uid()
     target = path(ws, key)
+    if imported:
+        if ws.teams.store.path(value["team"]).exists():
+            active = ws.teams.store.load(value["team"])
+            removed = {m["version"] for r in active["runs"] for m in r.get("memory", []) if m.get("deleted")}
+            require(all(m.get("version") not in removed for m in value["sections"].get("memory", [])),
+                    "memoryStale")
+        require(not (target.parent / (digest(value) + ".deleted")).exists(), "teamRetained")
     space(target.parent, len(raw.encode()))
     # Imported records are never placed in the scheduler namespace. Even a forged
     # manifest cannot choose a local path, enable a profile or create a live session.

@@ -33,7 +33,10 @@ function localReport(state) {
   const lines = [state.name, run.id, tt(run.status), '', tt('objective'), run.objective,
     tt('exclusions'), run.exclusions || '—', '', tt('checklist')];
   for (const [id, criterion] of Object.entries(run.criteria)) {
+    const proof=state.coverage?.[id];
     lines.push(id + ' · ' + criterion, run.submissions.S1?.evidence[id] || tt('unverified'));
+    if(proof)lines.push(Object.keys(proof.assignments).join(', ')+' · '+(proof.source||run.id),
+      proof.reason?tt(proof.reason):'');
   }
   lines.push('', tt('report'), run.submissions.S1?.report || tt('unfinished'));
   if (delivery) {
@@ -54,6 +57,13 @@ function localReport(state) {
   for (const [seat, mode] of state.ready) lines.push(seat + ' · ' + tt(mode));
   for (const item of run.objections.filter(x => !x.resolution)) lines.push(item.seat + ' · ' + tt('objection'));
   if (state.ownerVote) lines.push(tt('vote'));
+  if(state.resources)lines.push(tt('policyCapacity'),JSON.stringify(state.resources));
+  if(run.selection)lines.push(tt('selected'),run.selection.key,run.selection.version);
+  for(const entry of (run.sources||[]).filter(x=>x.workspace)) lines.push(tt('workspace'),entry.workspace,entry.version);
+  for(const x of Object.values(run.candidatesByCopy||{}))
+    for(const a of x.artifacts||[])lines.push(a.snapshot+' · '+a.sha256);
+  for(const id of [...(run.frozen||[]),...Object.values(run.holds||{}).flat()])lines.push(tt('hold')+' · '+id);
+  for(const [seat,x] of Object.entries(run.signals||{}))lines.push(seat+' · '+tt(x.reason));
   if (delivery?.ready && !delivery.accepted && run.status !== 'stopped') lines.push(tt('accept'));
   return lines.join('\n');
 }
@@ -68,12 +78,17 @@ function downloadTeamReport(state) {
 
 function teamCard(card) {
   const cli = card.transport === 'cli';
-  const lines = [card.model, card.transport, card.platform, card.installed].filter(Boolean).join(' · ');
+  const proofLabel = evidence=>tt('toolProtocol')+' · '+tt('proof_'+evidence.protocol)+
+    (evidence.checked?' · '+new Date(evidence.checked*1000).toLocaleString(LANG):'');
+  const proof=card.proof&&teamText(proofLabel(card.proof));
+  const lines = [card.model, card.effort, card.transport, card.platform, card.installed].filter(Boolean).join(' · ');
   return h('section', {class:'team-connection'},
     teamRow(h('strong', {}, card.name), h('span', {class:'badge'}, tt(card.status))),
     h('div', {}, lines),
     card.destination && h('div', {class:'team-path', dir:'ltr'}, card.destination),
     cli ? h('div', {class:'muted'}, tt('noCli')) : h('div', {class:'muted'}, tt('neutral')),
+    !cli && card.proof && teamRow(proof,
+      teamBtn(tt('probe'),()=>teamProbe({profile:card.id},value=>{card.proof=value;proof.textContent=proofLabel(value);}), 'small')),
     !cli && card.rule && h('div', {}, apiScope(card.rule)),
     !cli && card.transport !== 'demo' && h('small', {class:'muted'}, tt('resultUnknown')),
     card.evidence && h('small', {}, tt('verifiedReply') + ' · ' + new Date(card.evidence * 1000).toLocaleString(LANG)),
@@ -98,6 +113,7 @@ function teamRoster(box, members, profiles, fixed) {
       const grade = teamSelect((index ? [...grades.slice(1),'auditor','expert'] : ['architect']).map(g => [g,tt(g)]), seat.grade);
       const parent = teamSelect(parentOptions, seat.parent);
       const opts = profiles.map(p => [p.id, p.name + ' · ' + p.model]);
+      if (!seat.profile) opts.unshift(['',tt('chooseProfile')]);
       if (seat.profile && !profiles.some(p => p.id === seat.profile)) opts.unshift([seat.profile,tt('unavailable')]);
       const profile = teamSelect(opts, seat.profile);
       seat.profile = profile.value;
@@ -196,7 +212,14 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
     sources.reset(project.value);
     renderPanel(true);
   };
-  const priorReview = prior?.run.review;
+  const priorReview = prior?.run?.review;
+  if(prior?.imported){
+    name.value=prior.name;
+    objective.value=prior.objective;
+    exclusions.value=prior.exclusions;
+    criteria.value=prior.criteria.join('\n');
+  }
+  const policy=policyEditor(profiles,{},true);
   const level = teamSelect([0,1,2,3,4].map(n => [String(n), tt(n ? 'level'+n : 'optional')]), String(priorReview?.level || 0));
   const rule = teamSelect(['majority','unanimous','fixed','arbitration'].map(k => [k,tt(k)]), priorReview?.rule || 'majority');
   const threshold = h('input', {type:'number', min:1, value:priorReview?.threshold || 1});
@@ -221,7 +244,7 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
   const updateProfiles = teamBtn(tt('reloadProfiles'), async () => {
     const updated = await teamApi('catalog?project=' + encodeURIComponent(project.value));
     profiles.splice(0, profiles.length, ...updated.connections.filter(p => p.transport !== 'cli'));
-    for (const member of members) if (!member.profile && profiles.length) member.profile = profiles[0].id;
+    if(!prior)for (const member of members) if (!member.profile && profiles.length) member.profile = profiles[0].id;
     teamRoster(seats, members, profiles, reuse);
     missing.hidden = !!profiles.length;
     send.disabled = !profiles.length;
@@ -230,7 +253,7 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
     h('div', {class:'api-grid'}, teamLabel(tt('name'),name),teamLabel(tt('project'),project)),
     teamLabel(tt('objective'),objective), teamLabel(tt('criteria'),criteria),
     teamDetail(tt('advanced'),teamLabel(tt('exclusions'),exclusions), fileBox),
-    teamRow(h('h3', {}, tt('roster')),updateProfiles), seats, missing,
+    teamRow(h('h3', {}, tt('roster')),updateProfiles), seats, missing,policy.box,
     h('div', {class:'api-grid'}, teamLabel(tt('review'),level),teamLabel(tt('rule'),rule),thresholdLabel),
     reviewHint, teamRow(teamLabel(tt('max'),allowance), h('label', {class:'toggle'}, unlimited,tt('unlimited'))),
     issue,teamRow(send, teamBtn(t('cancel'), () => renderTeams(), 'ghost')));
@@ -245,6 +268,7 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
           review:{level:+level.value, rule:rule.value, threshold:rule.value === 'fixed' ? +threshold.value : null},
           language:LANG === 'ru' ? 'ru' : 'en'}};
       if (reuse) Object.assign(data, {team:prior.id, revision:prior.revision});
+      policy.apply(data);
       if (!data.brief.review.level && members.some(m => m.grade === 'auditor')) data.brief.review.rule = 'advisory';
       const result = await teamApi('preflight', data);
       if (!root.isConnected) return;
@@ -253,6 +277,9 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
         teamText(data.brief.objective), teamText(data.brief.criteria.join('\n')),
         h('strong', {}, tt('minimum') + ' · ' + result.minimum),
         teamDetail(tt('forecastStart'),teamForecast(result.forecast)),
+        !!result.uncovered?.length && teamNote(tt('uncovered')+' · '+result.uncovered.join(', '),true),
+        result.mandate && teamDetail(tt('policyCurrent'),wsJSON(result.mandate),wsJSON(result.jobs)),
+        result.baseline && teamDetail(tt('wsBase'),wsJSON(result.baseline)),
         data.brief.review.rule === 'advisory' && teamNote(tt('advisory')),
         data.brief.allowance != null && result.minimum > data.brief.allowance && teamNote(tt('plannedPause'),true),
         result.cards.map((card,i) => h('div', {}, h('strong',{},'S' + (i+1) + ' · ' + tt(members[i].grade)), teamCard(card))),
@@ -277,8 +304,8 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
   (reuse ? objective : name).focus();
 }
 
-async function teamPreview(state, seat, mode, refresh) {
-  const data = await teamApi('preview', {id:state.id,revision:state.revision,seat,mode});
+async function teamPreview(state, seat, mode, refresh, note) {
+  const data = await teamApi('preview', {id:state.id,revision:state.revision,seat,mode,note});
   if (S.route.id !== state.id) return;
   const error = h('div', {class:'error', role:'alert'});
   modal(tt('exact') + ' · ' + seat, h('div', {class:'api-editor'}, teamCard({...data.card,evidence:data.evidence}),
@@ -293,6 +320,7 @@ async function teamPreview(state, seat, mode, refresh) {
   }]);
 }
 
+const collapsedTeams=new Set();
 function teamWorkspace(root, catalog, state, refresh, setup) {
   const {run, usage, delivery} = state;
   const closed = ['accepted','stopped'].includes(run.status);
@@ -349,11 +377,17 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
     run.exclusions && teamText(tt('exclusions') + ' · ' + run.exclusions),
     h('div', {}, h('strong', {}, tt('checklist')), Object.entries(run.criteria).map(([k,v]) => teamText(k + ' · ' + v))),
     run.sources.map(teamSource),
+    ...Object.entries(run.skipped||{}).map(([key,reason])=>teamNote(key+' · '+tt('skipped')+' · '+tt(reason),true)),
     !!run.initialIssues?.length && teamDetail(tt('launchIssues'),
       run.initialIssues.map(x => teamNote(x.seat + ' · ' + tt(x.reason),true))),
     run.plan && teamDetail(tt('plan'),teamText(run.plan)));
   const directory = h('section', {class:'card form'}, h('h3', {}, tt('roster')));
-  const canEdit = state.current && state.controls && !closed && !state.recovery && !run.active;
+  const canEdit = state.current && state.controls && !closed && !state.recovery && !run.active && !state.writing.length;
+  if (run.pauseReason && run.status==='paused')commands.append(teamNote(tt(run.pauseReason),true));
+  if (state.writing.length) commands.append(teamNote(tt('workspace')+' · '+state.writing.join(', ')));
+  if (run.recoveryCheck) brief.append(teamDetail(tt('recover'),wsJSON(run.recoveryCheck)));
+  if (run.checkpoints?.length) brief.append(teamDetail(tt('archiveTitle'),wsJSON(run.checkpoints)));
+  if (canEdit) directory.append(governance(state,catalog,refresh));
   if (canEdit || (closed && run.memory?.length))
     directory.append(teamBtn(tt('memoryTitle'),()=>teamMemory(state,refresh),'small'));
   if (canEdit) {
@@ -362,7 +396,36 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
     directory.append(teamRow(...['staff','requirements','limits'].map(k=>
       teamBtn(tt('edit_'+k),()=>teamAmend(state,catalog,refresh,k),'small'))));
   }
-  const members = Object.values(run.seats);
+  const members=[];
+  const ordered=parent=>{
+    for(const seat of Object.values(run.seats).filter(x=>x.parent===parent)){
+      members.push(seat);
+      ordered(seat.id);
+    }
+  };
+  ordered('owner');
+  const tree=new Map();
+  const dependents=key=>members.filter(s=>s.parent===key);
+  const links=s=>[...new Set([...dependents(s.id).map(child=>child.id),...(s.after||[])])];
+  const visibleRows=()=>{
+    const visible=new Set(['owner']);
+    for(const seat of members){
+      const collapsed=collapsedTeams.has(run.id+seat.id);
+      const {card,fold}=tree.get(seat.id);
+      card.hidden=!visible.has(seat.parent);
+      if(!collapsed&&!card.hidden)visible.add(seat.id);
+      if(fold){
+        fold.setAttribute('aria-expanded',String(!collapsed));
+        fold.textContent=(collapsed?'▸ ':'▾ ')+tt('reportsTo')+' · '+dependents(seat.id).length;
+      }
+    }
+  };
+  const expandAll=()=>{for(const s of members)collapsedTeams.delete(run.id+s.id);visibleRows();};
+  if(members.length>1)directory.append(teamRow(teamBtn(tt('allSeats'),expandAll,'small'),teamDetail(tt('dependencyView'),
+    members.map(s=>teamText(s.id+' · '+s.task+'\n'+tt('after')+' · '+(links(s).join(', ')||'—'))))));
+  let moving=null;
+  const grades=['architect','senior','middle','junior'];
+  if(canEdit && members.length>2)directory.append(teamNote(tt('moveSeatHint')));
   for (const seat of members) {
     const key = seat.id;
     const pair = state.ready.find(([id]) => id === key);
@@ -370,6 +433,11 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
     const item = run.submissions[key];
     const profile = catalog.connections.find(c => c.id === seat.profile);
     const actions = teamRow();
+    if(run.status==='accepted' && item && !['expert','auditor'].includes(seat.grade)){
+      const count=teamNumber(run.defects?.[key]??0,10000000,0);
+      actions.append(teamBtn(tt('outcome')+' · '+(run.defects?.[key]??'—'),()=>ownerIntent(state,refresh,tt('outcome'),'outcome',
+        ()=>({seat:key,count:teamInt(count)}),[teamLabel(tt('outcomeCount'),count)]),'small'));
+    }
     if (canEdit) {
       actions.append(teamBtn(tt('edit_hold'),()=>teamAmend(state,catalog,refresh,'hold',seat),'small'));
       if (!['expert','auditor'].includes(seat.grade))
@@ -377,9 +445,11 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
     }
     if (run.project && !['expert','auditor'].includes(seat.grade))
       actions.append(workspaceButton({team:state.id,run:run.id,seat:key},()=>refresh(),
-        !!(pair && ['report','contribute'].includes(pair[1]) && run.status==='ready' && !run.active)));
+        !!((run.takeovers?.[key] || pair && ['report','contribute'].includes(pair[1])) &&
+          state.controls && run.status==='ready' && !run.active)));
     const held = run.objections.filter(x => !x.resolution && x.seat === key);
-    const status = frozen ? 'frozen' : held.length ? 'objection' : item ? 'submitted' : pair ? 'ready' : '';
+    const status = frozen ? 'frozen' : held.length ? 'objection' : item ? 'submitted' :
+      run.attempts.some(a=>a.seat===key&&a.status==='active')?'active':pair?'ready':'unfinished';
     if (state.controls && !closed && !state.recovery) {
       if (pair && !run.active && run.status === 'ready') actions.append(teamBtn(tt('preview') + ' · ' + tt(pair[1]),
         () => teamPreview(state, key, pair[1], refresh), 'primary small'));
@@ -395,9 +465,17 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
         () => control(frozen ? 'release' : 'freeze',{seat:key}), 'small ghost'));
     }
     const parent = seat.parent === 'owner' ? tt('owner') : seat.parent;
-    directory.append(h('section', {class:'team-seat'},
+    const fold=dependents(key).length?teamBtn('',()=>{
+      const k=run.id+key;
+      if(collapsedTeams.has(k))collapsedTeams.delete(k);else collapsedTeams.add(k);
+      visibleRows();
+    },'small ghost'):null;
+    const spent=state.analytics.groups.member[key];
+    const card=h('section', {class:'team-seat',id:'team-seat-'+key},
       teamRow(h('bdi', {class:'badge'},key), h('b', {}, tt(seat.grade)), '← ' + parent,
-        status && h('span', {class:'badge'},tt(status))),
+        status && h('span', {class:'badge'},tt(status)),fold),
+      spent && teamText(tt('usage')+' · '+spent.calls+' · '+tt('cost')+' · '+teamCost(spent.unpriced?null:spent.cost)),
+      run.mandate?.efforts?.[seat.profile] && teamText(tt('by_effort')+' · '+run.mandate.efforts[seat.profile]),
       h('div', {class:'muted'}, [profile?.name || tt('unavailable'),profile?.model,seat.specialty].filter(Boolean).join(' · ')),
       seat.task && teamText(seat.task),
       seat.after?.length && teamText(tt('after')+' · '+seat.after.join(', ')),
@@ -410,7 +488,35 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
       held.map(o => h('div', {class:'notice warn'},o.private && h('strong',{},tt('private')),
         ['conflict','impact','evidence','alternative'].map(k => teamText(tt(k) + ' · ' + o[k])),
         state.controls && !closed && !run.active && decision(tt('resolve'),'resolve',{key:o.id}))),
-      actions));
+      actions,state.current && state.controls && !closed && seatIntents(state,seat,refresh));
+    let depth=0, head=seat.parent;
+    while(head!=='owner' && run.seats[head]){depth++;head=run.seats[head].parent;}
+    card.style.marginInlineStart='min('+(depth*1.25)+'rem,'+(depth*3)+'%)';
+    if(canEdit && grades.includes(seat.grade)){
+      const handle=card.querySelector('bdi');
+      if(key!=='S1'){
+        handle.draggable=true;
+        handle.title=tt('moveSeatHint');
+        handle.ondragstart=e=>{moving=seat;e.dataTransfer.setData('text/plain',key);e.dataTransfer.effectAllowed='move';};
+        handle.ondragend=()=>{moving=null;directory.querySelectorAll('.team-drop').forEach(x=>x.classList.remove('team-drop'));};
+      }
+      const allowed=()=>moving && moving.parent!==key && grades.indexOf(moving.grade)>grades.indexOf(seat.grade);
+      card.ondragover=e=>{if(allowed()){e.preventDefault();card.classList.add('team-drop');}};
+      card.ondragleave=()=>card.classList.remove('team-drop');
+      card.ondrop=e=>{
+        if(!allowed())return;
+        e.preventDefault();
+        card.classList.remove('team-drop');
+        teamAmend(state,catalog,refresh,'staff',{...moving,parent:key});
+      };
+    }
+    tree.set(key,{card,fold});
+    directory.append(card);
+  }
+  visibleRows();
+  for(const old of (run.retired||[]).filter(s=>!run.seats[s.id]&&grades.includes(s.grade))){
+    directory.append(teamDetail(old.id+' · '+tt('retire'),teamText(old.task),run.project &&
+      workspaceButton({team:state.id,run:run.id,seat:old.id},()=>refresh(),false)));
   }
   const deliverySeats = members.filter(s => !['expert','auditor'].includes(s.grade));
   const meetings = run.meetings || [];
@@ -453,11 +559,11 @@ function teamWorkspace(root, catalog, state, refresh, setup) {
   if (delivery) {
     const version = delivery.version;
     const result = run.submissions.S1;
-    const can = state.controls && !closed && !run.active;
+    const can = state.controls && !closed && !run.active && !state.writing.length;
     report.append(h('h3', {}, tt('report') + ' · ' + version.slice(0,8)),teamText(result.report),
       teamBtn(t('copy'), () => copyText(result.report), 'small'),
       h('b', {}, tt('evidence')), ...Object.entries(result.evidence).map(([k,v]) => teamText(k + ' · ' + (v || '—'))),
-      teamRow(h('b', {}, tt('review')), tt(delivery.review)));
+      teamDetail(tt('coverage'),wsJSON(state.coverage)),teamRow(h('b', {}, tt('review')), tt(delivery.review)));
     if (delivery.missing.length) report.append(teamNote(tt('missing') + ' · ' + delivery.missing.join(', '),true));
     for (const id of delivery.holds) {
       const finding = run.findings.find(f => f.id === id);
@@ -538,7 +644,7 @@ async function renderTeams() {
         renderPanel();
         revision = state.revision;
         controller = state.controls;
-        busy = !!state.run.active;
+        busy = !!state.run.active || !!state.writing.length;
         const position = root.parentElement.scrollTop;
         teamWorkspace(root,catalog,state,() => refresh(),reuse => {
           editing = true;
@@ -547,7 +653,7 @@ async function renderTeams() {
         });
         root.parentElement.scrollTop = position;
       }
-      if (state.current && !state.recovery && (state.run.active || !['accepted','stopped'].includes(state.run.status)))
+      if (state.current && !state.recovery && (busy || !['accepted','stopped'].includes(state.run.status)))
         timer = setTimeout(pollState, busy ? 700 : 4000);
     };
     await refresh();

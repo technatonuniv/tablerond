@@ -22,6 +22,14 @@ def check_team(request, pid, chat, project):
         brief=dict(objective="Check the packaged application", exclusions="", criteria=["Return a report"],
                    assignments=[""], files=[], allowance=1, language="en",
                    review=dict(level=0, rule="majority", threshold=None)))
+    sample["mandate"] = dict(staffing="supervised", targets={"S1": ["C1"]}, resources=dict(caps={"calls": 1}))
+    probe = dict(profile="demo-local")
+    for step in ("request", "result", "correct"):
+        preview = api("team/probe-preview", probe)
+        assert preview["step"] == step
+        proof = api("team/probe", dict(token=preview["token"]))
+        probe = dict(next=proof.get("next"))
+    assert proof["evidence"]["protocol"] == "verified"
     plan = api("team/preflight", sample)
     ident = api("team/launch", dict(token=plan["token"]))["id"]
     route = "team/view?id=" + ident
@@ -37,7 +45,13 @@ def check_team(request, pid, chat, project):
     assert view["delivery"]["ready"] and view["usage"]["calls"] == 1
     api("team/control", dict(id=ident, run=view["run"]["id"], revision=view["revision"], action="accept",
                              version=view["delivery"]["version"]))
-    assert api(route)["run"]["status"] == "accepted"
+    view = api(route)
+    assert view["run"]["status"] == "accepted" and view["run"]["checkpoints"]
+    assert view["coverage"]["C1"]["attempts"]["S1"]
+    intent = api("team/intent-preview", dict(id=ident, run=view["run"]["id"], revision=view["revision"],
+                                          action="outcome", reason="Manually verified", seat="S1", count=0))
+    api("team/intent", dict(token=intent["token"]))
+    assert api(route)["run"]["defects"] == {"S1": 0}
     api("defaults", dict(work_mode=True))
     plan = api("workspace/preflight", dict(binding=dict(chat=chat), paths=["example.txt"], write=["example.txt"],
                                            tools=["create_file", "build"], tests=[]))
@@ -51,6 +65,9 @@ def check_team(request, pid, chat, project):
     assert api("workspace/decide", dict(token=review["token"]))["status"] == "dropped"
     artifact = request("/api/workspace/artifact?id=" + ref["id"] + "&artifact=" + result["result"]["artifact"])
     assert artifact.startswith(b"PK") and not (project / "example.txt").exists()
+    view = api("workspace/view?id=" + ref["id"])
+    inspection = api("workspace/inspect", dict(id=ref["id"], revision=view["revision"], artifact=result["result"]["artifact"]))
+    assert "example.txt" in inspection["files"] and not inspection["item"]["accepted"]
 
 
 def check(executable, version, root, *, discovery=False):
@@ -131,7 +148,8 @@ def check(executable, version, root, *, discovery=False):
             assert guide.count("\n## ") == 10 and "ZIP" in guide
             assert json.loads(request("/api/locale?lang=" + code))["ui"]["desktopOpen"]
         for file in ("app.js", "session.js", "providers.js", "guide.js", "features.js", "app.css", "icon.svg",
-                     "teams.js", "team-controls.js", "team-insights.js", "team-records.js", "updates.js", "workspaces.js"):
+                     "teams.js", "team-controls.js", "team-insights.js", "team-records.js", "team-governance.js",
+                     "updates.js", "workspaces.js"):
             assert request("/" + file)
         pid = json.loads(request("/api/projects/add", {"path": str(project)}))["project"]["id"]
         cid = json.loads(request("/api/chats/new", dict(project=pid, topic="Demo", mode="ask",

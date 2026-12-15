@@ -15,6 +15,9 @@ def _git(root, *args, data=b"", index=None):
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", GIT_NO_LAZY_FETCH="1",
                GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    if args == ("config", "--default", "false", "--get", "core.autocrlf"):
+        # Read the checkout convention only. Global helpers remain disabled for every file operation.
+        del env["GIT_CONFIG_NOSYSTEM"], env["GIT_CONFIG_GLOBAL"]
     if index:
         env["GIT_INDEX_FILE"] = str(index)
     try:
@@ -83,8 +86,12 @@ def checkout_endings(project, original, current):
         if "\r" in base or "\n" not in base or base.replace("\n", "\r\n") != current[path]["text"]:
             continue
         meta = _git(project, "ls-files", "--eol", "-z", "--", path)
-        if meta.partition(b"\t")[0].split()[:2] == [b"i/lf", b"w/crlf"]:
-            result.append(path)
+        eol = meta.partition(b"\t")[0]
+        if eol.split()[:2] == [b"i/lf", b"w/crlf"]:
+            auto = _git(project, "config", "--default", "false", "--get", "core.autocrlf").strip().lower()
+            if b"eol=crlf" in eol or (auto in (b"true", b"on", b"1", b"yes") and
+                                    b"eol=lf" not in eol and b"-text" not in eol):
+                result.append(path)
     return sorted(result)
 
 

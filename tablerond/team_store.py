@@ -33,8 +33,8 @@ def valid_id(key):
     return key
 
 
-def record(team, action, actor="owner", **details):
-    run = team["runs"][-1]
+def record(team, action, actor="owner", *, subject=None, **details):
+    run = subject if subject is not None else team["runs"][-1]
     run["events"].append(dict(id=uid(), time=int(time.time()), actor=actor, action=action,
                               previous=team["revision"], **details))
     team["revision"] += 1
@@ -67,6 +67,13 @@ class Store:
         return data
 
     def save(self, data, *, create=False, reserve=False):
+        # Expired content is hidden immediately. Scrub it on the next authorized write,
+        # retaining the decision's scope until the owner resolves it.
+        now = int(time.time())
+        for run in data["runs"]:
+            for note in run.get("memory", []):
+                if note.get("expires") and note["expires"] <= now:
+                    note.update(text="", evidence="", conditions="", expired=True)
         encoded = json.dumps(dict(data, checksum=digest(data)), ensure_ascii=False,
                              separators=(",", ":"), allow_nan=False).encode()
         # Leave room for the pending response and recovery records before spending any quota.

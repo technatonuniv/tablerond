@@ -13,6 +13,7 @@ from .team_store import digest
 def comparable(run):
     """Match the actual work, inputs and review conditions before pooling outcomes."""
     return digest([run["scope"], run["objective"], run["exclusions"], run["criteria"], run["review"],
+                   run.get("difficulty"), run.get("categories"), run.get("mandate", {}).get("efforts", {}),
                    [s["version"] for s in run["sources"]],
                    [[s["grade"], s["task"], s["signature"], s.get("after", []), s["parent"]]
                     for s in run["seats"].values()]])
@@ -22,7 +23,7 @@ def purpose(attempt):
     if attempt["status"] in ("failed", "interrupted"):
         return "failed"
     return {"plan": "planning", "meeting": "planning", "audit": "review", "advise": "review",
-            "arbitrate": "review", "recheck": "correction", "report": "report"}.get(attempt.get("mode"), "implementation")
+            "arbitrate": "review", "recheck": "correction", "report": "report", "manage": "planning", "question": "consultation"}.get(attempt.get("mode"), "implementation")
 
 
 def metrics(attempts):
@@ -38,7 +39,8 @@ def metrics(attempts):
         unknown += int(usage.get("tokens") is None)
         unpriced += int(usage.get("estimated") is None)
         if "finished" in row and "started" in row:
-            start, end = row["started"], row["finished"]
+            start = row["started"]
+            end = start + row["duration"] if "duration" in row else row["finished"]
             elapsed += max(0, end - start)
             intervals.append((start, end))
         else:
@@ -103,6 +105,7 @@ def forecast(run, prior=()):
 
 
 def report(team, run):
+    from .team_learning import alternatives
     groups = {k: defaultdict(list) for k in ("member", "branch", "model", "effort", "purpose")}
     people = {s["id"]: s for s in run.get("retired", [])}
     people.update(run["seats"])
@@ -112,9 +115,10 @@ def report(team, run):
         while parent in people and people[parent]["parent"] not in ("owner", "S1"):
             parent = people[parent]["parent"]
         groups["member"][seat].append(row)
-        groups["branch"][parent].append(row)
+        branch = row.get("branch")
+        groups["branch"][branch[-2] if branch and len(branch) > 1 else parent].append(row)
         groups["model"][row.get("provider", "?") + " / " + row.get("model", "?")].append(row)
-        groups["effort"][row.get("effort", "unknown")].append(row)
+        groups["effort"][row.get("effort", "unknown") or "default"].append(row)
         groups["purpose"][purpose(row)].append(row)
     summary = {k: {name: metrics(items) for name, items in rows.items()} for k, rows in groups.items()}
     prior = team["runs"][:team["runs"].index(run)]
@@ -131,22 +135,28 @@ def report(team, run):
     inbox = Counter("decision" for o in run["objections"] if not o.get("resolution"))
     inbox["critical"] += len(reports.open_findings(run))
     inbox["decision"] += int(bool(reports.candidate(run)) and run["status"] not in reports.FINAL)
+    inbox["decision"] += sum(row["outcome"]["status"] == "needsOwner" for row in run.get("receipts", {}).values())
+    inbox["decision"] += int(bool(run["plan"] and run.get("mandate", {}).get("planApproval") and not run.get("planConfirmed")))
+    inbox["critical"] += len(run.get("signals", {}))
     inbox["important"] += int(run["status"] == "paused")
     inbox["routine"] += len(reports.ready(run))
     inbox["info"] += len(run["events"])
-    return dict(actual=history(run), initial=run.get("forecast"), latest=now, groups=summary,
+    return dict(actual=history(run), initial=run.get("forecast"), latest=now, groups=summary, alternatives=alternatives(team, run),
                 recommendations=suggestions, inbox=dict(inbox))
 
 
 def optimize(run, queue):
     """Only reorder eligible peers with observed durations. Never infer identity or alter staffing."""
+    from .team_learning import workload
     durations = defaultdict(list)
     for row in run["attempts"]:
-        if row.get("status") == "submitted" and row.get("finished"):
-            durations[row["signature"], row["mode"]].append(max(0, row["finished"] - row["started"]))
+        if row.get("status") == "submitted" and row.get("workload") and row.get("duration") is not None:
+            durations[row["signature"], row["workload"], row.get("effort", "")].append(row["duration"])
     prediction = {}
     for seat, mode in queue:
-        sample = durations[run["seats"][seat]["signature"], mode]
+        member = run["seats"][seat]
+        effort = run.get("mandate", {}).get("efforts", {}).get(member["profile"], "")
+        sample = durations[member["signature"], workload(run, seat, mode), effort]
         if len(sample) < 3:
             return queue, {}
         prediction[seat] = statistics.median(sample)

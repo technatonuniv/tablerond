@@ -71,6 +71,10 @@ Meldt Git een probleem? Controleer de werkkopie voordat je het opnieuw probeert.
 
 Open **Teams → New team**. Kies een architect, beschrijf het doel en vul één acceptatiecriterium per regel in. Voeg beoordelaars toe en stel een gezamenlijke limiet voor aanroepen in. Bekijk één aanvraag of keur een beperkte reeks goed. Herhaalde bewerkingen vereisen aparte toestemming. **Forecast and usage** toont het verbruik. De prognose verandert de limiet niet.
 
+Bepaal wie leden mag toevoegen en werk mag delegeren. Geef in de geavanceerde instellingen de toegestane paden en de plaatsen met schrijfrechten op, bijvoorbeeld S1. Stel wijzigingen, tests en het maken van ZIP-bestanden apart in. Gebruik afzonderlijke kopieën voor parallelle taken. Controleer de ontvanger vóór de protocoltest. Elke stap kan één API-aanroep kosten.
+
+Vragen en suggesties laten ingeleverd werk intact. Een opdracht heropent de betrokken taken. U kunt een lid of een hele groep stilzetten. Vergelijk de voorstellen, licht wijzigingen in tests toe en controleer de gekozen versie. Bij acceptatie ontstaat een lokaal herstelpunt, soms in meerdere delen. Registreer bevestigde fouten voor latere vergelijkingen.
+
 Dien de momentopname ter beoordeling in. Het accepteren van het rapport laat het project ongemoeid. Bevestig de overdracht apart. Controleer na het opnieuw starten de onderbroken pogingen. Kies bij **Checkpoints and backups** wat je wilt bewaren. Lokale controlepunten zijn onversleuteld. Bewaar het wachtwoord van de versleutelde back-up apart. Geïmporteerde gegevens blijven in een inactief archief.
 
 Controleer in het deelnemerspaneel handmatig op CLI-updates of schakel de dagelijkse controle in. Tablerond leest openbare versiegegevens. Je bepaalt zelf wat je installeert.

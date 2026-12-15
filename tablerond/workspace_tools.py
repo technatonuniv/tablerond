@@ -60,7 +60,7 @@ def run_job(store, record, snapshot, pending):
             result = jobs.checks(snapshot, record["tests"], record["baseline"])
             record["checks"].append(dict(id=pending["id"], snapshot=record["current"], actor=pending["actor"],
                                          profile=record["profile"], **result))
-            return {k: result[k] for k in ("status", "passed", "failed")} | {
+            return {k: result[k] for k in ("status", "passed", "failed", "reviewRequired")} | {
                 "regressions": [t["id"] for t in result["checks"] if t["regression"]]}
         artifact = jobs.retain(store.folder(record["id"]), record, snapshot, pending["id"], pending["actor"])
         record["artifacts"].append(artifact)

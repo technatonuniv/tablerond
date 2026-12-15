@@ -71,6 +71,10 @@ Si Git signale un problème, examinez la copie de travail avant de réessayer.
 
 Ouvrez **Teams → New team**. Désignez un architecte, décrivez l’objectif et saisissez un critère d’acceptation par ligne. Ajoutez des réviseurs et fixez une limite d’appels commune. Examinez une requête ou autorisez une série limitée. Les modifications répétées demandent une autorisation distincte. **Forecast and usage** affiche la consommation. La prévision ne modifie pas la limite.
 
+Choisissez qui peut ajouter des membres et déléguer des tâches. Dans les réglages avancés, indiquez les chemins autorisés et les postes habilités à écrire, par exemple S1. Réglez séparément les modifications, les tests et la création de ZIP. Utilisez des copies distinctes pour les tâches parallèles. Vérifiez le destinataire avant de tester le protocole. Chaque étape peut consommer un appel à l’API.
+
+Les questions et suggestions préservent le travail remis. Une directive rouvre les tâches concernées. Vous pouvez suspendre un membre ou son groupe. Comparez les propositions, justifiez les modifications des tests et vérifiez la version choisie. L’acceptation crée un point de contrôle local, parfois en plusieurs parties. Consignez les défauts confirmés pour les comparaisons futures.
+
 Soumettez l’instantané à la révision. Accepter le rapport laisse le projet intact. Confirmez le transfert séparément. Après un redémarrage, vérifiez les tentatives interrompues. Dans **Checkpoints and backups**, choisissez les données à conserver. Les points de contrôle locaux sont en clair. Conservez le mot de passe de la sauvegarde chiffrée à part. Les données importées restent dans une archive inactive.
 
 Dans le panneau des participants, recherchez les mises à jour des CLI à la demande ou chaque jour. Tablerond consulte les versions publiques. Vous décidez de l’installation.

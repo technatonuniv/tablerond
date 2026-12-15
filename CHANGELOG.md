@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.10.0 — 2026-12-15
+
+- Apply staffing, delegation and review policies to Team assignments. Add scoped temporary
+  permissions, versioned skills, plan approval, owner questions and directions, and a separate
+  management channel with replay protection.
+- Reserve run and branch budgets before work. Track parallel requests, protected completion
+  reserves, independent writer leases and repeated failures. Compare similar assignments by
+  requested profile and effort. Keep automatic choices inside the approved pool.
+- Support optional native function proposals alongside structured text. Add a three-step
+  protocol check with separate consent for each request. Require complete, unmixed responses.
+- Compare submitted copies and resolve conflicts in a new copy. Record test changes and
+  review coverage, retain verified ZIPs and keep artifact decisions separate from source transfer.
+- Save automatic checkpoints, split large milestones into verified parts, preview archived
+  rosters, record conflicting notes and enforce local deletion decisions on import.
+- Update the English and Russian controls and all 18 offline guides. Extend desktop smoke tests
+  to cover protocol checks, capped dispatch, acceptance, checkpoints and retained artifacts.
+
 ## 0.9.0 — 2026-12-15
 
 - Add working copies for chats and Teams with a shared tool executor, verified Git and directory

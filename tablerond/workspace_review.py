@@ -7,8 +7,9 @@ from . import (safeio, team_connections, team_protocol, team_tools, workspace_fi
                workspace_git as git, workspace_jobs as jobs, workspace_tools as tools)
 from .team_policy import require
 from .team_store import digest, record as event, uid
+from . import team_mandate, team_reports
 
-ACTIONS = ("compare", "apply", "keep", "export", "drop", "submit", "withdraw", "check")
+ACTIONS = ("compare", "apply", "keep", "export", "drop", "submit", "withdraw", "check", "offer", "handback", "verifySuite")
 
 
 def source(record, original, snapshot):
@@ -17,38 +18,59 @@ def source(record, original, snapshot):
     value = dict(workspace=record["id"], snapshot=record["current"], base=record["base"],
                  modes=record["modes"][record["current"]], manifest=files.description(snapshot),
                  before=files.contents(original), after=files.contents(snapshot), tests=record["tests"],
-                 baseline=record["baseline"], result=evidence)
+                 baseline=record["baseline"], result=evidence,
+                 **({"harnessReview": record["harnessReview"]} if record.get("harnessReview", {}).get("version") == digest(snapshot) else {}))
     text = team_protocol.encode(value)
     require(len(text.encode()) <= team_connections.MAX_INPUT // 2, "teamContext")
     return dict(name=record["binding"]["seat"] + " · " + record["current"], category="derived", text=text,
-                workspace=record["id"], version=digest(value))
+                workspace=record["id"], version=digest(value), paths=record["paths"],
+                ownerAuthored=bool(record.get("integration")) or any(e["actor"] == "owner" and
+                    e["before"] != e["after"] for e in record["events"]))
 
 
 def team_state(ws, team, record, action, original, snapshot):
     if not team:
-        require(action not in ("submit", "withdraw"), "teamDecision")
+        require(action not in ("submit", "withdraw", "offer", "handback"), "teamDecision")
         return None
     b = record["binding"]
     run = next(r for r in team["runs"] if r["id"] == b["run"])
     item = next((s for s in run["sources"] if s.get("workspace") == record["id"]), None)
     if action in ("apply", "keep", "export"):
-        require(run["status"] == "accepted" and item == source(record, original, snapshot), "wsAcceptance")
+        expected = source(record, original, snapshot)
+        if item and "ownerAuthored" not in item:
+            expected.pop("ownerAuthored")
+            expected.pop("paths")
+        require(run["status"] == "accepted" and item == expected, "wsAcceptance")
     if action == "drop" and item:
         require(run["status"] in ("accepted", "stopped"), "teamHeld")
-    if action in ("submit", "withdraw"):
+    if action in ("submit", "withdraw", "offer", "handback"):
+        require(not team_mandate.parallel_writes(run), "teamBusy")
         require(ws.teams._controls(run) and run is team["runs"][-1] and not run["active"]
                 and run["status"] == "ready" and b["seat"] not in run["frozen"], "teamPaused")
-        if action == "submit":
+        if action != "withdraw" and run.get("mandate"):
+            require(set(record["paths"]) <= set(run["mandate"]["paths"]), "wsPaths")
+        if action in ("offer", "handback"):
+            require(not any(s.get("workspace") for s in run["sources"]), "teamHeld")
+            require(not item and record["status"] == "open", "teamHeld")
             ws.project(record, active=True, team=team)
-            if run["review"]["level"] == 1 and not any(s["grade"] == "auditor" for s in run["seats"].values()):
-                require(not record.get("integration") and not any(
-                    e["actor"] == "owner" and e["before"] != e["after"] for e in record["events"]), "wsIndependent")
+        elif action == "submit":
+            ws.project(record, active=True, team=team)
+            if run.get("candidatesByCopy"):
+                choice = run.get("selection", {})
+                selected = choice.get("key")
+                inputs = record.get("integration", {}).get("sources", [])
+                require(selected and ((selected == record["id"] and choice["version"] == digest(snapshot))
+                        or any(source["id"] == selected and source["digest"] == choice["version"] for source in inputs)),
+                        "wsSelection")
             require(not item and not any(s.get("workspace") for s in run["sources"]), "teamHeld")
             addition = source(record, original, snapshot)
+            team_reports.start_delivery(dict(run, sources=run["sources"]+[addition]), "preview")
             if record["tests"]:
                 latest = next((c for c in reversed(record["checks"]) if c["snapshot"] == record["current"]), None)
                 require(latest and latest["profile"] == record["profile"] and latest["status"] == "pass",
                         "wsRequiredChecks")
+            if jobs.changes(snapshot, record["baseline"]):
+                require(record.get("harnessReview", {}).get("version") == digest(snapshot), "wsHarnessReview")
             require(sum(len(s["text"].encode()) for s in run["sources"] + [addition])
                     <= team_connections.MAX_INPUT * 2 // 3, "teamContext")
         else:
@@ -114,14 +136,25 @@ def plan(ws, record, data, project, team, offset=0):
                 projected.pop(name, None)
         team_tools.validate(files.contents(projected))
         if team and action == "apply":
-            require(files.contents(projected) == files.contents(snapshot) and not diverged, "wsAcceptance")
+            expected = files.contents(snapshot)
+            for path in record.get("crlf", []):
+                if path in expected and "\r" not in expected[path]:
+                    expected[path] = expected[path].replace("\n", "\r\n")
+            require(files.contents(projected) == expected and not diverged and set(paths) == set(changed), "wsAcceptance")
+            if record["tests"] and expected != files.contents(snapshot):
+                proof = record.get("projection", {})
+                require(proof.get("digest") == digest(projected) and proof.get("status") == "pass"
+                        and proof.get("profile") == record["profile"], "wsRequiredChecks")
         require(action != "apply" or conflicts or files.changed(present, projected), "wsUnchanged")
     elif action == "export":
         projected = snapshot
     result = dict(action=action, current=record["current"], version=digest(snapshot), changed=changed,
                   paths=paths, ownerChanges=diverged, conflicts=conflicts, owner=digest(present),
-                  projected=digest(projected), destination=str(target) if action in ("apply", "export", "check") else str(folder),
+                  projected=digest(projected), harness=jobs.changes(snapshot, record["baseline"]),
+                  destination=str(target) if action in ("apply", "export", "check") else str(folder),
                   branch=(record["git"] or {}).get("branch"), head=head, team=state)
+    if action == "verifySuite":
+        require(result["harness"] and record["status"] == "open" and not (state and state["attached"]), "teamHeld")
     if action == "check":
         require("run_tests" in record["tools"], "wsDenied")
     if action in ("apply", "export", "keep", "check") and "run_tests" in record["tools"]:
@@ -196,7 +229,7 @@ def dispose(folder, snapshot, record, project, commit=None):
 
 
 def decide(ws, data):
-    team_protocol.fields(data, "token")
+    team_protocol.fields(data, "token", "reason")
     args, fingerprint = ws.teams._consume("ws-decide", data["token"])
     action = args["action"]
     with ws.locked(args) as record:
@@ -216,23 +249,47 @@ def decide(ws, data):
                 return dict(status=record["status"], paths=paths)
 
             outcome = dict(snapshot=record["current"], action=action)
-            if action == "check":
+            if action == "verifySuite":
+                reason = team_reports.text(data.get("reason"), 2000)
+                record["harnessReview"] = dict(version=digest(snapshot), actor="owner", reason=reason,
+                                               changes=result["harness"], suite=digest(record["tests"]))
+                record.setdefault("suiteHistory", []).append(record["harnessReview"])
+                record["pending"] = pending
+                record["revision"] += 1
+            elif action == "check":
                 from .work import enabled
                 require(enabled(), "wsDisabled")
+                from .team_operations import reserve_checks
+                reserve_checks(ws, record, 1, projection=True)
                 pending["kind"] = "tool"
                 ws.store.begin(record, pending)
                 record["projection"] = dict(digest=result["projected"], profile=record["profile"],
                                              **jobs.checks(projected, record["tests"], record["baseline"]))
                 outcome["checks"] = record["projection"]
-            elif action in ("submit", "withdraw"):
+            elif action in ("submit", "withdraw", "offer", "handback"):
                 from .team_reports import invalidate
                 run = team["runs"][-1]
-                if action == "submit":
+                if action in ("offer", "handback"):
+                    candidate = dict(workspace=record["id"], seat=record["binding"]["seat"],
+                        assignment=record["assignment"], base=record["base"], snapshot=record["current"],
+                        version=digest(snapshot), profile=record["profile"], paths=record["paths"],
+                        baseline=record["baseline"], result=next((x for x in reversed(record["checks"])
+                        if x["snapshot"] == record["current"]), None), changes=files.changed(original, snapshot),
+                        artifacts=[a for a in record["artifacts"] if a["snapshot"] == record["current"]])
+                    run.setdefault("candidatesByCopy", {})[record["id"]] = candidate
+                    run.setdefault("comparisonHistory", []).append(candidate)
+                    run.pop("selection", None)
+                    if action == "handback":
+                        run.setdefault("releasedCopies", []).append(record["id"])
+                    outcome["candidate"] = candidate
+                elif action == "submit":
                     run["sources"].append(source(record, original, snapshot))
+                    run.get("takeovers", {}).pop(record["binding"]["seat"], None)
                     run["derived"] = True
                 else:
                     run["sources"] = [s for s in run["sources"] if s.get("workspace") != record["id"]]
-                invalidate(run, list(run["seats"]))
+                if action in ("submit", "withdraw"):
+                    invalidate(run, list(run["seats"]))
                 with ws.teams.store.transaction(team["id"], team["revision"]):
                     require(ws.teams._controls(run), "teamController")
                     event(team, action, workspace=record["id"], snapshot=record["current"])

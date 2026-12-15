@@ -76,13 +76,31 @@ async function teamArchives(state) {
         const record = await teamApi('inspect',{id:row.id,test:true});
         const panel = teamBox(teamNote(tt('archivePaused')),teamText(tt('archiveVerified')+' · '+record.verified),
           archiveSummary(record),teamBtn(tt('archiveBackup'),()=>archiveExport(record.content)));
-        modal(tt('archiveInspect'),panel);
+        const detail=modal(tt('archiveInspect'),panel);
+        if(row.sections.includes('roster') && row.sections.includes('brief') && !S.route.id) {
+          panel.append(teamBtn(tt('archiveUse'),async()=>{
+            const draft=await teamApi('archive-template',{id:row.id});
+            const catalog=await teamApi('catalog');
+            detail.close();dialog.close();
+            teamSetup($('view').querySelector('.team-page'),catalog,{...draft,imported:true});
+          }));
+        }
+        panel.append(teamRow(teamBtn(tt('archiveMigrate'),async()=>{
+          await teamApi('migrate',{id:row.id,fingerprint:record.fingerprint});detail.close();await load();
+        }),teamBtn(tt('archiveDelete'),async()=>{
+          const {token,...plan}=await teamApi('purge-preview',{id:row.id});
+          const content=teamBox(teamNote(tt('archiveRemoveHint'),true),wsJSON(plan));
+          const confirm=modal(tt('archiveDelete'),content);
+          content.append(teamBtn(tt('archiveDelete'),async()=>{
+            await teamApi('purge',{token});confirm.close();detail.close();await load();
+          },'danger'));
+        },'danger')));
       }));
     }
   }
   const main = teamBox();
   if (state && !state.run.active) {
-    const sections = ['roster','brief','memory','history','snapshots','artifacts'].map(k=>[k,h('input',{type:'checkbox',checked:true})]);
+    const sections = ['roster','brief','memory','skills','history','snapshots','artifacts'].map(k=>[k,h('input',{type:'checkbox',checked:true})]);
     const preview = teamBtn(tt('preview'), async()=>{
       const data = {id:state.id,revision:state.revision,run:state.run.id,sections:sections.filter(([,b])=>b.checked).map(([k])=>k)};
       const record = await teamApi('capture',data);
@@ -107,7 +125,7 @@ async function teamArchives(state) {
   main.append(teamDetail(tt('archiveRestore'),teamBox(file,teamLabel(tt('archivePassword'),password),restore)),
     h('strong',{},tt('archiveInspect')),list);
   await load();
-  modal(tt('archiveTitle'),main);
+  const dialog=modal(tt('archiveTitle'),main);
 }
 
 function teamMemory(state,refresh) {
@@ -120,6 +138,7 @@ function teamMemory(state,refresh) {
     const {token,...plan} = await teamApi('memory-preview',{id:state.id,target:run.id,revision:state.revision,...data});
     const panel = teamBox(teamNote(tt(closed?'memoryClosed':'memoryHint'),true),wsJSON(plan));
     const dlg = modal(tt('preview'),panel);
+    if(plan.remove?.length)panel.append(teamNote(tt('memoryRetained'),true));
     panel.append(teamBtn(tt('amendConfirm'),async()=>{
       await teamApi('memory',{token});dlg.close();dialog.close();await refresh();
     },'primary'));
@@ -153,7 +172,14 @@ function teamMemory(state,refresh) {
   if (!closed) body.append(teamBtn(tt('add'),()=>editor(null),'primary'));
   for (const item of items) body.append(teamDetail(tt('mem_'+item.kind)+' · '+item.text.slice(0,90),wsJSON(item),
     teamRow(!closed && teamBtn(tt('memoryEdit'),()=>editor(item)),teamBtn(tt('memoryDelete'),()=>preview({action:'delete',key:item.id}),'danger'))));
+  for(const entry of run.disputes||[])if(!entry.resolved)body.append(teamNote(tt('memoryDisputeHelp'),true),wsJSON(entry));
   if (closed) return;
+  if(items.length>1){
+    const labels=items.map(m=>[m.id,m.text.slice(0,70)+' · '+m.id.slice(-6)]);
+    const left=teamSelect(labels,items[0].id),right=teamSelect(labels,items[1].id);
+    body.append(teamDetail(tt('memoryDispute'),teamNote(tt('memoryDisputeHelp')),
+      teamRow(left,right,teamBtn(tt('preview'),()=>preview({action:'dispute',key:left.value,other:right.value})))));
+  }
   const source = h('input',{type:'text'}), other = h('input',{type:'text'}), key = h('input',{type:'text'});
   body.append(teamDetail(tt('memoryImport'),teamBox(teamLabel(tt('teams')+' ID',source),
     teamLabel(tt('runs')+' ID',other),teamLabel('ID',key),teamBtn(tt('preview'),()=>preview({

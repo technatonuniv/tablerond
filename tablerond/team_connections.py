@@ -5,7 +5,7 @@ import platform
 import time
 from decimal import Decimal
 
-from . import api_access, api_client, config, providers, repo, safeio
+from . import api_access, api_client, api_tools, config, providers, repo, safeio
 from .catalog import ENDPOINTS
 from .clis import AGENT_INFO, STATE_LOCK
 from .registry import cli_ids
@@ -106,23 +106,39 @@ def allowed(card, sources):
         require(allowed is True, "teamDisclosure")
 
 
-def estimate(p, prompt):
-    amount = providers.cost(p, len(prompt.encode()) + 256, p["max_output"])
+def configured(card, run):
+    effort = run.get("mandate", {}).get("efforts", {}).get(card["id"])
+    if effort:
+        require(card["provider"] == "openai" or card["transport"] == "demo", "teamProfile")
+        card["effort"] = effort
+    return card
+
+
+def estimate(p, prompt, overhead=0):
+    amount = providers.cost(p, len(prompt.encode()) + 256 + overhead, p["max_output"])
     today = time.strftime("%Y-%m-%d")
     spent = p["cost"] if p["date"] == today else 0
     require(not Decimal(p["cap"]) or spent + amount <= int(Decimal(p["cap"]) * providers.UNIT), "teamLimit")
     return amount
 
 
-def request(card, project, prompt, stopped):
+def request(card, project, prompt, stopped, *, native=None):
     """Use the ordinary chat ledger. An uncertain transfer retains its provider reservation."""
     try:
         p = providers.profile(card["id"])
         current = connection(card["id"], project)
+        options = dict(structured=True)
+        if card.get("effort"):
+            require(current["provider"] == "openai", "teamProfile")
+            current["effort"] = options["effort"] = card["effort"]
+        overhead = 0
+        if native:
+            options["native"] = list(native)
+            overhead = api_tools.overhead(api_tools.definition(card["transport"], native))
         require(p and current["status"] == "confirm" and all(
             current[k] == v for k, v in card.items() if k not in ("remaining", "cost_today")), "teamChanged")
         access = card["rule"] if project else None
-        amount = estimate(p, prompt)
+        amount = estimate(p, prompt, overhead)
         require(not stopped(), "teamCancelled")
         date, key = providers.reserve(p, amount, project=project, access=access)
     except (ValueError, OSError, KeyError, RecursionError) as exc:
@@ -139,7 +155,8 @@ def request(card, project, prompt, stopped):
         return not cancelled() and providers.confirm_dispatch(p, project, access)
 
     try:
-        answer = api_client.request(p, key, prompt, p["max_output"], cancelled, before)
+        answer = api_client.request(p, key, prompt, p["max_output"], cancelled, before,
+                                    options=options)
         ledger.update(sent=True, unknown=False)
         if answer.counts is not None:
             actual = providers.cost(p, *answer.counts)

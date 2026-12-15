@@ -71,6 +71,10 @@ Git bir sorun bildirirse yeniden denemeden önce çalışma kopyasını inceleyi
 
 **Teams → New team** bölümünü açın. Bir mimar seçin, hedefi açıklayın ve her satıra bir kabul ölçütü yazın. İnceleme yapacak kişileri ekleyin ve ortak çağrı sınırını belirleyin. Tek bir isteği inceleyin veya sınırlı bir dizi isteği onaylayın. Yinelenen düzenlemeler ayrıca izin gerektirir. **Forecast and usage** bölümünde kullanımı izleyin. Tahmin sınırı değiştirmez.
 
+Kimlerin üye ekleyebileceğini ve görev devredebileceğini seçin. Gelişmiş ayarlarda izin verilen yolları ve yazma yetkisi olan üyelerin kimliklerini (örneğin S1) belirtin. Düzenleme, test ve ZIP oluşturma izinlerini ayrı ayrı ayarlayın. Paralel görevler için ayrı kopyalar kullanın. Protokolü sınamadan önce alıcıyı kontrol edin. Her adım bir API çağrısı harcayabilir.
+
+Sorular ve öneriler teslim edilen çalışmayı değiştirmez. Talimat verirseniz ilgili görevler yeniden açılır. Bir üyeyi veya grubunu duraklatabilirsiniz. Seçenekleri karşılaştırın, test değişikliklerini gerekçelendirin ve seçtiğiniz sürümü doğrulayın. Kabul sırasında bir veya birkaç parçadan oluşan yerel bir kontrol noktası oluşturulur. Sonraki karşılaştırmalar için doğrulanan hata sayısını kaydedin.
+
 Anlık görüntüyü incelemeye gönderin. Raporun kabulü projeyi değiştirmez. Aktarımı ayrıca onaylayın. Yeniden başlatınca kesilen işlemleri inceleyin. **Checkpoints and backups** bölümünde saklanacak verileri seçin. Yerel denetim noktaları şifrelenmez. Şifreli yedek parolasını ayrı saklayın. İçe aktarılan veriler etkin olmayan bir arşivde kalır.
 
 Katılımcı panelinde CLI güncellemelerini elle denetleyin veya günlük denetimi açın. Yalnızca herkese açık sürüm bilgileri alınır. Kuruluma siz karar verirsiniz.

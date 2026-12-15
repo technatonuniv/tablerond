@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import safeio
 
-VERSION = "0.9.0"
+VERSION = "0.10.0"
 # The program folder (one level above this package): web/ and the portable data/ live there.
 HOME = Path(__file__).resolve().parent.parent
 BUNDLED = bool(getattr(sys, "frozen", False))

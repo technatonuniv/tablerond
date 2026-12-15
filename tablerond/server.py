@@ -38,6 +38,7 @@ from .room import Room, project_id
 from .team_service import Teams
 from . import team_archive, team_management, team_memory, team_scheduler, workspace_merge, workspace_review, workspace_turns
 from .workspaces import Workspaces
+from . import team_actions, team_continuity, team_probe
 from .runners import test_agent
 from .usage import QUOTAS, calls_today, limit_of
 
@@ -46,6 +47,7 @@ STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/i18n.js": ("i18n.js
           "/teams.js": ("teams.js", JS), "/updates.js": ("updates.js", JS), "/workspaces.js": ("workspaces.js", JS),
           "/team-controls.js": ("team-controls.js", JS), "/team-records.js": ("team-records.js", JS),
           "/team-insights.js": ("team-insights.js", JS),
+          "/team-governance.js": ("team-governance.js", JS),
           "/features.js": ("features.js", JS), "/providers.js": ("providers.js", JS), "/guide.js": ("guide.js", JS), "/session.js": ("session.js", JS),
           "/app.css": ("app.css", "text/css; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml")}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
@@ -301,6 +303,10 @@ def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None) ->
     post["/api/team/heartbeat"] = lambda d: team_scheduler.heartbeat(teams, d)
     post["/api/team/amend-preview"] = lambda d: team_management.preview(teams, d)
     post["/api/team/amend"] = lambda d: team_management.apply(teams, d)
+    post["/api/team/intent-preview"] = lambda d: team_actions.preview(teams, d)
+    post["/api/team/intent"] = lambda d: team_actions.apply(teams, d)
+    post["/api/team/probe-preview"] = lambda d: team_probe.preview(teams, d)
+    post["/api/team/probe"] = lambda d: team_probe.dispatch(teams, d)
     post["/api/team/memory-preview"] = lambda d: team_memory.preview(teams, d)
     post["/api/team/memory"] = lambda d: team_memory.apply(teams, d)
     get["/api/team/archives"] = lambda q: team_archive.index(copies, q)
@@ -308,11 +314,16 @@ def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None) ->
     post["/api/team/checkpoint"] = lambda d: team_archive.checkpoint(copies, d)
     post["/api/team/inspect"] = lambda d: team_archive.inspect(copies, d)
     post["/api/team/restore"] = lambda d: team_archive.restore(copies, d)
+    post["/api/team/migrate"] = lambda d: team_continuity.migrate(copies, d)
+    post["/api/team/archive-template"] = lambda d: team_continuity.template(copies, d)
+    post["/api/team/purge-preview"] = lambda d: team_continuity.purge_preview(copies, d)
+    post["/api/team/purge"] = lambda d: team_continuity.purge(copies, d)
     post["/api/team/rebind-preview"] = lambda d: team_archive.rebind_preview(copies, d)
     post["/api/team/rebind"] = lambda d: team_archive.rebind_create(copies, d)
     get["/api/workspace/view"] = copies.view
     post.update({"/api/workspace/index": copies.index, "/api/workspace/preflight": copies.preflight,
                  "/api/workspace/create": copies.create, "/api/workspace/execute": copies.execute,
+                 "/api/workspace/inspect": copies.inspect_artifact, "/api/workspace/artifact-decision": copies.decide_artifact,
                  "/api/workspace/preview": lambda d: workspace_turns.preview(copies, d),
                  "/api/workspace/repeat-preview": lambda d: workspace_turns.repeat_preview(copies, d),
                  "/api/workspace/repeat": lambda d: workspace_turns.repeat(copies, d),

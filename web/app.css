@@ -510,7 +510,7 @@ button.share-line:hover { border-color: var(--accent); }
 .seat .seat-model { flex: 1 0 100%; min-width: 0; }
 .seat-model select { width: 100%; min-width: 0; }
 
-/* Read-only Team workspace and connection details */
+/* Team workspace and connection details */
 .team-page { max-width: 860px; overflow-wrap: anywhere; }
 .team-page h3 { margin: 0; font-size: 16px; }
 .team-page .card { min-width: 0; }
@@ -521,9 +521,15 @@ button.share-line:hover { border-color: var(--accent); }
 .team-label textarea { resize: vertical; }
 .team-page .field-row > .team-label { flex: 1 1 170px; }
 .team-page .api-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr)); }
+.ws-form .api-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 166px), 1fr)); }
+.ws-form .team-label > * { min-width: 0; max-width: 100%; }
+.ws-form .team-label > textarea { width: 100%; }
+.ws-form .team-details > .form { padding-block-start: 4px; }
 .team-connection, .team-seat { display: grid; gap: 8px; padding: 14px; border-radius: var(--r); border: 1px solid var(--line); min-width: 0; }
 .team-seat { border-inline-start: 3px solid var(--accent); }
 .team-seat .icon-btn { margin-inline-start: auto; }
+.team-seat bdi[draggable=true] { cursor: grab; }
+.team-seat.team-drop { outline: 2px solid var(--accent); background: var(--accent-soft); }
 .team-connection { font-size: 13px; margin-block: 6px; overflow-wrap: anywhere; background: var(--surface); }
 .team-link { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; text-decoration: none; }
 .team-link:hover { border-color: var(--accent); }

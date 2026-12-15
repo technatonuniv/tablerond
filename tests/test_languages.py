@@ -59,6 +59,8 @@ class LanguagePacks(unittest.TestCase):
                 self.assertIn("UTF-8", chapters[7])
                 self.assertIn("ZIP", chapters[7])
                 self.assertIn("CLI", chapters[8])
+                for term in ("API", "S1", "ZIP"):
+                    self.assertIn(term, chapters[8])
                 self.assertIn("Teams" if code != "ru" else "Команды", chapters[8])
                 self.assertTrue(all(len(s.strip().split("\n", 1)) == 2 for s in chapters[1:]))
                 self.assertIn("python run.py --demo --open", doc)

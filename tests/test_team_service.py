@@ -407,7 +407,8 @@ print(result['controls'],result['recovery'],result['usage']['calls'])
             send.assert_not_called()
             started, release = threading.Event(), threading.Event()
 
-            def fake(p, key, prompt, maximum, cancelled, before):
+            def fake(p, key, prompt, maximum, cancelled, before, *, options):
+                self.assertTrue(options["structured"])
                 self.assertEqual(prompt, preview["prompt"])
                 self.assertTrue(before())
                 started.set()

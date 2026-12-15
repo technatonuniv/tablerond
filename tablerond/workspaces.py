@@ -11,6 +11,24 @@ from .team_policy import GRADES, TOOLS, number, require
 from .team_protocol import fields
 from .team_store import digest, uid, valid_id
 from .workspace_store import Registry
+from . import team_mandate, team_operations
+
+
+def baseline(project, paths):
+    kind = git.kind(project)
+    repository = git.repository(project) if kind == "git" else None
+    current = files.manifest(project, paths)
+    endings = []
+    if kind == "git":
+        base = git.head(project)
+        original, modes = git.baseline(project, base, paths)
+        endings = git.checkout_endings(project, original, current)
+    else:
+        original, modes = current, {}
+        base = digest(original)
+    return dict(kind=kind, base=base, git_modes=modes, repository=repository,
+                manifest=files.description(original), owner=digest(current), crlf=endings,
+                excluded=sorted(set(files.changed(files.contents(original), files.contents(current))) - set(endings))), original
 
 
 class Workspaces:
@@ -45,7 +63,7 @@ class Workspaces:
                         (kind == "ws-repeat" and value["id"] == key)):
                     self.teams.pending.pop(token)
 
-    def binding(self, data, *, active=False, team=None, previous=None):
+    def binding(self, data, *, active=False, team=None, previous=None, inputs=(), destination=None):
         """A renamed folder, a new assignment or a successor run never inherits a grant."""
         if "chat" in data:
             fields(data, "chat")
@@ -56,14 +74,26 @@ class Workspaces:
             fields(data, "team run seat")
             team = team or self.teams.store.load(data["team"])
             run = next((r for r in team["runs"] if r["id"] == data["run"]), None)
-            require(run and data["seat"] in run["seats"], "teamRoster")
-            seat = run["seats"][data["seat"]]
+            require(run, "teamRoster")
+            seat = run["seats"].get(data["seat"])
+            if not active and not seat:
+                seat = next((s for s in reversed(run.get("retired", [])) if s["id"] == data["seat"]), None)
+            require(seat, "teamRoster")
             require(seat["grade"] in GRADES, "teamRoster")
             if active:
                 require(run is team["runs"][-1] and self.teams._controls(run) and not run["active"]
                         and run["status"] == "ready" and data["seat"] not in run["frozen"], "teamPaused")
-                require(any(k == data["seat"] and mode in ("contribute", "report")
-                            for k, mode in reports.ready(run)), "teamHeld")
+                ordinary = any(k == data["seat"] and mode in ("contribute", "report")
+                               for k, mode in reports.ready(run))
+                takeover = run.get("takeovers", {}).get(data["seat"])
+                if takeover:
+                    require(isinstance(takeover, dict) and seat["assignment"] == takeover["assignment"] and
+                            ((destination and takeover["destination"] == destination) or
+                             (not takeover["destination"] and any(i["id"] == takeover["id"] for i in inputs))) and
+                            data["seat"] not in reports.held(run) and not any(o["seat"] == data["seat"] and
+                            not o.get("resolution") for o in run["objections"]), "teamHeld")
+                else:
+                    require(ordinary, "teamHeld")
             pid = run["project"]
             marker = seat["assignment"]
             if not active and previous and previous != marker:
@@ -80,7 +110,8 @@ class Workspaces:
         return project, digest([scope, files.identity(project), marker])
 
     def project(self, record, *, active=False, team=None):
-        project, stamp = self.binding(record["binding"], active=active, team=team, previous=record.get("assignment"))
+        project, stamp = self.binding(record["binding"], active=active, team=team, previous=record.get("assignment"),
+                                      destination=record["id"])
         require(stamp == record["scope"], "wsIdentity")
         files.names(record["paths"])
         return project
@@ -89,21 +120,30 @@ class Workspaces:
         fields(data, "binding")
         project, _ = self.binding(data["binding"])
         options = list(connections.DEMO) if self.teams.demo else list(providers.profiles())
+        policy = None
         if "team" in data["binding"]:
             b = data["binding"]
             team = self.teams.store.load(b["team"])
             run = next(r for r in team["runs"] if r["id"] == b["run"])
-            options = [run["seats"][b["seat"]]["profile"]]
+            options = [run["seats"][b["seat"]]["profile"]] if b["seat"] in run["seats"] else []
+            if "mandate" in run:
+                policy = dict(paths=run["mandate"]["paths"], tools=[])
+                for op in TOOLS:
+                    try:
+                        team_mandate.permit_tool(run, b["seat"], op, policy["paths"], controller=self.teams.controller)
+                        policy["tools"].append(op)
+                    except (KeyError, ValueError):
+                        pass
         cards = [connections.connection(k, project, demo=self.teams.demo) for k in options]
         return dict(enabled=work.enabled(), tools=sorted(TOOLS), cards=cards,
-                    copies=self.store.index(data["binding"]))
+                    policy=policy, copies=self.store.index(data["binding"]))
 
-    def _plan(self, data, key):
+    def _plan(self, data, key, *, inputs=()):
         fields(data, "binding paths write tools tests")
         require(work.enabled(), "wsDisabled")
         binding = data["binding"]
         team = self.teams.store.load(binding["team"]) if "team" in binding else None
-        project, stamp = self.binding(binding, active=True, team=team)
+        project, stamp = self.binding(binding, active=True, team=team, inputs=inputs)
         assignment = team["runs"][-1]["seats"][binding["seat"]]["assignment"] if team else None
         paths = files.names(data["paths"])
         write = files.names(data["write"], empty=True)
@@ -111,23 +151,18 @@ class Workspaces:
         require(set(write) <= set(paths) and type(permitted) is list and permitted and
                 len(set(permitted)) == len(permitted) and set(permitted) <= TOOLS, "wsDenied")
         tests = data["tests"]
+        if team and "mandate" in team["runs"][-1]:
+            run = team["runs"][-1]
+            require(set(paths) <= set(run["mandate"]["paths"]), "wsPaths")
+            for name in permitted:
+                scope = write if name in team_mandate.WRITE else paths
+                team_mandate.permit_tool(run, binding["seat"], name, scope, controller=self.teams.controller)
+            team_mandate.check_context(run, binding["seat"])
         profile = jobs.profile(paths, tests)
         require(not tests or "run_tests" in permitted, "wsTests")
-        kind = git.kind(project)
-        repository = git.repository(project) if kind == "git" else None
-        current = files.manifest(project, paths)
-        endings = []
-        if kind == "git":
-            base = git.head(project)
-            original, modes = git.baseline(project, base, paths)
-            endings = git.checkout_endings(project, original, current)
-        else:
-            original, modes = current, {}
-            base = digest(original)
+        info, original = baseline(project, paths)
         return dict(id=key, binding=binding, assignment=assignment, scope=stamp, paths=paths, write=write, tools=sorted(permitted),
-                    tests=tests, profile=profile, kind=kind, base=base, git_modes=modes, repository=repository,
-                    manifest=files.description(original), owner=digest(current),
-                    crlf=endings, excluded=sorted(set(files.changed(files.contents(original), files.contents(current))) - set(endings)),
+                    tests=tests, profile=profile, **info,
                     destination=str(self.store.path(key) / "tree"), source=str(project)), original, project
 
     def preflight(self, data):
@@ -138,11 +173,15 @@ class Workspaces:
         fields(data, "token kind")
         args, key, fingerprint = self.teams._consume("ws-create", data["token"])
         with self.store.lock(key):
-            plan, original, project = self._plan(args, key)
+            inputs = integration[0].get("sources", []) if integration else []
+            plan, original, project = self._plan(args, key, inputs=inputs)
             require(digest(plan) == fingerprint and plan["kind"] == data["kind"], "wsChanged")
+            if plan["tests"]:
+                team_operations.reserve_checks(self, plan, 2 if integration else 1, inputs=inputs)
             record = dict(plan, format=1, revision=1, created=int(time.time()), status="creating", current="V1",
                           versions={}, git=None, pending=None, events=[], receipts={}, transfers=[], artifacts=[],
                           checks=[], review=None, baseline=jobs.checks(original, plan["tests"]))
+            record["baseline"].update(snapshot="V1", profile=record["profile"])
             self.store.path(key).mkdir(mode=0o700)
             self.store.stage(record, "V1", original)
             record["modes"] = {"V1": record["git_modes"]}
@@ -174,6 +213,18 @@ class Workspaces:
                 self.store.save(record)
                 raise
             self.store.save(record)
+            b = record["binding"]
+            if "team" in b:
+                from .team_store import record as event
+                with self.teams.store.transaction(b["team"]) as team:
+                    run = next(r for r in team["runs"] if r["id"] == b["run"])
+                    run.setdefault("copies", []).append(key)
+                    takeover = run.get("takeovers", {}).get(b["seat"])
+                    if takeover and not takeover["destination"] and inputs and any(
+                            i["id"] == takeover["id"] and i["digest"] == takeover["version"] for i in inputs):
+                        takeover["destination"] = key
+                    event(team, "workspace", b["seat"], workspace=key)
+                    self.teams.store.save(team)
             return dict(id=key, revision=record["revision"])
 
     def view(self, data):
@@ -185,6 +236,7 @@ class Workspaces:
                            branch=(record["git"] or {}).get("branch"))
             snapshot = self.store.snapshot(record)
             summary["files"] = files.description(snapshot)
+            summary["harnessChanges"] = jobs.changes(snapshot, record["baseline"])
             with self.teams.lock:
                 # The operator may return after a normal allowance pause. Only
                 # the issuing process still knows a live one-use proposal.
@@ -218,6 +270,7 @@ class Workspaces:
             with self.teams.store.transaction(binding["team"]) as team:
                 project = self.project(record, active=True, team=team)
                 run = team["runs"][-1]
+                require(record["id"] not in run.get("releasedCopies", []), "teamHeld")
                 require(not any(s.get("workspace") == record["id"] for s in run["sources"]), "teamHeld")
                 yield project, team, verified
         else:
@@ -232,8 +285,8 @@ class Workspaces:
             if replay:
                 return replay
             require(number(data["revision"]) and record["revision"] == data["revision"], "wsChanged")
-            with self.assignment(record) as (project, _, verified):
-                return tools.execute(self.store, record, project, "owner", call, verified)
+            with self.assignment(record) as (project, team, verified):
+                return team_operations.execute(self, team, record, project, "owner", call, verified)
 
     def recover(self, data):
         fields(data, "id revision")
@@ -259,3 +312,41 @@ class Workspaces:
             item = next((a for a in record["artifacts"] if a["id"] == ident), None)
             require(item, "wsIntegrity")
             return jobs.read(self.store.folder(key), item)
+
+    def inspect_artifact(self, data):
+        fields(data, "id revision artifact", "other")
+        with self.locked(data) as record:
+            def verified(key):
+                item = next((a for a in record["artifacts"] if a["id"] == valid_id(key)), None)
+                require(item, "wsIntegrity")
+                snapshot = self.store.snapshot(record, item["snapshot"])
+                require(jobs.read(self.store.folder(record["id"]), item) == jobs.archive(snapshot), "wsIntegrity")
+                return item, files.description(snapshot)
+
+            item, manifest = verified(data["artifact"])
+            result = dict(item=item, files=manifest)
+            if data.get("other"):
+                other, before = verified(data["other"])
+                result.update(other=other, before=before, changed=files.changed(before, manifest))
+            else:
+                result["token"] = self.teams._ticket("artifact", (data, digest(item)))
+            return result
+
+    def decide_artifact(self, data):
+        fields(data, "token action", "reason")
+        request, expected = self.teams._consume("artifact", data["token"])
+        with self.locked(request) as record:
+            item = next((a for a in record["artifacts"] if a["id"] == request["artifact"]), None)
+            require(item and expected == digest(item), "wsChanged")
+            folder = self.store.folder(record["id"])
+            jobs.read(folder, item)
+            if data["action"] == "folder":
+                jobs.open_directory(folder)
+                return dict(opened=True)
+            require(data["action"] in ("accept", "reject") and not record["pending"], "teamDecision")
+            item.update(accepted=data["action"] == "accept", retained=True)
+            item.setdefault("decisions", []).append(dict(actor="owner", created=int(time.time()),
+                action=data["action"], sha256=item["sha256"], reason=reports.text(data.get("reason"), 2000)))
+            record["revision"] += 1
+            self.store.save(record)
+            return dict(revision=record["revision"], accepted=item["accepted"])

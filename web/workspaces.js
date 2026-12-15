@@ -17,11 +17,15 @@ function wsSetup(binding, catalog, show, back) {
   const entries = new Set();
   const picks = new Map();
   const box = h('div',{class:'form'});
+  if(catalog.policy) {
+    paths.value = catalog.policy.paths.join('\n');
+    if(!catalog.policy.tools.length)box.append(teamNote(tt('wsNeedPolicy'),true));
+  }
   const groups = [wsRead,catalog.tools.filter(k=>!wsRead.includes(k) && !wsJobs.includes(k)),wsJobs];
   for (const group of groups) {
     const list = h('div',{class:'ws-grid'});
     for (const name of group) {
-      const field = h('input',{type:'checkbox',checked:group===wsRead});
+      const field = h('input',{type:'checkbox',checked:group===wsRead && (!catalog.policy || catalog.policy.tools.includes(name))});
       picks.set(name,field);
       list.append(wsTick(field,wsTitle(name)));
     }
@@ -103,11 +107,12 @@ function wsModel(state, cards, reload) {
   if (!cards.length) return teamNote(tt('wsNoModel'));
   const profile = teamSelect(cards.map(c=>[c.id,c.name + ' · ' + c.model]),cards[0].id);
   const note = h('textarea',{rows:2,maxlength:4000});
+  const native=h('input',{type:'checkbox'});
   const preview = teamBtn(tt('exact'),async()=>{
-    const ctx = await wsApi('preview',{id:state.id,revision:state.revision,profile:profile.value,note:note.value});
+    const ctx = await wsApi('preview',{id:state.id,revision:state.revision,profile:profile.value,note:note.value,native:native.checked});
     const body = h('div',{class:'form ws-form'},teamCard(ctx.card),
       teamText(tt('reservation') + ' · ' + teamCost(ctx.reserve)),teamNote(tt('wsConsent')),
-      h('pre',{class:'team-prompt',dir:'auto'},wsVisible(ctx.prompt)));
+      ctx.functions?.length?wsJSON(ctx.functions):'',h('pre',{class:'team-prompt',dir:'auto'},wsVisible(ctx.prompt)));
     const dlg = modal(tt('exact'),body);
     const stop = teamBtn(t('stop'),()=>wsApi('stop',{id:state.id}),'danger');
     const send = teamBtn(tt(S.meta.demo?'simulate':'send'),async()=>{
@@ -127,8 +132,8 @@ function wsModel(state, cards, reload) {
     },'primary');
     body.append(send);
   },'primary');
-  return h('div',{class:'form'},teamLabel(tt('profile'),profile),teamLabel(tt('wsTask'),note),teamRow(preview,
-    state.binding.team && teamBtn(tt('wsRepeat'),()=>wsRepeat(state,profile.value,note.value,reload))));
+  return h('div',{class:'form'},teamLabel(tt('profile'),profile),teamLabel(tt('wsTask'),note),wsTick(native,tt('wsNative')),teamRow(preview,
+    state.binding.team && teamBtn(tt('wsRepeat'),()=>wsRepeat(state,profile.value,note.value,reload,native.checked))));
 }
 
 async function wsReview(state, action, reload, paths) {
@@ -138,17 +143,21 @@ async function wsReview(state, action, reload, paths) {
   async function load(query) {
     const out = await wsApi('review',query);
     const page = out.page;
+    const reason=h('textarea',{rows:3,maxlength:2000,required:true});
     const target = out.branch && action==='keep' ? out.branch : out.destination;
     body.replaceChildren(teamNote(wsTitle(action) + ' · ' + out.current),teamText(target),
       teamText(out.paths.join('\n')),out.ownerChanges.length ? teamNote(tt('wsOwnerChanges') + '\n' + out.ownerChanges.join('\n'),true) : '',
       out.conflicts.length ? teamNote(tt('wsConflict') + '\n' + out.conflicts.join('\n'),true) : '',
+      out.harness?.length?teamDetail(tt('wsSuiteChanges'),wsJSON(out.harness)):'',
       out.matches===false ? teamNote(tt('wsProjected'),true) : '',out.checks ? wsJSON(out.checks) : '',
       h('bdi',{},page.offset + ' – ' + (page.offset + [...page.content].length) + ' / ' + page.total),
       h('pre',{class:'team-prompt',dir:'ltr'},wsVisible(page.content || tt('wsUnchanged'))));
     if (out.cursor) body.append(teamBtn(tt('more'),()=>load({cursor:out.cursor})));
+    if (out.token && action==='verifySuite')body.append(teamLabel(tt('reason'),reason));
     if (out.token) body.append(teamNote(tt('wsFinal'),true),
       teamBtn(wsTitle(action),async()=>{
-        const result = await wsApi('decide',{token:out.token});
+        if(action==='verifySuite'&&!reason.reportValidity())return;
+        const result = await wsApi('decide',{token:out.token,reason:reason.value||undefined});
         dlg.close();
         await reload(result);
       },action==='drop'?'danger':'primary'));
@@ -197,7 +206,10 @@ function workspaceButton(binding, refresh, canCreate=true) {
       else if (state.status==='applied') body.append(teamRow(review('compare'),review('export'),review('drop')));
       else if (state.status==='open' && !state.problem) {
         if (state.enabled && canCreate) body.append(wsModel(state,catalog.cards,reload),wsManual(state,reload));
-        if (binding.team) body.append(teamNote(tt('wsTeamHelp')),teamRow(review('submit'),review('withdraw')));
+        if(state.harnessChanges?.length) body.append(teamNote(tt('wsSuiteChanges'),true),
+          teamDetail(tt('wsHistory'),wsJSON(state.harnessChanges),wsJSON(state.harnessReview||{})),review('verifySuite'));
+        if (binding.team) body.append(teamNote(tt('wsTeamHelp')),teamRow(review('offer'),review('handback'),
+          review('submit'),review('withdraw')));
         const actions = teamRow(review('compare'),review('export'),state.kind==='git' && review('keep'),review('drop'));
         const options = Object.keys({...state.manifest,...state.files})
           .filter(p=>state.manifest[p]?.sha256 !== state.files[p]?.sha256)
@@ -210,10 +222,29 @@ function workspaceButton(binding, refresh, canCreate=true) {
       }
       if (state.transfers.length) body.append(teamDetail(tt('wsTransfers'),wsJSON(state.transfers)));
       for (const item of state.artifacts) body.append(teamDetail('ZIP · ' + item.snapshot + ' · ' + item.size + ' B',
-        wsJSON(item),teamBtn(tt('wsDownload'),()=>downloadFile('/api/workspace/artifact?id='+id+'&artifact='+item.id))));
+        wsJSON(item),teamBtn(tt('wsInspect'),()=>inspectArtifact(state,item,reload)),teamBtn(tt('wsDownload'),()=>downloadFile('/api/workspace/artifact?id='+id+'&artifact='+item.id))));
     };
     await home();
     const dlg = modal(tt('workspace'),body);
     if (refresh) dlg.addEventListener('close',refresh);
   },'small');
+}
+
+async function inspectArtifact(state,item,reload){
+  const body=teamBox(), dialog=modal(tt('wsInspect'),body);
+  const other=teamSelect([['','—'],...state.artifacts.filter(a=>a.id!==item.id)
+    .map(a=>[a.id,a.snapshot+' · '+a.sha256.slice(0,12)])],'');
+  const reason=h('textarea',{required:true,rows:2,maxlength:2000});
+  async function render(){
+    const {token,...result}=await wsApi('inspect',{id:state.id,revision:state.revision,artifact:item.id,other:other.value});
+    body.replaceChildren(teamNote(tt('wsArtifactHint')),teamLabel(tt('ws_compare'),other),wsJSON(result));
+    if(token) body.append(teamLabel(tt('reason'),reason),teamRow(['folder','accept','reject'].map(action=>
+      teamBtn(tt('artifact_'+action),async()=>{
+        if(action!=='folder'&&!reason.reportValidity())return;
+        const receipt=await wsApi('artifact-decision',{token,action,reason:reason.value});
+        dialog.close();await reload(receipt);
+      },action==='accept'?'primary':'small'))));
+  }
+  other.onchange=()=>render().catch(e=>toast(e.message));
+  try {await render();} catch(e){dialog.close();throw e;}
 }

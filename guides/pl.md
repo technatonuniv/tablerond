@@ -71,6 +71,10 @@ Jeśli Git zgłosi problem, sprawdź kopię roboczą przed kolejną próbą.
 
 Otwórz **Teams → New team**. Wybierz architekta, opisz cel i wpisz po jednym kryterium odbioru w wierszu. Dodaj recenzentów i ustaw wspólny limit wywołań. Sprawdź pojedyncze żądanie lub zatwierdź ograniczoną serię. Powtarzane zmiany wymagają osobnej zgody. **Forecast and usage** pokazuje zużycie. Prognoza nie zmienia limitu.
 
+Wybierz, kto może dodawać osoby i delegować zadania. W ustawieniach zaawansowanych podaj dozwolone ścieżki i identyfikatory osób z prawem zapisu, na przykład S1. Osobno skonfiguruj edycję, testy i tworzenie archiwów ZIP. Do zadań równoległych używaj oddzielnych kopii. Przed sprawdzeniem protokołu zweryfikuj odbiorcę. Każdy krok może kosztować jedno wywołanie API.
+
+Pytania i sugestie nie zmieniają oddanych prac. Polecenie ponownie otwiera powiązane zadania. Możesz wstrzymać jedną osobę lub całą grupę. Porównaj propozycje, uzasadnij zmiany w testach i sprawdź wybraną wersję. Przy odbiorze powstaje lokalny punkt kontrolny, czasem w kilku częściach. Zapisz liczbę potwierdzonych błędów do przyszłych porównań.
+
 Przekaż migawkę do weryfikacji. Zatwierdzenie raportu pozostawia projekt bez zmian. Przeniesienie zmian potwierdź osobno. Po ponownym uruchomieniu sprawdź przerwane próby. W **Checkpoints and backups** wybierz dane do zapisania. Lokalne punkty kontrolne są niezaszyfrowane. Hasło do zaszyfrowanej kopii przechowuj osobno. Importowane dane pozostają w nieaktywnym archiwum.
 
 W panelu uczestników sprawdź aktualizacje CLI ręcznie lub włącz codzienne sprawdzanie. Tablerond odczytuje publiczne informacje o wersjach. Ty decydujesz o instalacji.

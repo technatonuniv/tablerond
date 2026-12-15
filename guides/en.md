@@ -71,6 +71,10 @@ If Git reports a problem, inspect the working copy before trying again.
 
 Open **Teams → New team**. Choose an Architect, describe the goal and list one acceptance criterion per line. Add reviewers and set a shared call limit. Preview a single request or approve a bounded batch. Repeated edits require separate permission. Use **Forecast and usage** to check spending. A forecast never increases the limit.
 
+Choose who can add members and delegate work. In the advanced settings, list allowed paths and writers, for example S1. Set separate permissions for edits, tests and ZIP builds. Give parallel tasks separate copies. Check the recipient before a protocol test. Each step can cost one API call.
+
+A question or suggestion leaves submitted work in place. A direction reopens affected tasks. Freeze a member or a branch to intervene. Compare candidates, explain any changes to tests and verify the selected version. Acceptance creates a local checkpoint. Large checkpoints can have several parts. Record confirmed defects to improve future comparisons.
+
 Submit the snapshot for review. Accepting the report leaves your project unchanged. Confirm any transfer separately. After a restart, review interrupted attempts before resuming. In **Checkpoints and backups**, select what to retain. Local checkpoints are unencrypted. Keep your encrypted backup’s password separately. Imports open in an inactive archive.
 
 In **Participants**, check for CLI updates manually or enable daily checks. Checks read public version information. Installation remains up to you.

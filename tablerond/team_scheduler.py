@@ -10,6 +10,8 @@ from . import config, team_analytics, team_connections as connections, team_memo
 from .team_policy import number, require
 from .team_protocol import fields
 from .team_store import digest, record, uid, valid_id
+from . import team_mandate as mandate, team_resources as resources
+from . import team_commands, team_learning
 
 HEARTBEAT = 45
 FINAL = {"report", "audit", "advise", "recheck", "arbitrate"}
@@ -21,7 +23,8 @@ def signature(card):
 
 
 def preview(teams, data):
-    fields(data, "id revision calls parallel seconds reserve unattended disconnect", "until optimize")
+    fields(data, "id revision calls parallel seconds reserve unattended disconnect", "until optimize managers")
+    require(type(data.get("managers", False)) is bool, "teamDecision")
     require(number(data["revision"]), "teamStale")
     require(type(data.get("optimize", False)) is bool, "teamDecision")
     for field, cap in (("calls", 100), ("parallel", 8), ("seconds", 3600), ("reserve", 100)):
@@ -30,28 +33,76 @@ def preview(teams, data):
     require(data.get("until", "") in ("", "plan", "report", "audit"), "teamDecision")
     with teams.store.transaction(data["id"], data["revision"]) as team:
         run = team["runs"][-1]
-        require(teams._controls(run) and not run["active"] and run["status"] == "ready", "teamPaused")
+        require(teams._controls(run) and not run["active"] and not mandate.parallel_writes(run)
+                and run["status"] == "ready", "teamPaused")
+        if run.get("mandate"):
+            require(not data["disconnect"] or run["resources"]["disconnected"], "batchConsent")
+            require(not data["unattended"] or run["mandate"]["automatic"], "batchConsent")
         project = connections.project_path(teams.room, run["project"], run["scope"])
         cards = {}
+        switches = replacements(teams, team, data)
+        if data.get("managers"):
+            require(data["unattended"] and run.get("mandate", {}).get("automatic"), "batchConsent")
         if data["unattended"]:
             require(not team_memory.restricted(run), "batchConsent")
             for seat, profile in run["seats"].items():
                 card = connections.connection(profile["profile"], project, demo=teams.demo)
+                connections.configured(card, run)
                 require(teams.demo or card["rule"]["level"] == "free", "batchConsent")
                 require(profile["signature"] == card["signature"], "teamChanged")
                 connections.allowed(card, run["sources"])
                 cards[seat] = card
+            if data.get("managers") and run["mandate"]["future"]:
+                for profile in run["catalog"]:
+                    card = connections.connection(profile, project, demo=teams.demo)
+                    connections.configured(card, run)
+                    require(mandate.eligible(run, profile, card) and
+                            (teams.demo or card["rule"]["level"] == "free"), "batchConsent")
+                    connections.allowed(card, run["sources"])
+                    cards["future:" + profile] = card
         contexts = select(teams, team, data, data["calls"])
         require(contexts, "teamAllowance")
-        value = dict(options=data, contexts=contexts, cards=cards, remaining=run["remaining"],
+        value = dict(options=data, contexts=contexts, cards=cards, switches=switches, remaining=run["remaining"],
                      heartbeat=HEARTBEAT, run=run["id"])
-    return dict(value, token=teams._ticket("batch", (data, digest(contexts), {k: signature(c) for k, c in cards.items()})))
+    return dict(value, token=teams._ticket("batch", (data, digest([contexts, switches]), {k: signature(c) for k, c in cards.items()})))
+
+
+def replacements(teams, team, options):
+    run = team["runs"][-1]
+    chosen = []
+    if not options["unattended"]:
+        return chosen
+    for seat, mode in reports.ready(run):
+        if mode != "contribute":
+            continue
+        choice = team_learning.route(teams, team, seat, optimize=options.get("optimize"))
+        if not choice:
+            continue
+        team_commands.capacity(run)
+        person = run["seats"][seat]
+        card = choice["card"]
+        run["retired"].append(dict(person, reason=choice["reason"], successor=seat))
+        person.update(assignment=uid(), profile=card["id"], signature=card["signature"],
+                      verifiedModel=card["model"] if teams.demo else None,
+                      verifiedProvider=card["provider"] if teams.demo else None)
+        reports.start_delivery(run, "preview")
+        chosen.append(choice)
+        run.setdefault("staffingHistory", []).append(choice)
+    return chosen
 
 
 def select(teams, team, options, left):
     run = team["runs"][-1]
     pool = left if run["remaining"] is None else min(left, run["remaining"])
     tasks = reports.ready(run)
+    if options.get("managers") and pool > options["reserve"] and not reports.candidate(run) and not reports.meeting(run):
+        for key, seat in run["seats"].items():
+            if (key in reports.held(run) or key in run.get("signals", {}) or
+                    any(o["seat"] == key and not o.get("resolution") for o in run["objections"])):
+                continue
+            if (mandate.permitted(run, key, "hire") and
+                    not any(a.get("assignment") == seat["assignment"] and a["mode"] == "manage" for a in run["attempts"])):
+                return [teams._context(team, key, "manage", "Plan staffing for the current objective. Reuse qualified seats.")]
     # A parent releases its slot while waiting. Round-robin across ready branches.
     groups = {}
     for pair in tasks:
@@ -61,8 +112,11 @@ def select(teams, team, options, left):
         queue, prediction = team_analytics.optimize(run, queue)
         if prediction:
             run.setdefault("optimization", []).append(dict(revision=team["revision"], order=queue, seconds=prediction))
-    contexts = []
+    contexts, skipped = [], {}
+    trial = deepcopy(run)
     for seat, mode in sorted(queue, key=lambda pair: pair[1] not in FINAL):
+        if options["unattended"] and seat in run.get("signals", {}):
+            continue
         if len(contexts) >= options["parallel"] or not pool:
             break
         if mode not in FINAL and pool <= options["reserve"]:
@@ -71,8 +125,22 @@ def select(teams, team, options, left):
         # updated set before closing any of the same findings.
         if mode == "recheck" and any(c["mode"] == mode for c in contexts):
             continue
-        contexts.append(teams._context(team, seat, mode))
+        try:
+            ctx = teams._context(team, seat, mode)
+            limits = resources.estimate(trial, ctx)
+        except ValueError as exc:
+            if str(exc) not in ("teamResource", "teamReserve", "teamBusy", "teamLimit"):
+                raise
+            skipped[seat] = str(exc)
+            continue
+        trial["attempts"].append(dict(limits, status="active", seat=seat, reserved=ctx["reserve"]))
+        if trial["remaining"] is not None:
+            trial["remaining"] -= 1
+        contexts.append(ctx)
         pool -= 1
+    if skipped and not contexts:
+        raise ValueError(next(iter(skipped.values())))
+    run["skipped"] = skipped
     return contexts
 
 
@@ -102,15 +170,17 @@ class Schedule:
     def reserve(self, team, first=False):
         run = team["runs"][-1]
         require(not self.expired() and self.teams._controls(run), "teamCancelled")
+        switches = replacements(self.teams, team, self.options) if first else []
         contexts = select(self.teams, team, self.options, self.left)
         if first:
-            require(contexts and digest(contexts) == self.fingerprint, "teamChanged")
+            require(contexts and digest([contexts, switches]) == self.fingerprint, "teamChanged")
         if not contexts:
             return []
         for ctx in contexts:
             if self.options["unattended"]:
-                require(signature(ctx["card"]) == self.cards[ctx["seat"]], "teamChanged")
-        now = int(time.time())
+                approved = self.cards.get(ctx["seat"], self.cards.get("future:" + ctx["card"]["id"]))
+                require(signature(ctx["card"]) == approved and not team_memory.restricted(run), "teamChanged")
+        now = time.time()
         if first:
             run.setdefault("mandates", []).append(dict(id=self.id, started=now, options=self.options,
                                                        expires=now + self.options["seconds"], profiles=self.cards))
@@ -118,7 +188,12 @@ class Schedule:
         for ctx in contexts:
             card = ctx["card"]
             ctx["id"] = uid()
+            if ctx["pins"]:
+                run["derived"] = True
             run["attempts"].append(dict(id=ctx["id"], batch=self.id, seat=ctx["seat"], mode=ctx["mode"],
+                meeting=reports.meeting(run)["id"] if ctx["mode"] == "meeting" else None,
+                expected=team["revision"], **team_learning.evidence(run, ctx["seat"], ctx["mode"], card),
+                pins=ctx["pins"], **resources.estimate(run, ctx),
                 started=now, status="active", adapter=config.VERSION, provider=card["provider"], model=card["model"],
                 input=digest(ctx["prompt"]), signature=card["signature"], reserved=ctx["reserve"],
                 version=reports.candidate(run)))
@@ -165,7 +240,8 @@ class Schedule:
             try:
                 state = self.teams.store.load(self.key)
                 latest = state["runs"][-1]
-                return (latest["active"] != self.id or latest["status"] == "stopped" or seat in latest["frozen"]
+                return (latest["active"] != self.id or latest["status"] == "stopped" or seat in reports.held(latest)
+                        or any(a.get("cancelled") and a["id"] == ctx["id"] for a in latest["attempts"])
                         or connections.project_path(self.teams.room, latest["project"], latest["scope"]) != project)
             except (OSError, ValueError, KeyError):
                 return True
@@ -180,22 +256,22 @@ class Schedule:
                 usage = dict(unknown=True)
                 raw, error, usage = connections.request(ctx["card"], project, ctx["prompt"], cancelled)
             if not error:
-                reply = reports.decode_reply(raw, mode, self.run["criteria"])
+                reply = team_commands.decode(raw) if mode == "manage" else reports.decode_reply(raw, mode, self.run["criteria"])
                 if mode == "recheck" and "objection" not in reply:
                     require(reply["resolved"].keys() <= {f["id"] for f in reports.open_findings(self.run)}, "teamReply")
         except (ValueError, KeyError, TypeError, RuntimeError, OSError, RecursionError):
             error = "teamReply" if raw else "teamCancelled"
-        return ctx, reply, error, usage, raw[:16000], int(time.time())
+        return ctx, reply, error, usage, raw[:16000], int(time.time()), time.monotonic()
 
     def settle(self, team, answers):
         run = team["runs"][-1]
         require(run["active"] == self.id, "teamStale")
         attempts = {a["id"]: a for a in run["attempts"][-len(answers):]}
         external = team["revision"] != self.revision
-        for ctx, reply, error, usage, raw, finished in answers:
+        for ctx, reply, error, usage, raw, finished, tick in answers:
             seat, mode = ctx["seat"], ctx["mode"]
             attempt = attempts[ctx["id"]]
-            if run["status"] == "stopped" or seat in run["frozen"] or self.expired():
+            if run["status"] == "stopped" or seat in reports.held(run) or self.expired() or attempt.get("cancelled"):
                 error = "teamCancelled"
             if error:
                 status = "failed"
@@ -205,10 +281,21 @@ class Schedule:
                 self.reason = error
             else:
                 attempt["reply"] = reply
-                status = reports.apply_reply(team, attempt, reply)
+                if mode == "manage":
+                    project = connections.project_path(self.teams.room, run["project"], run["scope"])
+                    attempt["usage"] = usage
+                    outcomes = team_commands.process(run, attempt, reply, project, self.teams.demo)
+                    attempt = run["attempts"][-1]
+                    attempt["outcomes"] = outcomes
+                    status = "submitted"
+                    if any(r["status"] != "applied" for r in outcomes.values()):
+                        self.reason = "teamDecision"
+                else:
+                    status = reports.apply_reply(team, attempt, reply)
                 if status == "objection" or mode == self.options.get("until"):
                     self.reason = status
             attempt.update(status=status, finished=finished, usage=usage)
+            resources.finish(run, attempt, finished_clock=tick)
             if usage.get("sent") is False and run["remaining"] is not None:
                 run["remaining"] += 1
             if usage.get("unknown") and run["status"] != "stopped":

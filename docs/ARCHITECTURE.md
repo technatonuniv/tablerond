@@ -48,7 +48,11 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `team_context` | Structured instruction precedence, versioned skill references and meeting visibility. |
 | `team_meter` | Run-local reservations, settlement, elapsed time and stop conditions. |
 | `team_review` | Candidate evidence, review rounds, findings, waivers and owner acceptance. |
-| `team_protocol` | Strict participant envelopes for management and virtual tools. |
+| `team_protocol`, `api_tools` | Strict participant envelopes, native function declarations and response validation. |
+| `team_probe` | Explicit three-step capability checks with synthetic input and versioned evidence. |
+| `team_actions`, `team_commands` | Owner intent previews, management requests, replay receipts and scope checks. |
+| `team_mandate`, `team_resources` | Assignment grants, skills, inherited constraints, admission and completion reserves. |
+| `team_operations` | Writer conflicts, nested tool permissions, exception consumption and job accounting. |
 | `team_tools`, `team_session` | In-memory snapshots, tool plans, turn binding, approvals and receipts. |
 | `team_run` | Serialized simulation of assignments, holds, dispatches and management decisions. |
 | `team_demo` | Two fixed demo scenarios with explicit decision points. |
@@ -58,8 +62,8 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `team_reports` | Supervised reporting tree, dependencies, prompt construction, response schemas and delivery gates. |
 | `team_service` | Owner previews, single-use tickets, report dispatch workers and recovery. |
 | `team_scheduler`, `team_management` | Limited parallel waves, deadlines, dependencies, holds and owner amendments. |
-| `team_memory`, `team_archive` | Scoped notes, portable selections, validation and isolated reconstruction. |
-| `team_analytics` | Comparable runs, usage groups, forecast ranges and opt-in queue ordering. |
+| `team_memory`, `team_archive`, `team_continuity` | Scoped evidence, checkpoints, verification, migration and reconstruction. |
+| `team_analytics`, `team_learning` | Usage, forecast ranges, matched workloads, scheduling and opt-in profile choices. |
 | `workspaces`, `workspace_store` | Registration, controller checks, private manifests, journal and recovery. |
 | `workspace_files`, `workspace_git` | Exact file sets, verified publication and worktree plumbing. |
 | `workspace_tools`, `workspace_jobs` | Shared local executor, protected checks and retained ZIPs. |
@@ -75,7 +79,8 @@ The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (
 `web/app.js` (core views and polling), `web/features.js` (dialogs and tools) and `web/providers.js`
 (API profiles, controls and consent), plus `web/guide.js` (chapter navigation and folded settings) and `web/app.css`.
 `web/teams.js` renders Teams. `web/workspaces.js` handles working copies. `web/updates.js` renders release checks.
-`web/team-controls.js` handles mandates and amendments, `web/team-insights.js` renders local reports
+`web/team-controls.js` handles batches and amendments. `web/team-governance.js` edits the mandate and owner decisions.
+`web/team-insights.js` renders local reports
 and `web/team-records.js` handles memory, archive selection and browser encryption.
 These are deferred scripts in a shared scope. The page starts on `DOMContentLoaded`.
 
@@ -351,8 +356,8 @@ No result proves provider enforcement, durable recovery, real job isolation or p
 
 ## Teams
 
-The supervised workflow under `#/teams` runs in both modes. Normal mode uses the stateless,
-text-only adapters in `api_client`. Demo responses pass through the same parser. The owner
+The Team workspace under `#/teams` runs in both modes. Normal mode uses stateless requests
+through `api_client`. Demo responses pass through the same parser. The owner
 chooses the roster, authorizes exact requests or bounded batches and makes the final decision.
 Report dispatch has no tools. The separate working-copy flow below mediates tool requests.
 CLI authentication is insufficient evidence of isolation.
@@ -381,8 +386,8 @@ One scheduling lease per team covers a single dispatch or a batch of parallel re
 Independent requests share the same starting revision and settle together. The next wave
 requires room for a fresh reservation. The controlling tab renews its private heartbeat
 unless the owner permits disconnected operation. An observer never renews it.
-A submitted plan opens the leaves of the reporting
-tree. Contributions flow only to their manager. Agreement changes invalidate affected
+After any required owner approval, the plan opens the leaves of the reporting tree.
+Contributions follow reporting lines and explicit dependencies. Agreement changes invalidate affected
 submissions up to the Architect and all dependent audit votes. Discussion participants can
 see earlier answers. Ask all and Blind round use independent contexts. Only the owner can
 bind a meeting outcome. Objections suspend their own seat. Private reports are excluded from
@@ -391,11 +396,18 @@ material without earlier verdicts. Audit experts have no vote. Their evidence is
 to the assigned auditor at recheck. Initial votes, subsequent rechecks, tie decisions, waivers
 and owner acceptance are separate records. The local report is generated without a model.
 
-Current limits include one active writer per team, a shared set of
-approved source materials across the selected team and English or Russian Team UI with English
-fallback. Protocol evidence is specific to the response type and adapter version. Requested
-model and default effort are unconfirmed. Organizational independence is enforced by seat and
-branch. Different providers or actual model identities are not attested by these adapters.
+Management has its own request schema and never parses a report as an order. Action receipts
+bind the actor's current assignment, request ID, revision and complete input. Owner decisions
+are previewed and revalidated under the team lock. Permission to perform, assign and delegate
+is checked up the current reporting line. Holds, reassignment, rule changes and recovery
+invalidate affected approvals. Each exception is tied to one controller and assignment.
+A patch or restore consumes permission for its constituent operations too.
+
+Independent writers use separate copy and dispatch leases. Paths conflict unless comparisons
+are explicitly enabled. Taking over a task binds the successor to one selected snapshot and a
+fresh destination. A change to the review rule rechecks authorship. Teams use English and
+Russian controls with English fallback. The adapter can prove the destination and requested
+settings. It cannot certify the backend model, effort or provider chain for independent review.
 
 ### Managed copies
 
@@ -410,6 +422,14 @@ compares both manifests and isolates ambiguous states. Tools cannot transfer or 
 Team review takes a frozen complete snapshot. Acceptance and disposition have separate gates.
 A changed destination invalidates every subsequent page and any final confirmation.
 
+In a work turn the optional native function carries the same request ID, snapshot, operation
+and arguments as the JSON response. Mixed or truncated output cannot authorize a tool.
+Built-in checks and ZIP preparation run on bounded snapshot data in memory. They have no
+project process, interpreter for project code or shell. The protected suite is part of the
+job fingerprint. Test and fixture changes are conservative review signals. A successful
+content check cannot attest that an external test suite passes. Downloads and comparisons
+recheck retained bytes. Artifact acceptance has its own record.
+
 ### Archives and local analysis
 
 The archive namespace is separate from the scheduler. Version 1 accepts only explicit
@@ -422,7 +442,14 @@ Imported data cannot dispatch work. A separate owner preview binds a snapshot to
 
 Usage counts each attempt once per dimension. Participant time sums durations while active
 time merges overlapping intervals. Historical ranges require three comparable accepted runs.
-The optional queue heuristic only reorders eligible peers with observed durations.
+The queue heuristic uses observed durations for the matched task, profile and requested effort.
+Optional fallback and optimization select only preauthorized future assignments. Historical
+counts, unknown prices, returns and later defects remain visible. Unsupported strict limits
+prevent dispatch. The provider ledger remains authoritative across ordinary chats and teams.
+
+Automatic milestones retain the baseline and selected versions, artifacts and historical
+decisions. Large milestones use separate verified parts under one group ID. Previous approvals
+are historical evidence only. Reconstructing an archive never overwrites a project or team.
 
 ## Tasks
 
@@ -536,6 +563,10 @@ base URLs and external loads in the document itself.
 | `GET /api/team/catalog`, `/api/team/inputs`, `/api/team/view` | Teams and connections, discussion choices, versioned workspace or historical run. |
 | `GET /api/workspace/view`, `/api/workspace/artifact` | Registration metadata and verified ZIP downloads. |
 | `POST /api/workspace/*` | Index, preflight, create, execute, preview, dispatch, confirm, stop, recover, review and decide. |
+| `POST /api/workspace/inspect`, `artifact-decision` | Verify a retained artifact, compare versions, reveal the folder or record an owner decision. |
+| `POST /api/team/probe-preview`, `probe` | Preview and authorize a single synthetic protocol test step. |
+| `POST /api/team/intent-preview`, `intent` | Preview and authorize a scoped owner decision or quality observation. |
+| `POST /api/team/archive-template`, `migrate`, `purge-preview`, `purge` | Inactive templates, verified migration and removal of an unmanaged archive. |
 | `POST /api/team/preflight`, `/api/team/launch` | Validate a brief, then consume a one-use launch ticket. No model calls. |
 | `POST /api/team/preview`, `/api/team/dispatch` | Show the exact next request, then consume its one-use ticket. |
 | `POST /api/team/control`, `/api/team/simulate` | Run-scoped owner decisions and demo-only synthetic walkthrough respectively. |

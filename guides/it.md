@@ -71,6 +71,10 @@ Se Git segnala un problema, controlla la copia di lavoro prima di riprovare.
 
 Apri **Teams → New team**. Scegli un architetto, descrivi l’obiettivo e inserisci un criterio di accettazione per riga. Aggiungi i revisori e imposta un limite di chiamate condiviso. Esamina una richiesta o autorizza una serie limitata. Le modifiche ripetute richiedono un’autorizzazione separata. Controlla i consumi in **Forecast and usage**. La previsione non modifica il limite.
 
+Scegli chi può aggiungere membri e delegare il lavoro. Nelle impostazioni avanzate indica i percorsi consentiti e le postazioni con diritto di scrittura, per esempio S1. Configura separatamente modifiche, test e creazione di ZIP. Usa copie diverse per le attività parallele. Verifica il destinatario prima di provare il protocollo. Ogni passaggio può consumare una chiamata API.
+
+Domande e suggerimenti lasciano invariato il lavoro consegnato. Una direttiva riapre le attività interessate. Puoi sospendere un membro o il suo gruppo. Confronta le proposte, motiva le modifiche ai test e verifica la versione scelta. L’accettazione crea un punto di controllo locale, anche in più parti. Registra i difetti confermati per i confronti futuri.
+
 Invia l’istantanea per la revisione. Accettare il rapporto lascia il progetto invariato. Conferma il trasferimento separatamente. Dopo il riavvio controlla i tentativi interrotti. In **Checkpoints and backups** scegli cosa conservare. I punti di controllo locali restano in chiaro. Conserva a parte la password del backup cifrato. I dati importati restano in un archivio inattivo.
 
 Nel pannello dei partecipanti puoi cercare aggiornamenti della CLI a mano o ogni giorno. Tablerond legge le informazioni pubbliche sulle versioni. Decidi tu cosa installare.

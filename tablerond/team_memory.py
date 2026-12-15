@@ -12,6 +12,15 @@ KINDS = ("decision", "fact", "hypothesis", "failure", "skill", "issue")
 SCOPES = ("project", "team", "group", "participant")
 
 
+def related(run, item):
+    return [m["id"] for m in run.get("memory", []) if m["id"] != item["id"] and
+            not m.get("deleted") and item.get("sourceDigest") and m.get("sourceDigest") == item["sourceDigest"]]
+
+
+def disputed(run, key):
+    return any(key in link["entries"] and not link.get("resolved") for link in run.get("disputes", []))
+
+
 def visible(run, seat):
     result = []
     for item in run.get("memory", []):
@@ -29,12 +38,17 @@ def visible(run, seat):
                 key = run["seats"][key]["parent"]
         if not applies:
             continue
+        if disputed(run, item["id"]):
+            require(item["kind"] != "decision", "memoryStale")
+            continue
         if item.get("expires") and time.time() >= item["expires"]:
             require(item["kind"] != "decision", "memoryStale")
             continue
         if item["kind"] != "decision" and item["context"] != context(run):
             continue
-        result.append({k: item[k] for k in ("kind", "text", "evidence", "confidence", "version", "conditions")})
+        data = {k: item[k] for k in ("kind", "text", "evidence", "confidence", "version", "conditions")}
+        data.update(commonSource=bool(related(run, item)), verified=item["verified"])
+        result.append(data)
     return sorted(result, key=lambda x: x["kind"] != "decision")
 
 
@@ -50,7 +64,8 @@ def inputs(run, seat):
 
 
 def restricted(run):
-    return bool(run.get("derived") or any(not item.get("deleted") for item in run.get("memory", [])))
+    return bool(run.get("derived") or any(run.get("pins", {}).values()) or
+                any(not item.get("deleted") for item in run.get("memory", [])))
 
 
 def find(run, key):
@@ -61,15 +76,21 @@ def find(run, key):
 
 
 def build(teams, data):
-    fields(data, "id revision action", "entry key source run scope target")
+    fields(data, "id revision action", "entry key source run scope target other")
     action = data["action"]
     team = teams.store.load(data["id"])
     run = next((r for r in team["runs"] if r["id"] == data.get("target", team["runs"][-1]["id"])), None)
     require(run, "teamId")
     require(number(data["revision"]) and data["revision"] == team["revision"], "teamStale")
-    require(not run["active"] and ((run["status"] in reports.FINAL and action in ("clear", "delete")) or
+    from .team_mandate import parallel_writes
+    require(not run["active"] and not parallel_writes(run) and ((run["status"] in reports.FINAL and action in ("clear", "delete")) or
             (teams._controls(run) and run["status"] not in reports.FINAL)), "teamBusy")
     remove, entry, origin = [], None, None
+    if action == "dispute":
+        a, b = find(run, data["key"]), find(run, data["other"])
+        require(a["id"] != b["id"] and not disputed(run, a["id"]) and not disputed(run, b["id"]), "memoryStale")
+        return dict(entries=[a["id"], b["id"]], affected=list(run["submissions"]), revision=team["revision"],
+                    remove=[], entry=None, version=None)
     if action == "clear":
         require(data.get("scope") in SCOPES, "teamDecision")
         remove = [m["id"] for m in run.get("memory", []) if m.get("scope") == data["scope"] and
@@ -81,10 +102,12 @@ def build(teams, data):
         require(source and source["scope"] and source["scope"] == run["scope"] and source["id"] != run["id"],
                 "teamProject")
         value = find(source, data["key"])
-        require(value["scope"] == "project" and (not value["expires"] or value["expires"] > time.time()), "memoryStale")
+        require(not disputed(source, value["id"]) and value["scope"] == "project" and
+                (not value["expires"] or value["expires"] > time.time()), "memoryStale")
         require(value["kind"] == "decision" or value["context"] == context(source), "memoryStale")
         entry = {k: value[k] for k in ("kind", "scope", "seat", "text", "conditions", "confidence", "evidence", "expires")}
-        origin = dict(team=other["id"], run=source["id"], id=value["id"], version=value["version"])
+        origin = dict(team=other["id"], run=source["id"], id=value["id"], version=value["version"],
+                      root=(value.get("origin") or {}).get("root", value["id"]))
     elif action in ("add", "replace", "delete"):
         if action != "add":
             remove = [find(run, data["key"])["id"]]
@@ -106,9 +129,14 @@ def build(teams, data):
     version = digest(entry) if entry else None
     require(not entry or run["scope"] or teams.demo, "memoryProject")
     if entry and action == "import":
-        require(not any(m.get("version") == version for m in run.get("memory", [])), "memoryStale")
+        require(not any(m.get("version") == version and (m.get("deleted") or r is run)
+                        for r in team["runs"] for m in r.get("memory", [])), "memoryStale")
     result = dict(entry=entry, version=version, origin=origin, remove=remove, affected=list(run["submissions"]),
                   context=context(run), revision=team["revision"])
+    if remove:
+        result["retained"] = [c["id"] for c in run.get("checkpoints", [])]
+        result["disclosures"] = [a["id"] for a in run["attempts"] if a.get("usage", {}).get("sent") is not False]
+        result["links"] = [d for d in run.get("disputes", []) if set(d["entries"]) & set(remove)]
     return result
 
 
@@ -128,6 +156,11 @@ def apply(teams, data):
         require(final or teams._controls(run), "teamController")
         now = int(time.time())
         items = run.setdefault("memory", [])
+        if options["action"] == "dispute":
+            run.setdefault("disputes", []).append(dict(entries=result["entries"], created=now))
+        for link in run.get("disputes", []):
+            if not link.get("resolved") and set(link["entries"]) & set(result["remove"]):
+                link["resolved"] = now
         for i, item in enumerate(items):
             if item["id"] in result["remove"]:
                 # Retain no deleted text in the event stream or a derived search index.
@@ -135,6 +168,7 @@ def apply(teams, data):
         if result["entry"]:
             assignment = run["seats"].get(result["entry"]["seat"], {}).get("assignment")
             items.append(dict(result["entry"], id=uid(), version=result["version"], origin=result["origin"],
+                              sourceDigest=digest(result["entry"]["evidence"].strip().casefold()),
                               verified=now, context=result["context"], replaces=result["remove"], assignment=assignment))
         if not final:
             reports.invalidate(run, list(run["seats"]))

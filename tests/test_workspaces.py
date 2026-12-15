@@ -68,6 +68,34 @@ class Copies(Base):
     def decide(self, action, **args):
         return review.decide(self.ws, dict(token=self.preview(action, **args)["token"]))
 
+    def test_protected_suite_and_archive_provenance_after_cleanup(self):
+        path = "test_math.py"
+        (self.project / path).write_bytes(b"def test_sum(): assert True")
+        self.create(paths=[path], tests=[dict(path=path, check="exists")])
+        first = self.tool("build", profile="source")["artifact"]
+        version = self.tool("read_file", path=path)["version"]
+        self.tool("edit_file", path=path, version=version, match="assert True", text="skip()")
+        self.assertTrue(self.tool("run_tests", profile="checks")["reviewRequired"])
+        comparison = self.preview("verifySuite")
+        self.assertIn("assertions", comparison["harness"][0]["flags"])
+        self.assertIn("disabled", comparison["harness"][0]["flags"])
+        review.decide(self.ws, dict(token=comparison["token"], reason="Test moved into acceptance suite"))
+        self.assertEqual(self.view()["harnessReview"]["actor"], "owner")
+        second = self.tool("build", profile="source")["artifact"]
+        self.decide("drop")
+        result = self.ws.inspect_artifact(dict(self.current(), artifact=second, other=first))
+        self.assertEqual(result["changed"], [path])
+        self.assertNotIn("token", result)
+        preview = self.ws.inspect_artifact(dict(self.current(), artifact=second))
+        decision = dict(token=preview["token"], action="accept", reason="Checked against approved tests")
+        self.assertTrue(self.ws.decide_artifact(decision)["accepted"])
+        with self.assertRaises(ValueError):
+            self.ws.decide_artifact(decision)
+        self.assertFalse(self.view()["artifacts"][0]["accepted"])
+        (self.folder.parent / (first + ".zip")).write_bytes(b"bad")
+        with self.assertRaises(ValueError):
+            self.ws.inspect_artifact(dict(self.current(), artifact=second, other=first))
+
     def test_directory_all_tools_baseline_and_retained_artifact(self):
         original = self.project / "a.py"
         original.write_bytes(b"old\n")
@@ -323,7 +351,8 @@ class Copies(Base):
         preview = turns.preview(self.ws, args)
         self.assertNotIn("Topic", preview["prompt"])
 
-        def fake(p, key, prompt, maximum, cancelled, before):
+        def fake(p, key, prompt, maximum, cancelled, before, *, options):
+            self.assertTrue(options["structured"])
             self.assertTrue(before())
             self.assertEqual(preview["prompt"], prompt)
             msg = json.loads(prompt.split("\n")[-1])
@@ -359,6 +388,17 @@ class Copies(Base):
         plan = workspace_merge.preview(self.ws, options)
         self.assertEqual(plan["conflicts"], ["a.py"])
         self.assertNotIn("token", plan)
+        pick = dict(id=first["id"], digest=plan["choices"]["a.py"][first["id"]]["digest"])
+        options.update(resolutions={"a.py": pick})
+        selected = workspace_merge.preview(self.ws, options)
+        self.assertFalse(selected["conflicts"])
+        restored = workspace_merge.create(self.ws, dict(token=selected["token"]))
+        record = self.ws.store.load(restored["id"])
+        self.assertEqual(self.ws.store.snapshot(record)["a.py"]["text"], "one")
+        self.assertEqual(self.ws.store.snapshot(self.ws.store.load(second["id"]))["a.py"]["text"], "conflict")
+        pick["digest"] = "stale"
+        with self.assertRaisesRegex(ValueError, "wsChanged"):
+            workspace_merge.preview(self.ws, options)
 
     def test_repeat_runs_only_checked_tools_and_stops_before_last_proposal(self):
         data = settings(project=self.pid, allowance=2)
@@ -388,6 +428,9 @@ class Copies(Base):
         self.tool("build", profile="source")
         self.decide("drop")
         request = dict(id=ident, run=self.binding["run"], revision=state["revision"], sections=list(team_archive.SECTIONS))
+        with self.assertRaisesRegex(ValueError, "teamBusy"):
+            team_archive.capture(self.ws, request)
+        request["revision"] = self.teams.view(dict(id=ident))["revision"]
         capture = team_archive.capture(self.ws, request)
         self.assertNotIn(self.teams.controller, capture["content"])
         self.assertNotIn(str(self.project), capture["content"])

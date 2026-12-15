@@ -5,10 +5,11 @@ import time
 from contextlib import ExitStack
 from decimal import Decimal
 
-from . import (config, providers, safeio, team_connections as connections, team_protocol as protocol,
+from . import (api_tools, config, providers, safeio, team_connections as connections, team_protocol as protocol,
                team_reports as reports, team_tools, work, workspace_tools as tools)
 from .team_policy import require
 from .team_store import digest, record as event, uid
+from . import team_learning, team_mandate, team_operations, team_resources
 
 SCHEMA = {
     "list_files": "[offset,limit]", "read_file": "path,[offset,limit]", "search_code": "query,[offset,limit]",
@@ -58,6 +59,7 @@ def sample(record, snapshot, key):
 def recipient(ws, record, project, team, ident):
     card = connections.connection(ident, project, demo=ws.teams.demo)
     if team:
+        connections.configured(card, team["runs"][-1])
         seat = team["runs"][-1]["seats"][record["binding"]["seat"]]
         require(seat["profile"] == ident and seat["signature"] == card["signature"], "teamChanged")
     derived = (record["kind"] == "git" or "get_diff" in record["tools"] or
@@ -82,19 +84,33 @@ def context(ws, data, record, project, team, key, verified):
         run = team["runs"][-1]
         require(run["remaining"] != 0, "teamPaused")
         seat = record["binding"]["seat"]
+        team_operations.conflicts(run, seat, record["id"], record["write"])
+        if "mandate" in run:
+            require(set(record["paths"]) <= set(run["mandate"]["paths"]), "wsPaths")
+            for operation in record["tools"]:
+                paths = record["write"] if operation in team_mandate.WRITE else record["paths"]
+                team_mandate.permit_tool(run, seat, operation, paths, controller=ws.teams.controller)
         memory = visible(run, seat)
         if memory or restricted(run):
             connections.allowed(card, [dict(category="derived")])
         assignment = dict(memory=memory, task=run["seats"][seat]["task"], objective=run["objective"], exclusions=run["exclusions"],
                           direction=run["directions"].get(seat), criteria=run["criteria"],
                           agreements=[a for a in run["agreements"] if a["current"] and seat in a["affected"]])
-        marker = team["revision"]
+        assignment["rules"] = team_mandate.check_context(run, seat)
+        marker = team_operations.marker(run, seat)
     else:
         chat = ws.room.peek(record["binding"]["chat"])
         marker = chat_stamp(chat)
     prompt = message(record, reports.text(data["note"]), key, card["signature"], assignment)
-    amount = 0 if ws.teams.demo else connections.estimate(providers.profile(profile), prompt)
-    tokens = 0 if ws.teams.demo else len(prompt.encode()) + 256 + card["maximum"]
+    require(type(data.get("native", False)) is bool, "wsDenied")
+    functions = []
+    if data.get("native"):
+        require(card["provider"] != "perplexity", "wsDenied")
+        functions = api_tools.definition("chat" if ws.teams.demo else card["transport"], record["tools"])
+        prompt = "Use the tablerond function for one operation or answer with a report.\n" + prompt
+    overhead = api_tools.overhead(functions)
+    amount = 0 if ws.teams.demo else connections.estimate(providers.profile(profile), prompt, overhead)
+    tokens = 0 if ws.teams.demo else len(prompt.encode()) + 256 + card["maximum"] + overhead
     if not team:
         with chat.lock:
             budget, spent = chat.state["budget"], chat.state["spent"]
@@ -105,11 +121,16 @@ def context(ws, data, record, project, team, key, verified):
                 require(chat.api_reserved + amount <= int(available * providers.UNIT), "apiBudget")
             if budget.get("tokens"):
                 require(spent.get("tokens", 0) + tokens <= budget["tokens"], "apiBudget")
-    return dict(prompt=prompt, card=card, reserve=amount, tokens=tokens, marker=marker), snapshot
+    value = dict(prompt=prompt, card=card, reserve=amount, tokens=tokens, marker=marker,
+                 functions=functions, overhead=overhead)
+    if team:
+        value.update(seat=seat, mode="workspace")
+        team_resources.estimate(run, value)
+    return value, snapshot
 
 
 def preview(ws, data, *, stop=None):
-    protocol.fields(data, "id revision profile note")
+    protocol.fields(data, "id revision profile note", "native")
     key = uid()
     stop = stop or ws.cancellation(data["id"])
     with ws.locked(data) as record, ws.assignment(record) as (project, team, verified):
@@ -122,13 +143,17 @@ def reserve(ws, stack, record, team, ctx, key):
     card = ctx["card"]
     if team:
         run = team["runs"][-1]
-        lease = ws.teams.store.claim(team["id"])
+        lease = ws.teams.store.claim(key)
         stack.callback(lease.__exit__, None, None, None)
-        attempt = dict(id=key, mode="workspace", seat=binding["seat"], started=int(time.time()), status="active",
+        attempt = dict(id=key, mode="workspace", seat=binding["seat"], started=time.time(), status="active",
                        adapter=config.VERSION, provider=card["provider"], model=card["model"], input=digest(ctx["prompt"]),
                        signature=card["signature"], reserved=ctx["reserve"], version=record["current"])
+        attempt.update(team_resources.estimate(run, ctx), copy=record["id"], write=record["write"],
+                       pins=run.get("pins", {}).get(binding["seat"], {}))
+        attempt.update(team_learning.evidence(run, binding["seat"], "workspace", card))
+        if attempt["pins"]:
+            run["derived"] = True
         run["attempts"].append(attempt)
-        run["active"] = key
         if run["remaining"] is not None:
             run["remaining"] -= 1
         event(team, "dispatch", binding["seat"], attempt=key)
@@ -163,22 +188,22 @@ def settle(ws, record, ctx, key, chat, usage, error):
             return None, "teamCancelled"
     with ws.teams.store.transaction(b["team"]) as team:
         run = team["runs"][-1]
-        require(run["active"] == key, "teamCancelled")
-        if run["status"] == "stopped" or b["seat"] in reports.held(run):
+        attempt = next((a for a in run["attempts"] if a["id"] == key), None)
+        require(attempt and attempt["status"] == "active", "teamCancelled")
+        if run["status"] == "stopped" or b["seat"] in reports.held(run) or attempt.get("cancelled"):
             error = "teamCancelled"
-        attempt = run["attempts"][-1]
         attempt.update(usage=usage, finished=int(time.time()), status="failed" if error else "proposed", error=error)
-        run["active"] = None
+        team_resources.finish(run, attempt)
         if usage.get("sent") is False and run["remaining"] is not None:
             run["remaining"] += 1
         if run["status"] != "stopped" and (run["remaining"] == 0 or usage.get("unknown")):
             run["status"] = "paused"
         event(team, attempt["status"], b["seat"], attempt=key)
         ws.teams.store.save(team)
-        return team["revision"], error
+        return team_operations.marker(run, b["seat"]), error
 
 
-def dispatch(ws, data, *, deadline=None):
+def dispatch(ws, data, *, deadline=None, automatic=None):
     protocol.fields(data, "token")
     args, key, signature, stop = ws.teams._consume("ws-send", data["token"])
     with ExitStack() as stack:
@@ -187,6 +212,8 @@ def dispatch(ws, data, *, deadline=None):
             require(deadline is None or time.monotonic() < deadline, "batchDeadline")
             require(digest(ctx) == signature, "wsChanged")
             card, b = ctx["card"], record["binding"]
+            if automatic is not None:
+                team_operations.allowed_auto(team["runs"][-1], b["seat"], automatic)
             stack.enter_context(safeio.data_lock(ws.store.folder(record["id"]) / "turn.lock", blocking=False))
             pending = tools.intent(record, "workspace", card["signature"], "turn-" + key, signature, "turn", [])
             require(not stop.is_set(), "teamCancelled")
@@ -206,7 +233,8 @@ def dispatch(ws, data, *, deadline=None):
                     return chat.stopped or chat.status() not in ("paused", "idle") or ws.project(record) != project
                 current = ws.teams.store.load(b["team"])
                 run = current["runs"][-1]
-                return (b["seat"] in reports.held(run) or run["active"] != key or
+                active = next((a for a in team_mandate.parallel_writes(run) if a["id"] == key), None)
+                return (b["seat"] in reports.held(run) or not active or active.get("cancelled") or
                         run["status"] == "stopped" or ws.project(record, team=current) != project)
             except (OSError, KeyError, ValueError):
                 return True
@@ -217,7 +245,8 @@ def dispatch(ws, data, *, deadline=None):
                 raw = sample(record, snapshot, key)
                 usage = dict(tokens=0, estimated=0, demo=True, unknown=False)
             else:
-                raw, error, usage = connections.request(card, project, ctx["prompt"], cancelled)
+                raw, error, usage = connections.request(card, project, ctx["prompt"], cancelled,
+                    **({"native": record["tools"]} if ctx["functions"] else {}))
             if not error:
                 response = protocol.decode(raw, native=False)
                 if type(response) is dict and set(response) == {"report"}:
@@ -256,28 +285,29 @@ def confirm(ws, data, *, deadline=None):
         if not ws.teams.demo:
             p = providers.profile(old["id"])
             require(providers.ready(p) and providers.confirm_dispatch(p, project, old["rule"]), "teamChanged")
-        current = team["revision"] if team else chat_stamp(ws.room.peek(record["binding"]["chat"]))
-        resumed = (team and deadline is None and current == marker + 1 and
-                   team["runs"][-1]["events"][-1]["action"] in ("continue", "resume"))
-        require(current == marker or resumed, "teamStale")
+        current = team_operations.marker(team["runs"][-1], record["binding"]["seat"]) if team else chat_stamp(
+            ws.room.peek(record["binding"]["chat"]))
+        require(current == marker, "teamStale")
         require(deadline is None or time.monotonic() < deadline, "batchDeadline")
         require(not tools.repeated(record, card["signature"], call), "wsDuplicate")
-        return tools.execute(ws.store, record, project, card["signature"], call, verified, stop=stop, deadline=deadline)
+        return team_operations.execute(ws, team, record, project, card["signature"], call, verified,
+                                       stop=stop, deadline=deadline)
 
 
 def repeat_preview(ws, data):
     """Only a live Team may opt in. Each step still needs the controller's next expiring ticket."""
-    protocol.fields(data, "id revision profile note calls seconds tools")
+    protocol.fields(data, "id revision profile note calls seconds tools", "native")
     stop = ws.cancellation(data["id"])
     require(type(data["calls"]) is int and 1 <= data["calls"] <= 50 and
             type(data["seconds"]) is int and 10 <= data["seconds"] <= 600, "teamAllowance")
     with ws.locked(data) as record, ws.assignment(record) as (project, team, verified):
         require(team and type(data["tools"]) is list and set(data["tools"]) <= set(record["tools"]), "wsDenied")
+        team_operations.allowed_auto(team["runs"][-1], record["binding"]["seat"], data["tools"])
         ctx, _ = context(ws, data, record, project, team, uid(), verified)
         card = ctx["card"]
         from .team_memory import restricted
         require(not restricted(team["runs"][-1]) and (ws.teams.demo or card["rule"]["level"] == "free"), "batchConsent")
-        grant = dict(data, marker=team["revision"], card=card, expires=time.monotonic() + data["seconds"],
+        grant = dict(data, marker=ctx["marker"], card=card, expires=time.monotonic() + data["seconds"],
                      wall=time.time() + data["seconds"], mandate=uid(), stop=stop)
         return dict(ctx, paths=record["paths"], write=record["write"], checks=record["tests"],
                     token=ws.teams._ticket("ws-repeat", grant))
@@ -289,11 +319,12 @@ def repeat(ws, data):
     deadline = min(grant["expires"], time.monotonic() + grant["wall"] - time.time())
     require(time.monotonic() < deadline, "batchDeadline")
     args = {k: grant[k] for k in ("id", "revision", "profile", "note")}
+    args["native"] = grant.get("native", False)
     require(not grant["stop"].is_set(), "teamCancelled")
     ctx = preview(ws, args, stop=grant["stop"])
     require(ctx["marker"] == grant["marker"] and all(ctx["card"][k] == v for k, v in grant["card"].items()
             if k not in ("remaining", "cost_today", "status")), "teamChanged")
-    result = dispatch(ws, dict(token=ctx["token"]), deadline=deadline)
+    result = dispatch(ws, dict(token=ctx["token"]), deadline=deadline, automatic=grant["tools"])
     if "token" not in result or result["request"]["tool"] not in grant["tools"]:
         return result
     with ws.store.lock(grant["id"]):
@@ -309,7 +340,9 @@ def repeat(ws, data):
     if team["runs"][-1]["status"] != "ready" or time.monotonic() >= deadline:
         return dict(result, held=True)
     receipt = confirm(ws, dict(token=result["token"]), deadline=deadline)
-    if grant["calls"] > 1 and not grant["stop"].is_set() and team["revision"] == grant["marker"] + 2:
-        grant.update(revision=grant["revision"] + 2, calls=grant["calls"] - 1, marker=grant["marker"] + 2)
+    latest = ws.teams.store.load(state["binding"]["team"])["runs"][-1]
+    if (grant["calls"] > 1 and not grant["stop"].is_set() and latest["status"] == "ready"
+            and state["binding"]["seat"] not in latest.get("signals", {})):
+        grant.update(revision=grant["revision"] + 2, calls=grant["calls"] - 1)
         receipt["next"] = ws.teams._ticket("ws-repeat", grant)
     return receipt

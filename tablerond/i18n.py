@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from .languages import LANGUAGES, pack, system_language
+from .languages import LANGUAGES, pack, system_language as system_language
 
 TEXT = {}
 MARKS = {}
