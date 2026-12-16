@@ -367,10 +367,11 @@ def _filters(f: dict) -> tuple[str, list]:
     if f.get("project"):
         where.append("c.project_id = ?")
         args.append(f["project"])
-    if f.get("connection"):
+    connections = [f["connection"]] if f.get("connection") else list(f.get("connections") or [])
+    if connections:
         where.append("EXISTS (SELECT 1 FROM source_objects so WHERE so.local_kind = 'conversation' AND "
-                     "so.local_id = c.id AND so.connection_id = ?)")
-        args.append(f["connection"])
+                     "so.local_id = c.id AND so.connection_id IN (%s))" % ",".join("?" * len(connections)))
+        args += connections
     if f.get("origin"):
         where.append("c.origin = ?")
         args.append(f["origin"])
@@ -404,9 +405,10 @@ def _filters(f: dict) -> tuple[str, list]:
     return " AND ".join(where), args
 
 
-def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int) -> tuple[list[int], list[str]]:
-    """Fragment IDs ranked by the text methods, and the methods used. Every term must match; a word term
-    matches a whole word or, when it cannot be a whole word, a substring."""
+def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int,
+               any_term: bool = False) -> tuple[list[int], list[str]]:
+    """Fragment IDs ranked by the text methods, and the methods used. Every term must match (or any, for
+    context retrieval from a task description); a word term matches a whole word or a substring."""
     conditions, values, methods = [], [], set()
     words_table, grams_table = fts.get("fts5"), fts.get("fts5") and fts.get("trigram")
 
@@ -433,7 +435,8 @@ def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int) -> 
         rank_args = [" OR ".join(_quote(w) for w in words)]
     rows = conn.execute(
         f"SELECT fr.id, {rank} AS score FROM fragments fr JOIN conversations c ON c.id = fr.conversation_id "
-        f"WHERE {where} AND {' AND '.join(conditions)} ORDER BY score IS NULL, score, c.last_activity DESC, fr.id "
+        f"WHERE {where} AND ({(' OR ' if any_term else ' AND ').join(conditions)}) "
+        f"ORDER BY score IS NULL, score, c.last_activity DESC, fr.id "
         f"LIMIT ?", (*rank_args, *args, *values, limit)).fetchall()
     return [r[0] for r in rows], sorted(methods)
 
@@ -479,7 +482,7 @@ def _excerpt(text: str, needles: list[str], width: int = 160) -> tuple[str, list
 
 
 def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | None = None,
-           embedder: Embedder | None = None, limit: int = 50) -> dict:
+           embedder: Embedder | None = None, limit: int = 50, any_term: bool = False) -> dict:
     """Ranked passages with the source, place and reason for each result, plus what was searched."""
     if mode not in MODES:
         raise ValueError("unknown search mode")
@@ -492,7 +495,7 @@ def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | No
         where, args = _filters(filters or {})
         text, methods, notes = [], [], []
         if mode in ("exact", "hybrid"):
-            text, methods = _text_hits(conn, q, where, args, fts, MAX_RESULTS * 2)
+            text, methods = _text_hits(conn, q, where, args, fts, MAX_RESULTS * 2, any_term)
         meaning = []
         if mode in ("meaning", "hybrid"):
             meaning, note = _meaning_hits(conn, query, embedder, where, args, MAX_RESULTS * 2)

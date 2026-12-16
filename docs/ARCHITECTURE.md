@@ -85,6 +85,8 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_organize` | Local organization (By project only): folders, move and reorder, local names, pin, archive, Trash and Empty Trash with suppression, remove folder (lift or trash), Reset to source layout, owner links, cycle breaking, and the undo journal. |
 | `library_tree` | Paged tree reads for By project and By source, the special lists, `locate` for a selection across views, and Details. |
 | `library_search` | Fragments with original ranges and normalized keys, FTS5 word and trigram tables (created when the build has FTS5), literal Unicode scan, the optional `Embedder` interface with versioned vector spaces, RRF hybrid ranking, filters, coverage. |
+| `library_graph` | Knowledge graph: system facts mirrored from the catalogue, owner nodes and edges with history, AI suggestions with evidence and a review queue, decision and verification states, bounded neighbourhoods, paths and the decision report. |
+| `library_context` | Context selection: retrieval plus eligible graph links, grouped and quoted with origins, budget fitting, per-recipient packets, approval bound to content and revisions, recheck, disclosure receipts. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -252,6 +254,23 @@ the text and meaning lists by reciprocal rank fusion (k = 60), promotes fragment
 code-like term literally, shows an identical passage once and at most three passages per conversation.
 Access filters (Trash, excluded, disconnected sources without a copy, stale revisions) and the owner's
 filters are part of every query before ranking.
+
+### Knowledge graph and context selection
+
+`nodes`, `edges` (indexed by source and target), `evidence` and `graph_history` hold project memory. Edge
+origin (`system`, `owner`, `suggested`) is independent of decision state. `sync_catalogue` mirrors
+containment, lineage and models as system facts; a fact that stops holding gets `valid_to` instead of being
+rewritten, and reopens if it holds again. Owner changes record the previous version in `graph_history`.
+A suggestion needs supporting passages and the producing model; it waits in a review queue and, once
+rejected, is not proposed again from the same evidence (`basis` digest). Accepting creates a separate owner
+edge with copied evidence. Folder containment is kept acyclic; other relations may cycle, so every
+traversal is breadth-first with a visited set and limits.
+
+A context selection (`selections`) is built from search passages and the project's decisions, grouped and
+quoted with its origin or an explicit uncertainty. Superseded decisions are historical, disputed or
+contradicted ones are conflicts, suggestions never contribute. Approval stores the digest of the exact
+packets, recipients and budget plus the revision of every quoted source and node; `disclose` rechecks them
+and access immediately before recording a `disclosures` receipt, and blocks with the differences otherwise.
 
 ## Chat — one discussion
 

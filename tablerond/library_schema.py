@@ -13,6 +13,11 @@ import time
 
 CONNECTORS = ("tablerond", "codex", "claude", "antigravity", "gemini_cli", "gemini_apps", "archive")
 RELATIONS = ("fork_of", "agent_of", "continued_from", "derived_from", "related_to")
+NODE_KINDS = ("project", "folder", "conversation", "branch", "message", "model", "seat", "agent", "team", "run", "task",
+              "decision", "alternative", "hypothesis", "issue", "document", "file", "commit", "release",
+              "verification")
+EDGE_TYPES = ("contains", "discusses", "proposes", "approves", "rejects", "depends_on", "implements", "changes",
+              "verifies", "included_in", "contradicts", "supersedes") + RELATIONS
 JOB_STATES = ("queued", "running", "waiting", "completed", "partial", "cancelled", "failed", "unknown")
 
 
@@ -284,6 +289,100 @@ MIGRATIONS: tuple[str, ...] = (
         digest TEXT NOT NULL,
         vector BLOB NOT NULL,
         PRIMARY KEY (fragment_id, space)
+    );
+
+    -- Knowledge graph (§14). A node may stand for a catalogue object (`ref` is its local ID) or for a verified
+    -- external identifier inside the owner-approved scope (a commit hash, a file path in a project root).
+    CREATE TABLE nodes (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL CHECK (kind IN {_in(NODE_KINDS)}),
+        ref TEXT,
+        scope TEXT,
+        title TEXT NOT NULL,
+        state TEXT,
+        origin TEXT NOT NULL DEFAULT 'system' CHECK (origin IN ('system', 'owner', 'suggested')),
+        details TEXT NOT NULL DEFAULT '{{}}',
+        revision INTEGER NOT NULL DEFAULT 1,
+        created REAL NOT NULL,
+        updated REAL NOT NULL,
+        UNIQUE (kind, ref)
+    );
+    CREATE INDEX nodes_scope ON nodes(scope, kind);
+
+    CREATE TABLE edges (
+        id TEXT PRIMARY KEY,
+        source TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        target TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+        type TEXT NOT NULL CHECK (type IN {_in(EDGE_TYPES)}),
+        scope TEXT,
+        origin TEXT NOT NULL CHECK (origin IN ('system', 'owner', 'suggested')),
+        status TEXT NOT NULL DEFAULT 'active'
+            CHECK (status IN ('active', 'pending', 'rejected', 'deferred', 'withdrawn')),
+        anchor TEXT,
+        author TEXT,
+        rationale TEXT,
+        basis TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        created REAL NOT NULL,
+        valid_from REAL,
+        valid_to REAL
+    );
+    CREATE INDEX edges_source ON edges(source, type, status);
+    CREATE INDEX edges_target ON edges(target, type, status);
+    CREATE UNIQUE INDEX edges_system ON edges(source, target, type) WHERE origin = 'system';
+
+    -- A passage that supports, dissents from or gives context to an edge or a node.
+    CREATE TABLE evidence (
+        id TEXT PRIMARY KEY,
+        edge_id TEXT REFERENCES edges(id) ON DELETE CASCADE,
+        node_id TEXT REFERENCES nodes(id) ON DELETE CASCADE,
+        conversation_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+        message TEXT,
+        start INTEGER,
+        end INTEGER,
+        quote TEXT,
+        stance TEXT NOT NULL DEFAULT 'supports' CHECK (stance IN ('supports', 'dissents', 'context')),
+        source_revision TEXT,
+        created REAL NOT NULL
+    );
+    CREATE INDEX evidence_edge ON evidence(edge_id);
+    CREATE INDEX evidence_node ON evidence(node_id);
+
+    -- Previous versions of owner-changed nodes and edges, with actor and reason (decision history, edits).
+    CREATE TABLE graph_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        object TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('node', 'edge')),
+        revision INTEGER NOT NULL,
+        snapshot TEXT NOT NULL,
+        actor TEXT,
+        reason TEXT,
+        created REAL NOT NULL
+    );
+    CREATE INDEX graph_history_object ON graph_history(object, revision);
+
+    -- Context selections (§14.1): unsent until approved; the approval binds the exact content.
+    CREATE TABLE selections (
+        id TEXT PRIMARY KEY,
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        task TEXT NOT NULL,
+        recipients TEXT NOT NULL DEFAULT '[]',
+        sources TEXT NOT NULL DEFAULT '[]',
+        budget TEXT NOT NULL DEFAULT '{{}}',
+        items TEXT NOT NULL DEFAULT '[]',
+        state TEXT NOT NULL DEFAULT 'draft' CHECK (state IN ('draft', 'approved', 'blocked', 'disclosed')),
+        approval TEXT,
+        created REAL NOT NULL,
+        updated REAL NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE TABLE disclosures (
+        id TEXT PRIMARY KEY,
+        selection_id TEXT REFERENCES selections(id) ON DELETE SET NULL,
+        recipients TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        items TEXT NOT NULL,
+        created REAL NOT NULL
     );
 
     -- Owner choices of project identity: they win over every automatic rule (§5).

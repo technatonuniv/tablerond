@@ -14,6 +14,12 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add the knowledge graph: catalogue facts, owner-confirmed decisions, tasks, files, commits, releases and
+  verification results with history, AI suggestions that need evidence and a review, decision states kept
+  apart from link origin, bounded neighbourhoods, path explanations and a decision report that names gaps.
+- Add context selection for a new discussion, a team or an export: grouped and quoted with origins,
+  superseded guidance kept historical, conflicts visible, per-recipient packets with size estimates, an
+  approval bound to the exact content and source revisions, a recheck before disclosure and a receipt.
 - Add library search: exact words and quoted phrases, substrings for paths, code and scripts without
   spaces, a plain Unicode scan when SQLite has no FTS5, an optional meaning search through a local embedder
   with versioned vector spaces, hybrid ranking by reciprocal rank fusion, filters (project, source, folder,
