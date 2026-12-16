@@ -70,12 +70,25 @@ def add_revision(conn, conversation_id: str, messages: list[SourceMessage], orig
         number = 1  # a copy made before revisions were recorded
         conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) "
                      "VALUES (?, 1, '', 'unrecorded', ?)", (conversation_id, time.time()))
+    # Copied file bytes follow their message into the new version; descriptors are recreated from it.
+    kept = conn.execute("SELECT a.id, m.native_id, a.name, a.blob FROM attachments a JOIN messages m ON "
+                        "m.id = a.message_id WHERE a.conversation_id = ? AND a.blob IS NOT NULL",
+                        (conversation_id,)).fetchall()
+    conn.execute("DELETE FROM attachments WHERE conversation_id = ? AND blob IS NULL AND message_id IS NOT NULL",
+                 (conversation_id,))
     if number:
         conn.execute(f"INSERT INTO message_history(conversation_id, revision, {', '.join(COLUMNS)}) "
                      f"SELECT conversation_id, ?, {', '.join(COLUMNS)} FROM messages WHERE conversation_id = ?",
                      (number, conversation_id))
         conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
     store_messages(conn, conversation_id, messages)
+    for old, native, name, blob in kept:
+        row = conn.execute("SELECT a.id FROM attachments a JOIN messages m ON m.id = a.message_id WHERE "
+                           "a.conversation_id = ? AND m.native_id = ? AND a.name = ? AND a.blob IS NULL LIMIT 1",
+                           (conversation_id, native, name)).fetchone()
+        if row:  # the reference moves with the row; an unmatched file stays as history of the older version
+            conn.execute("UPDATE attachments SET blob = ?, status = 'local' WHERE id = ?", (blob, row[0]))
+            conn.execute("DELETE FROM attachments WHERE id = ?", (old,))
     conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) VALUES (?, ?, ?, ?, ?)",
                  (conversation_id, number + 1, incoming, origin, time.time()))
     conn.execute("UPDATE conversations SET retention = CASE WHEN retention = 'index' THEN 'snapshot' ELSE retention "

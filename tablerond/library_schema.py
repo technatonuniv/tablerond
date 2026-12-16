@@ -40,7 +40,7 @@ MIGRATIONS: tuple[str, ...] = (
         profile_ns TEXT NOT NULL,
         label TEXT NOT NULL,
         state TEXT NOT NULL DEFAULT 'disconnected' CHECK (state IN ('connected', 'paused', 'disconnected')),
-        storage TEXT NOT NULL DEFAULT 'index' CHECK (storage IN ('index', 'copy')),
+        storage TEXT NOT NULL DEFAULT 'index' CHECK (storage IN ('index', 'copy', 'mirror')),
         options TEXT NOT NULL DEFAULT '{{}}',
         created REAL NOT NULL,
         updated REAL NOT NULL,
@@ -605,8 +605,12 @@ def reconcile(conn: sqlite3.Connection) -> dict:
         unknown = conn.execute("UPDATE jobs SET state = 'unknown', updated = ? WHERE state = 'running'",
                                (now,)).rowcount
         staged = conn.execute("DELETE FROM blobs WHERE state = 'staged' AND refs = 0").rowcount
+        # A first request that was being sent when the process stopped may or may not have reached the model:
+        # it is reconciled by the owner, never sent again.
+        uncertain = conn.execute("UPDATE launches SET state = 'unknown', updated = ? WHERE state IN ('approved', "
+                                 "'sent')", (now,)).rowcount
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    return {"resumed": resumed, "unknown": unknown, "staged_removed": staged}
+    return {"resumed": resumed, "unknown": unknown, "staged_removed": staged, "launches_uncertain": uncertain}

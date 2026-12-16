@@ -118,7 +118,7 @@ class NativeAdapter:
 
     # -- reading ---------------------------------------------------------------------------------
 
-    def read(self, chat: SourceChat, cancel: threading.Event | None = None) -> Iterator[SourceMessage]:
+    def _chat_folder(self, chat: SourceChat) -> tuple[Path, Path]:
         root = self._paths.get(chat.scope)
         if root is None:  # reading on demand without a discovery in this process
             for path in self.projects:
@@ -132,7 +132,21 @@ class NativeAdapter:
             raise LookupError("the chat's project is not part of this connection")
         if not CHAT_NAME.fullmatch(chat.location):
             raise ValueError("bad chat locator")
-        folder = config.chat_root(root) / chat.location
+        return config.chat_root(root) / chat.location, root
+
+    def open_attachment(self, chat: SourceChat, source: str) -> Path:
+        """The attachment's file inside its chat folder, under the same checks as downloads and prompts."""
+        folder, root = self._chat_folder(chat)
+        try:
+            path = attachment_path(folder, source)
+            safeio.directory(path.parent, root=root)
+            safeio.regular(path)
+        except (OSError, ValueError) as exc:
+            raise LookupError("the attachment is not available") from exc
+        return path
+
+    def read(self, chat: SourceChat, cancel: threading.Event | None = None) -> Iterator[SourceMessage]:
+        folder, root = self._chat_folder(chat)
         state = read_state(folder, root)
         for m in state["messages"]:
             check(cancel)

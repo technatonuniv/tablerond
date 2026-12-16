@@ -15,11 +15,13 @@ import json
 import threading
 import time
 
-from . import library_organize, library_projects, library_schema, library_versions
+from . import library_blobs, library_organize, library_projects, library_schema, library_versions
 from .library_sources import Adapter, Cancelled, Discovery, SourceChat, check, fingerprint
 from .library_store import Library, Priority, new_id
 
-RETENTION = ("index", "snapshot")
+RETENTION = ("index", "snapshot", "mirror")
+STORAGE = {"index": "index", "snapshot": "copy", "mirror": "mirror"}
+MAX_FILE = 256 * 1024 * 1024
 
 
 def _key(connection_id: str) -> str:
@@ -50,8 +52,7 @@ def connect(lib: Library, adapter: Adapter, label: str, *, retention: str = "ind
         cid = new_id()
         conn.execute("INSERT INTO connections(id, connector, profile_ns, label, state, storage, options, created, "
                      "updated) VALUES (?, ?, ?, ?, 'connected', ?, ?, ?, ?)",
-                     (cid, adapter.connector, adapter.profile_ns, label[:200],
-                      "copy" if retention == "snapshot" else "index",
+                     (cid, adapter.connector, adapter.profile_ns, label[:200], STORAGE[retention],
                       json.dumps({"projects": [], "subscribe_all": False}), now, now))
         return cid
     return lib.write(op, priority=Priority.NORMAL)
@@ -64,7 +65,7 @@ def _connection(lib: Library, connection_id: str) -> dict:
     if not row:
         raise KeyError("unknown connection")
     return {"connector": row[0], "profile_ns": row[1], "state": row[2],
-            "retention": "snapshot" if row[3] == "copy" else "index", "options": json.loads(row[4])}
+            "retention": {v: k for k, v in STORAGE.items()}[row[3]], "options": json.loads(row[4])}
 
 
 def disconnect(lib: Library, connection_id: str) -> None:
@@ -187,7 +188,9 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
                 continue
             try:
                 messages = None
-                if info["retention"] == "snapshot" and action == "add" and chat.availability == "readable":
+                if chat.availability == "readable" and (
+                        (action == "add" and info["retention"] != "index") or
+                        (action == "update" and _retention(lib, cid, info, chat) == "mirror")):
                     messages = list(adapter.read(chat, cancel))  # outside the write transaction
                 lib.write(lambda conn, c=chat, m=messages: _upsert_chat(conn, cid, info, c, m), key=key)
                 report["added" if action == "add" else "updated"] += 1
@@ -231,6 +234,13 @@ def _record(conn, cid, info, kind, scope, native, local_kind, local_id, revision
          revision, location, _now()))
 
 
+def _retention(lib: Library, cid, info, chat: SourceChat) -> str | None:
+    with lib.read() as conn:
+        local = _local(conn, cid, info, "chat", chat.scope, chat.native_id)
+        row = conn.execute("SELECT retention FROM conversations WHERE id = ?", (local,)).fetchone() if local else None
+    return row[0] if row else None
+
+
 def _upsert_project(conn, cid, info, project, roots, created: list):
     recorded = _local(conn, cid, info, "project", "", project.native_id)
     local, new = library_projects.resolve(conn, info["connector"], info["profile_ns"], project, recorded, roots)
@@ -269,7 +279,7 @@ def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
     details = json.dumps(chat.details)
     if local is None:
         local = new_id()
-        retention = "snapshot" if messages is not None else "index"
+        retention = info["retention"] if messages is not None else "index"
         conn.execute("INSERT INTO conversations(id, origin, title, project_id, source_project, created, last_activity, "
                      "availability, retention, pinned, source_archived, details) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -280,6 +290,9 @@ def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
             library_versions.start(conn, local, messages, info["connector"])
     else:
         retention = conn.execute("SELECT retention FROM conversations WHERE id = ?", (local,)).fetchone()[0]
+        if messages is not None and retention == "mirror":
+            # A mirror follows the source; the previous version moves to history, nothing is lost.
+            library_versions.add_revision(conn, local, messages, info["connector"])
         # A retained copy is never demoted: availability describes the source, the copy stays readable.
         availability = chat.availability if retention == "index" else "readable"
         # The source title and archive state are refreshed; local names, projects and placements are not.
@@ -385,10 +398,17 @@ def timeline(lib: Library, conversation_id: str, adapters: dict[str, Adapter],
                                 "FROM messages WHERE conversation_id = ? ORDER BY seq", (conversation_id,))
             return [{"id": r[0], "seq": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": r[6],
                      "state": r[7], "superseded": bool(r[8]), "origin": "copy"} for r in rows]
+    return [{"id": m.native_id, "seq": m.seq, "author": m.author, "role": m.role, "kind": m.kind, "t": m.t,
+             "text": m.text, "state": m.state, "superseded": m.superseded, "origin": "source"}
+            for m in _source_read(lib, conversation_id, adapters, cancel)[1]]
+
+
+def _source(lib: Library, conversation_id: str, adapters: dict[str, Adapter]) -> tuple[Adapter, SourceChat, str]:
+    with lib.read() as conn:
         source = conn.execute(
-            "SELECT s.connection_id, s.scope, s.native_id, s.location, s.state, c.state FROM source_objects s "
-            "JOIN connections c ON c.id = s.connection_id WHERE s.local_kind = 'conversation' AND s.local_id = ? "
-            "AND s.kind = 'chat'", (conversation_id,)).fetchone()
+            "SELECT s.connection_id, s.scope, s.native_id, s.location, s.state, c.state, c.connector FROM "
+            "source_objects s JOIN connections c ON c.id = s.connection_id WHERE s.local_kind = 'conversation' AND "
+            "s.local_id = ? AND s.kind = 'chat'", (conversation_id,)).fetchone()
     if not source or source[5] != "connected":
         raise PermissionError("the source is disconnected; connect it again or keep a copy")
     if source[4] == "missing":
@@ -396,7 +416,98 @@ def timeline(lib: Library, conversation_id: str, adapters: dict[str, Adapter],
     adapter = adapters.get(source[0])
     if adapter is None:
         raise LookupError("no reader for this connection")
-    chat = SourceChat(source[2], None, "", scope=source[1], location=source[3] or "")
-    return [{"id": m.native_id, "seq": m.seq, "author": m.author, "role": m.role, "kind": m.kind, "t": m.t,
-             "text": m.text, "state": m.state, "superseded": m.superseded, "origin": "source"}
-            for m in adapter.read(chat, cancel)]
+    return adapter, SourceChat(source[2], None, "", scope=source[1], location=source[3] or ""), source[6]
+
+
+def _source_read(lib, conversation_id, adapters, cancel=None):
+    adapter, chat, connector = _source(lib, conversation_id, adapters)
+    return connector, list(adapter.read(chat, cancel))
+
+
+# -- retained copies ---------------------------------------------------------------------------------
+
+def keep_copy(lib: Library, conversation_id: str, adapters: dict[str, Adapter], mode: str = "snapshot",
+              cancel: threading.Event | None = None) -> dict:
+    """Promote an indexed chat to a copy (same identity), switch snapshot and mirror, or refresh a mirror now.
+    A copy is never demoted here."""
+    if mode not in ("snapshot", "mirror"):
+        raise ValueError("unknown retention")
+    with lib.read() as conn:
+        row = conn.execute("SELECT retention FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    if not row:
+        raise KeyError("unknown conversation")
+    messages, connector = None, None
+    if row[0] == "index" or mode == "mirror":
+        try:
+            connector, messages = _source_read(lib, conversation_id, adapters, cancel)
+        except (PermissionError, LookupError):
+            if row[0] == "index":
+                raise  # nothing to keep without a readable source
+            messages = None  # a mirror whose source is gone keeps its retained versions
+
+    def op(conn):
+        revision = None
+        if messages is not None:
+            if row[0] == "index":
+                library_versions.start(conn, conversation_id, messages, connector)
+            else:
+                revision = library_versions.add_revision(conn, conversation_id, messages, connector)
+        conn.execute("UPDATE conversations SET retention = ?, availability = 'readable', revision = revision + 1 "
+                     "WHERE id = ?", (mode, conversation_id))
+        return revision
+    revision = lib.write(op, priority=Priority.HIGH, key=f"conversation:{conversation_id}")
+    return {"retention": mode, "new_revision": revision}
+
+
+def drop_copy(lib: Library, conversation_id: str, digest: str) -> None:
+    """Explicit owner action: go back to an index entry. Bound to the reviewed copy digest, and refused
+    while the source cannot be read, so no history is lost by surprise."""
+    with lib.read() as conn:
+        number, current = library_versions.current(conn, conversation_id)
+        state = conn.execute("SELECT s.state, c.state FROM source_objects s JOIN connections c ON c.id = "
+                             "s.connection_id WHERE s.local_kind = 'conversation' AND s.local_id = ? AND "
+                             "s.kind = 'chat'", (conversation_id,)).fetchone()
+    if not number or digest != current:
+        raise ValueError("the copy changed after review")
+    if not state or state != ("present", "connected"):
+        raise PermissionError("the source is not readable; dropping the copy would lose its history")
+
+    def op(conn):
+        for (blob,) in conn.execute("SELECT blob FROM attachments WHERE conversation_id = ? AND blob IS NOT NULL",
+                                    (conversation_id,)).fetchall():
+            library_blobs.release(conn, blob)
+        conn.execute("DELETE FROM attachments WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM message_history WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("DELETE FROM copy_revisions WHERE conversation_id = ?", (conversation_id,))
+        conn.execute("UPDATE conversations SET retention = 'index', revision = revision + 1 WHERE id = ?",
+                     (conversation_id,))
+    lib.write(op, priority=Priority.HIGH, key=f"conversation:{conversation_id}")
+
+
+def copy_files(lib: Library, conversation_id: str, adapters: dict[str, Adapter], names: list[str] | None = None,
+               limit: int = MAX_FILE) -> dict:
+    """Copy explicitly included files of a retained conversation into the content-addressed store. Only
+    files the connector resolves inside an authorized location are read; a mention in text grants nothing."""
+    adapter, chat, _ = _source(lib, conversation_id, adapters)
+    opener = getattr(adapter, "open_attachment", None)
+    with lib.read() as conn:
+        rows = conn.execute("SELECT id, name, source, digest FROM attachments WHERE conversation_id = ? AND blob IS "
+                            "NULL AND source IS NOT NULL AND status IN ('local', 'excluded')",
+                            (conversation_id,)).fetchall()
+    report = {"copied": [], "failed": []}
+    for aid, name, source, expected in rows:
+        if names is not None and name not in names:
+            continue
+        try:
+            if opener is None:
+                raise LookupError("this connector does not provide files")
+            digest, size = library_blobs.put_file(lib, opener(chat, source), expected=expected, limit=limit)
+        except (LookupError, OSError, ValueError) as exc:
+            report["failed"].append({"name": name, "reason": str(exc)})
+            continue
+        lib.write(lambda conn, a=aid, d=digest, z=size: conn.execute(
+            "UPDATE attachments SET blob = ?, digest = ?, size = ?, status = 'local' WHERE id = ?", (d, d, z, a)),
+            priority=Priority.NORMAL, key=f"conversation:{conversation_id}")
+        report["copied"].append({"name": name, "digest": digest, "bytes": size})
+    return report

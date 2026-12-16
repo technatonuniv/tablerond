@@ -87,7 +87,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_search` | Fragments with original ranges and normalized keys, FTS5 word and trigram tables (created when the build has FTS5), literal Unicode scan, the optional `Embedder` interface with versioned vector spaces, RRF hybrid ranking, filters, coverage. |
 | `library_graph` | Knowledge graph: system facts mirrored from the catalogue, owner nodes and edges with history, AI suggestions with evidence and a review queue, decision and verification states, bounded neighbourhoods, paths and the decision report. |
 | `library_context` | Context selection: retrieval plus eligible graph links, grouped and quoted with origins, budget fitting, per-recipient packets, approval bound to content and revisions, recheck, disclosure receipts. |
-| `library_versions` | Retained copies: message storage, copy revisions and message history, so a revised copy keeps every earlier version. |
+| `library_versions` | Retained copies: message storage, copy revisions and message history, so a revised copy (a mirror refresh, a restored revision) keeps every earlier version; copied file bytes move with their message. |
 | `library_blobs` | Content-addressed file bytes (`blobs/sha256/<2>/<digest>`) with reference counts, verified before publication. |
 | `library_exchange` | Export scope freezing (counts, switches, digest) and collection into one bundle; audience presets and per-export replacements. |
 | `library_export` | HTML, Markdown and JSON renderers, ZIP with an index, never-overwriting saves verified on disk, receipts. |
@@ -300,6 +300,14 @@ unchanged, kept local, kept both, or added as a new copy revision), then relatio
 records what it created in `restores`. The same archive restored again adds nothing; rollback removes only
 objects whose revision is unchanged and that no owner relation references. Restored chats belong to one
 disconnected `archive` connection and are inert history.
+
+A connection keeps an index, a fixed snapshot or a mirror. A mirror re-reads a conversation whose source
+revision changed and stores it with `library_versions.add_revision`; when the source disappears the mirror
+stays readable with all its versions. `library_sync.keep_copy` promotes an indexed entry to a copy (same
+identity) or switches snapshot and mirror; `drop_copy` is an explicit owner action bound to the reviewed
+copy digest and refused while the source cannot be read. `copy_files` asks the connector's optional
+`open_attachment` for each included file and stores the bytes in `library_blobs`. Startup reconciliation
+marks an interrupted first send as unknown and removes stale staging.
 
 `copy_revisions` and `message_history` give every retained copy a version history; the text index treats
 `copy:<revision>` as the content revision of a copy. `library_crypto` defines the protected container; the

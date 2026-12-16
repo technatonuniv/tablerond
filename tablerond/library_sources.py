@@ -137,3 +137,6 @@ class Adapter(Protocol):
 
     def read(self, chat: SourceChat, cancel: threading.Event | None = None) -> Iterator[SourceMessage]:
         """Stream the visible history of one chat in source order."""
+
+    # Optional: `open_attachment(chat, source) -> Path` resolves an attachment's `source` to a regular file
+    # inside an authorized location, or raises LookupError. Without it, files stay descriptors.

@@ -108,6 +108,8 @@ class Library:
         recovery = safeio.directory(self.folder / "recovery", create=True)
         self.recovery_copy = library_schema.migrate(conn, recovery)
         self.reconciled = library_schema.reconcile(conn)
+        from . import library_archive  # late import: the archive module builds on this one
+        self.reconciled["staging_removed"] = library_archive.clean_staging(self)
 
     # -- reading ---------------------------------------------------------------------------------
 

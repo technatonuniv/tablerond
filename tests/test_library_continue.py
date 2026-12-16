@@ -209,6 +209,15 @@ class OpenIn(ExchangeBase):
         self.assertEqual(opener.reconcile(self.lib, launch, "019a0000-1111-7222-8333-444455556666")["state"],
                          "conversation_verified")
 
+    def test_interrupted_send_becomes_unknown_after_restart(self):
+        packet = self.packet()
+        launch = opener.prepare(self.lib, "codex", "context", [self.chat["main"]], packet=packet)["launch"]
+        opener.set_state(self.lib, launch, "sent")
+        self.lib.close()
+        self.lib = self.open()
+        self.assertEqual(self.lib.reconciled["launches_uncertain"], 1)
+        self.assertEqual(opener.get(self.lib, launch)["state"], "unknown")
+
     def test_codex_thread_id_from_events(self):
         stream = '{"type":"thread.started","thread_id":"019a0000-1111-7222-8333-444455556666"}\n{"type":"turn"}\n'
         self.assertEqual(opener._returned_id("codex", stream), "019a0000-1111-7222-8333-444455556666")

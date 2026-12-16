@@ -14,6 +14,11 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add mirror retention with version history: a mirrored conversation follows its source, earlier versions
+  stay readable, and a source deletion never removes the copy. Promote an indexed chat to a copy without a
+  second identity, switch snapshot and mirror, or drop a copy explicitly while the source is still readable.
+- Add explicit file copying into a content-addressed store; copied bytes follow their message into new
+  versions, and unavailable files are reported by name.
 - Add Continue in Tablerond: a reviewed, revision-bound packet of conversations, ranges, decisions, open
   issues and the next request becomes a new paused chat with a labelled history segment; historical
   speakers stay labels, nothing is sent before the owner writes, and the library links the new chat to
