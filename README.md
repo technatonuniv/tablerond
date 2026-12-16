@@ -157,8 +157,8 @@ For each source choose how it is kept. **Index only** stores a pointer and reads
 keeps every earlier version. Copying attached files is a separate choice. Folders, names, pins, Archive
 and Trash change only the library, never the source. The catalogue lives in `data/library/`.
 
-Search finds exact phrases and words in copies. A source read in place is searched only after you allow a
-local text index for it; the results say which sources were not covered. **Export** saves HTML, Markdown, JSON or a portable archive that **Restore an archive**
+Search finds exact phrases and words. Chats of a source read in place are found by title; their messages
+are searched once you allow a local text index for that source. The results say what was not covered. **Export** saves HTML, Markdown, JSON or a portable archive that **Restore an archive**
 can bring back into new or existing projects. A password-protected archive needs the bundled encryption
 package and is never written without it.
 

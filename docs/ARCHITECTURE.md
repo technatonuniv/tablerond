@@ -249,6 +249,9 @@ the content revision each conversation was indexed at; search only returns fragm
 the current one (the source revision for a chat indexed in place, `copy` for a retained copy), so a changed
 source hides stale hits before the background reindex runs.
 
+Chats without a current text index (a source read in place without the owner's opt-in) are matched
+by the catalogue title only, marked `title`, and never by message text.
+
 The full-text tables are derived data outside the versioned migrations: `library_search.ensure` probes the
 SQLite build and creates `fragments_words` (unicode61, diacritics removed) and `fragments_grams` (trigram)
 as external-content FTS5 tables kept in step by triggers. A build without FTS5 drops the triggers and every

@@ -96,6 +96,13 @@ class Search(Base):
         live = Messages("claude", "k1", [], [SourceChat("live-1", None, "Live", revision="1")])
         cid = library_sync.connect(self.lib, live, "Claude")
         library_sync.apply(self.lib, library_sync.preview(self.lib, cid, live), live, "all")
+        # Without a text index the chat is found by its catalogue title only, never by message text.
+        self.assertEqual(self.index({cid: live}), 0)
+        self.assertNotIn("Live", self.titles("forecast")[0])
+        found = self.titles("live")[1]
+        self.assertEqual([(r["title"], r["kind"], r["message"]) for r in found["results"]], [("Live", "title", None)])
+        self.assertIn("title", found["methods"])
+        self.assertEqual(self.titles("live", filters={"participant": "owner"})[0], [])
         search.set_text_index(self.lib, cid, True)
         self.assertEqual(self.index({cid: live}), 1)
         self.assertIn("Live", self.titles("forecast")[0])

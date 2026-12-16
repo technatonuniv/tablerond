@@ -353,12 +353,14 @@ def parse(query: str) -> dict:
             "code": [norm(t) for t in terms + phrases if CODEISH.search(t)]}
 
 
-def _filters(f: dict) -> tuple[str, list]:
-    """Access first (Trash, disconnected sources without a copy, stale revisions), then the owner's filters."""
+def _filters(f: dict, indexed: bool = True) -> tuple[str, list]:
+    """Access first (Trash, disconnected sources without a copy, stale revisions), then the owner's filters.
+    `indexed=False` selects the chats without a current text index instead, for matching by title."""
     where = ["c.trashed IS NULL", "c.availability != 'excluded'",
              "(c.retention != 'index' OR EXISTS (SELECT 1 FROM source_objects so JOIN connections cn ON "
              "cn.id = so.connection_id WHERE so.local_kind = 'conversation' AND so.local_id = c.id AND "
              "cn.state = 'connected'))",
+             ("" if indexed else "NOT ") +
              f"EXISTS (SELECT 1 FROM index_state s WHERE s.conversation_id = c.id AND s.revision IS {CONTENT_REVISION})"]
     args: list = []
     if f.get("project"):
@@ -436,6 +438,28 @@ def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int,
         f"ORDER BY score IS NULL, score, c.last_activity DESC, fr.id "
         f"LIMIT ?", (*rank_args, *args, *values, limit)).fetchall()
     return [r[0] for r in rows], sorted(methods)
+
+
+def _title_hits(conn, q: dict, filters: dict, limit: int) -> list[tuple]:
+    """Chats without a current text index, matched by the title already in the catalogue: no message text
+    is read or stored for this. Message filters cannot hold for them, so a participant or tool filter
+    excludes them."""
+    if filters.get("participant") or filters.get("tool") is not None:
+        return []
+    where, args = _filters(filters, indexed=False)
+    needles = [norm(t) for t in q["terms"] + q["phrases"]]
+    out = []
+    # `fr` stands for the absent fragment, so the shared filters read its columns as unknown.
+    for r in conn.execute(
+            f"SELECT c.id, coalesce(c.local_title, c.title), c.origin, c.project_id, c.last_activity, (SELECT "
+            f"so.source_revision FROM source_objects so WHERE so.local_kind = 'conversation' AND so.local_id = "
+            f"c.id AND so.kind = 'chat') FROM conversations c LEFT JOIN (SELECT NULL AS author, NULL AS role, "
+            f"NULL AS t, NULL AS kind) fr WHERE {where} ORDER BY c.last_activity DESC", args):
+        if r[1] and all(n in norm(r[1]) for n in needles):
+            out.append(r)
+            if len(out) >= limit:
+                break
+    return out
 
 
 def _meaning_hits(conn, query: str, embedder: Embedder | None, where: str, args: list,
@@ -542,6 +566,17 @@ def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | No
                             "highlights": spans, "score": round(scores[fid], 6), "why": reasons[fid]})
             if len(results) >= limit:
                 break
+        if mode != "meaning" and len(results) < limit:
+            titled = _title_hits(conn, q, filters or {}, limit - len(results))
+            for r in titled:
+                excerpt, spans = _excerpt(r[1], q["phrases"] + q["terms"])
+                results.append({"conversation": r[0], "title": r[1], "origin": r[2], "project": r[3],
+                                "revision": r[5], "message": None, "seq": None, "kind": "title", "role": None,
+                                "author": None, "t": r[4], "range": [0, len(r[1])], "excerpt": excerpt,
+                                "highlights": spans, "score": 0.0, "why": {"title_only": True}})
+            if titled:
+                methods.append("title")
+                notes.append("Some chats matched by title only: their messages are not indexed")
     return {"results": results, "methods": methods, "notes": notes, "coverage": coverage(lib)}
 
 

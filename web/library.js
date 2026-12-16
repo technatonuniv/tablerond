@@ -22,6 +22,8 @@ const LIBRARY_TEXT = {
   running: ['Working…', 'Выполняется…'], done: ['Done', 'Готово'], failed: ['Failed', 'Ошибка'],
   search: ['Search the library', 'Поиск по библиотеке'], exact: ['Exact', 'Точно'], meaning: ['Meaning', 'По смыслу'], hybrid: ['Both', 'Оба'],
   indexNow: ['Update the search index', 'Обновить поисковый индекс'],
+  titleOnly: ['found by title; messages of this source are not indexed', 'найдено по названию; сообщения этого источника не проиндексированы'],
+  notCovered: ['Messages not searched in:', 'Сообщения не искались в:'],
   textIndex: ['Keep a local text index for search (turning it off deletes that index)', 'Хранить локальный текстовый индекс для поиска (отключение удаляет его)'], noHits: ['No matches.', 'Совпадений нет.'],
   messages: ['Messages', 'Сообщения'], versions: ['Versions', 'Версии'], unreadable: ['Content is not available', 'Содержимое недоступно'],
   rename: ['Rename', 'Переименовать'], pin: ['Pin', 'Закрепить'], unpin: ['Unpin', 'Открепить'], archive: ['Archive', 'В архив'],
@@ -190,9 +192,13 @@ function renderLibraryHome(body, status) {
   const results = h('div', { class: 'lib-results' });
   const run = async () => {
     const r = await libGet('search', { q: query.value, mode: mode.value });
-    results.replaceChildren(...(r.results.length ? r.results.map(hit => h('a', { class: 'card lib-hit', href: '#/library/' + encodeURIComponent(hit.conversation) },
-      h('strong', {}, hit.title || '—'), ' ', h('span', { class: 'badge' }, hit.origin), h('p', {}, hit.excerpt || ''),
-      h('small', { class: 'muted' }, (hit.why || []).join(' · ')))) : [h('p', { class: 'muted' }, lt('noHits'))]));
+    // `why` is an object of rank reasons; only the title-only case needs words for the owner.
+    const hits = r.results.map(hit => h('a', { class: 'card lib-hit', href: '#/library/' + encodeURIComponent(hit.conversation) },
+      h('strong', {}, hit.title || '—'), ' ', h('span', { class: 'badge' }, hit.origin),
+      hit.kind === 'title' ? h('small', { class: 'muted' }, ' · ' + lt('titleOnly')) : h('p', {}, hit.excerpt || '')));
+    const skipped = (r.coverage || []).filter(c => c.skipped).map(c => c.label);
+    results.replaceChildren(...(hits.length ? hits : [h('p', { class: 'muted' }, lt('noHits'))]),
+      ...(skipped.length ? [h('p', { class: 'muted' }, lt('notCovered') + ' ' + skipped.join(', '))] : []));
   };
   query.addEventListener('keydown', e => { if (e.key === 'Enter') run().catch(libError); });
   const jobs = Object.values(status.jobs || {}).filter(j => j.state === 'running');
