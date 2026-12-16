@@ -81,6 +81,9 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_claude` | Claude Code adapter: sessions and sub-agents, project from recorded `cwd`, branches by `parentUuid`, lineage from `derived-from`. |
 | `library_gemini` | Gemini CLI adapter (JSONL rebuild with `$patch`, `$rewindTo`, `$set`; project hash confirmed only by a known root) and Gemini Apps Takeout import (JSON or inert HTML, stable record identity). |
 | `library_antigravity` | Antigravity adapter per profile: `agy conversations list`, workspace cache, legacy records as metadata, owner-linked transcripts with an explicit speaker mapping. |
+| `library_projects` | Logical projects across sources: owner mapping → same source project → root match by canonical path and volume/file identity; weaker matches (unverified path, Git worktree, repository name) as suggestions; merge, owner mapping, revalidation and bulk remapping of portable roots. |
+| `library_organize` | Local organization (By project only): folders, move and reorder, local names, pin, archive, Trash and Empty Trash with suppression, remove folder (lift or trash), Reset to source layout, owner links, cycle breaking, and the undo journal. |
+| `library_tree` | Paged tree reads for By project and By source, the special lists, `locate` for a selection across views, and Details. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -203,6 +206,27 @@ revisions, receipts, cursors and job state. Indexes derived from it can be rebui
   import. File bytes are copied only when the owner includes them. A versioned mirror is still planned.
 - **Backup.** `backup` writes a consistent copy and a manifest with SHA-256 into a new folder, then verifies
   it. `verify_backup` checks the manifest, hashes, schema and SQLite integrity without changing anything.
+
+### Organization and views
+
+Two layouts share one set of conversation IDs. The source layout is what discovery recorded: source folders
+(`folders.origin = 'source'`, `parent_id`, `project_id`), `placements` rows with `view = 'source'`, original
+titles and the source project of each conversation (`conversations.source_project`). The By project layout is
+derived from it by the views `local_folders` and `local_chats`: a folder the owner moved has `moved = 1` with
+`local_parent_id`/`local_project_id`; a conversation the owner moved has a `placements` row with
+`view = 'local'` and its logical `project_id`; local names live in `local_title`/`local_name`. A refresh only
+updates the source columns, so manual choices persist, and Reset to source layout clears the local ones.
+
+`structural_local` and `structural_source` pick one structural parent per conversation (agent, fork,
+continuation, derivation; a confirmed owner link first in By project). A conversation is listed under that
+parent unless the owner placed it elsewhere; other relations are references. Cycles in source evidence are
+broken after each sync by marking the newest relation unresolved, which lists it under Needs attention.
+
+Every organization action is one write that records the organization columns it changed in `undo_log`;
+undo restores those columns only (or removes rows the action created) with foreign keys deferred to commit.
+Empty Trash is the only removal: it deletes catalogue entries, suppresses their source keys and never touches
+an external conversation. All tree walks (subtrees, `locate`, cycle checks) are iterative, and counts over a
+folder subtree use a recursive CTE, so nesting depth is unlimited.
 
 ## Chat — one discussion
 

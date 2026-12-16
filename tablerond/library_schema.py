@@ -46,6 +46,9 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE TABLE projects (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL,
+        local_name TEXT,
+        pinned INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
         created REAL NOT NULL,
         updated REAL NOT NULL,
         revision INTEGER NOT NULL DEFAULT 1
@@ -73,6 +76,11 @@ MIGRATIONS: tuple[str, ...] = (
         name TEXT NOT NULL,
         position INTEGER NOT NULL DEFAULT 0,
         origin TEXT NOT NULL DEFAULT 'local' CHECK (origin IN ('local', 'source')),
+        -- Local organization of a folder; the source layout above stays intact for Reset to source layout.
+        local_name TEXT,
+        moved INTEGER NOT NULL DEFAULT 0 CHECK (moved IN (0, 1)),
+        local_parent_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+        local_project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
         pinned INTEGER NOT NULL DEFAULT 0,
         archived INTEGER NOT NULL DEFAULT 0,
         trashed REAL,
@@ -84,7 +92,11 @@ MIGRATIONS: tuple[str, ...] = (
         id TEXT PRIMARY KEY,
         origin TEXT NOT NULL CHECK (origin IN {_in(CONNECTORS)}),
         title TEXT NOT NULL DEFAULT '',
+        local_title TEXT,
+        -- project_id is the logical project (By project); source_project is the source record of the original
+        -- project (By source, Reset to source layout).
         project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        source_project TEXT REFERENCES source_objects(id) ON DELETE SET NULL,
         created REAL,
         last_activity REAL,
         availability TEXT NOT NULL DEFAULT 'metadata'
@@ -224,6 +236,82 @@ MIGRATIONS: tuple[str, ...] = (
         purpose TEXT NOT NULL,
         result TEXT NOT NULL,
         created REAL NOT NULL
+    );
+
+    -- Owner choices of project identity: they win over every automatic rule (§5).
+    CREATE TABLE project_mappings (
+        connector TEXT NOT NULL,
+        profile_ns TEXT NOT NULL,
+        native_id TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        created REAL NOT NULL,
+        PRIMARY KEY (connector, profile_ns, native_id)
+    );
+
+    -- Weak or unconfirmed matches (same folder without verified identity, same repository, worktrees).
+    CREATE TABLE project_suggestions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        candidate_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        reason TEXT NOT NULL,
+        evidence TEXT NOT NULL DEFAULT '{{}}',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
+        created REAL NOT NULL,
+        UNIQUE (project_id, candidate_id, reason)
+    );
+
+    CREATE INDEX folders_local_parent ON folders(local_parent_id);
+    CREATE INDEX conversations_source_project ON conversations(source_project);
+    CREATE INDEX project_mappings_project ON project_mappings(project_id);
+
+    -- The By project layout: a folder's local place, and each conversation's folder in it. A conversation
+    -- the owner did not move stays in its source folder while that folder belongs to the same project.
+    CREATE VIEW local_folders AS
+        SELECT id, origin, position, pinned, archived, trashed,
+               CASE WHEN moved THEN local_project_id ELSE project_id END AS project,
+               CASE WHEN moved THEN local_parent_id ELSE parent_id END AS parent,
+               coalesce(local_name, name) AS name, name AS source_name
+        FROM folders;
+
+    CREATE VIEW local_chats AS
+        SELECT c.id, c.project_id AS project,
+               CASE WHEN l.conversation_id IS NOT NULL THEN l.folder_id
+                    WHEN lf.project IS c.project_id THEN s.folder_id END AS folder,
+               coalesce(l.position, s.position, 0) AS position,
+               l.conversation_id IS NOT NULL AS placed
+        FROM conversations c
+        LEFT JOIN placements l ON l.conversation_id = c.id AND l.view = 'local'
+        LEFT JOIN placements s ON s.conversation_id = c.id AND s.view = 'source'
+        LEFT JOIN local_folders lf ON lf.id = s.folder_id;
+
+    -- One structural parent per conversation for display; other relations stay navigable references.
+    -- By project prefers a confirmed owner link; By source uses recorded source evidence only.
+    CREATE VIEW structural_local AS
+        SELECT r.source_id AS chat, r.target_id AS parent, r.kind, r.origin FROM relations r
+        WHERE r.id = (SELECT r2.id FROM relations r2 WHERE r2.source_id = r.source_id AND r2.status = 'resolved'
+                      AND r2.target_id IS NOT NULL AND r2.origin IN ('owner', 'source')
+                      AND r2.kind IN ('agent_of', 'fork_of', 'continued_from', 'derived_from')
+                      ORDER BY r2.origin = 'owner' DESC,
+                               CASE r2.kind WHEN 'agent_of' THEN 0 WHEN 'fork_of' THEN 1
+                                            WHEN 'continued_from' THEN 2 ELSE 3 END, r2.created, r2.id
+                      LIMIT 1);
+
+    CREATE VIEW structural_source AS
+        SELECT r.source_id AS chat, r.target_id AS parent, r.kind, r.origin FROM relations r
+        WHERE r.id = (SELECT r2.id FROM relations r2 WHERE r2.source_id = r.source_id AND r2.status = 'resolved'
+                      AND r2.target_id IS NOT NULL AND r2.origin = 'source'
+                      AND r2.kind IN ('agent_of', 'fork_of', 'continued_from', 'derived_from')
+                      ORDER BY CASE r2.kind WHEN 'agent_of' THEN 0 WHEN 'fork_of' THEN 1
+                                            WHEN 'continued_from' THEN 2 ELSE 3 END, r2.created, r2.id
+                      LIMIT 1);
+
+    -- Undo of local organization: the rows an action changed, as they were before it.
+    CREATE TABLE undo_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        rows TEXT NOT NULL,
+        created REAL NOT NULL,
+        state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('done', 'undone'))
     );
     """,
 )

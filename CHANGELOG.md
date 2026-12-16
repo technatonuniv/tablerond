@@ -14,6 +14,14 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add logical projects across sources (owner mapping, same source project, or a root confirmed by path and
+  volume/file identity; unverified folders, Git worktrees and same-named repositories become suggestions),
+  merging with undo, revalidation and bulk remapping of roots on portable drives.
+- Add local organization of the library: folders with unlimited nesting, move and reorder, local names,
+  pin, archive (kept apart from the source archive state), Trash with restore, Empty Trash that suppresses
+  source keys, removing a folder by lifting its children or trashing its subtree, Reset to source layout,
+  owner links, and undo. Add paged By project and By source trees, Recent, Pinned, Archived, Unassigned,
+  Needs attention and Trash lists, locating a selection across views, and Details.
 - Add the Gemini CLI connector (sessions rebuilt with patches, rewinds and metadata updates; sub-agent
   sessions; projects named only when a known folder matches the recorded hash), the Gemini Apps import
   from a selected Takeout export (JSON or HTML, no account access) and the Antigravity connector

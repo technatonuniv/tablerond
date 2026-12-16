@@ -15,7 +15,7 @@ import json
 import threading
 import time
 
-from . import library_schema
+from . import library_organize, library_projects, library_schema
 from .library_sources import Adapter, Cancelled, Discovery, SourceChat, check, fingerprint
 from .library_store import Library, Priority, new_id
 
@@ -103,6 +103,10 @@ def preview(lib: Library, connection_id: str, adapter: Adapter, cancel: threadin
             "SELECT kind, scope, native_id FROM suppressions WHERE connector = ? AND profile_ns = ?",
             (adapter.connector, adapter.profile_ns))}
     selected = set(info["options"].get("projects") or [])
+    loose = sum(1 for c in found.chats if not c.project)
+    if loose:  # chats without a source project are one selectable group; they land in Unassigned
+        plan.projects.append({"native_id": "", "name": "", "known": True,
+                              "selected": info["options"].get("subscribe_all") or "" in selected, "chats": loose})
     for project in found.projects:
         plan.projects.append({"native_id": project.native_id, "name": project.name,
                               "known": ("project", "", project.native_id) in known,
@@ -146,8 +150,9 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
     if info["state"] == "disconnected":
         raise PermissionError("the connection is disconnected")
     subscribe = projects == "all"
-    chosen = {p.native_id for p in plan.discovery.projects} if subscribe else set(projects)
-    unknown = chosen - {p.native_id for p in plan.discovery.projects}
+    offered = {p["native_id"] for p in plan.projects}
+    chosen = offered if subscribe else set(projects)
+    unknown = chosen - offered
     if unknown:
         raise ValueError("the selection is not part of this preview")
     cid, key = plan.connection_id, _key(plan.connection_id)
@@ -164,12 +169,16 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
         options["subscribe_all"] = bool(options.get("subscribe_all") or subscribe)
         lib.write(lambda conn: conn.execute("UPDATE connections SET options = ?, updated = ? WHERE id = ?",
                                             (json.dumps(options), _now(), cid)), key=key)
+        created: list[str] = []
         for project in plan.discovery.projects:
             if project.native_id in chosen:
                 check(cancel)
-                lib.write(lambda conn, p=project: _upsert_project(conn, cid, info, p), key=key)
+                roots = library_projects.inspect_roots(project)  # file system, outside the write
+                lib.write(lambda conn, p=project, r=roots: _upsert_project(conn, cid, info, p, r, created), key=key)
+        if created:
+            library_projects.suggest(lib, created)
         for chat in plan.discovery.chats:
-            if chat.project not in chosen:
+            if (chat.project or "") not in chosen:
                 continue
             check(cancel)
             action = actions.get((chat.scope, chat.native_id))
@@ -187,7 +196,8 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
             except Exception as exc:  # one unreadable chat must not stop the others
                 report["failed"].append({"native_id": chat.native_id, "reason": str(exc)})
         check(cancel)
-        lib.write(lambda conn: _link(conn, cid, info, plan.discovery, chosen), key=key)
+        lib.write(lambda conn: (_link(conn, cid, info, plan.discovery, chosen),
+                                library_organize.break_cycles(conn)), key=key)
         if plan.discovery.complete:
             missing = [(i["scope"], i["native_id"]) for i in plan.items
                        if i["action"] == "missing" and i["scope"] in chosen]
@@ -221,24 +231,17 @@ def _record(conn, cid, info, kind, scope, native, local_kind, local_id, revision
          revision, location, _now()))
 
 
-def _upsert_project(conn, cid, info, project):
-    local = _local(conn, cid, info, "project", "", project.native_id)
-    now = _now()
-    if local is None:
-        local = new_id()
-        conn.execute("INSERT INTO projects(id, name, created, updated) VALUES (?, ?, ?, ?)",
-                     (local, project.name, now, now))
-    for position, root in enumerate(project.roots):
-        exists = conn.execute("SELECT id FROM roots WHERE project_id = ? AND display_path = ?",
-                              (local, root.display_path)).fetchone()
-        if exists:
-            conn.execute("UPDATE roots SET canonical = ?, volume = ?, file_id = ?, position = ?, online = 1 "
-                         "WHERE id = ?", (root.canonical, root.volume, root.file_id, position, exists[0]))
-        else:
-            conn.execute("INSERT INTO roots(id, project_id, display_path, canonical, volume, file_id, position) "
-                         "VALUES (?, ?, ?, ?, ?, ?, ?)", (new_id(), local, root.display_path, root.canonical,
-                                                          root.volume, root.file_id, position))
+def _upsert_project(conn, cid, info, project, roots, created: list):
+    recorded = _local(conn, cid, info, "project", "", project.native_id)
+    local, new = library_projects.resolve(conn, info["connector"], info["profile_ns"], project, recorded, roots)
+    if new:
+        created.append(local)
+    library_projects.store_roots(conn, local, roots)
     _record(conn, cid, info, "project", "", project.native_id, "project", local)
+    if recorded and recorded != local:  # an owner mapping changed the logical project
+        conn.execute("UPDATE source_objects SET local_id = ? WHERE connector = ? AND profile_ns = ? AND "
+                     "kind = 'project' AND scope = '' AND native_id = ?",
+                     (local, info["connector"], info["profile_ns"], project.native_id))
     return local
 
 
@@ -258,14 +261,20 @@ def _section(conn, cid, info, project_local, chat: SourceChat):
 
 def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
     project_local = _local(conn, cid, info, "project", "", chat.project) if chat.project else None
+    source_project = conn.execute(
+        "SELECT id FROM source_objects WHERE connector = ? AND profile_ns = ? AND kind = 'project' AND scope = '' "
+        "AND native_id = ?", (info["connector"], info["profile_ns"], chat.project)).fetchone() if chat.project else None
+    source_project = source_project[0] if source_project else None
     local = _local(conn, cid, info, "chat", chat.scope, chat.native_id)
     details = json.dumps(chat.details)
     if local is None:
         local = new_id()
         retention = "snapshot" if messages is not None else "index"
-        conn.execute("INSERT INTO conversations(id, origin, title, project_id, created, last_activity, availability, "
-                     "retention, pinned, source_archived, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (local, info["connector"], chat.title, project_local, chat.created, chat.last_activity,
+        conn.execute("INSERT INTO conversations(id, origin, title, project_id, source_project, created, last_activity, "
+                     "availability, retention, pinned, source_archived, details) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (local, info["connector"], chat.title, project_local, source_project, chat.created,
+                      chat.last_activity,
                       chat.availability, retention, int(chat.pinned), int(chat.archived), details))
         if messages is not None:
             _store_messages(conn, local, messages)
@@ -273,9 +282,12 @@ def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
         retention = conn.execute("SELECT retention FROM conversations WHERE id = ?", (local,)).fetchone()[0]
         # A retained copy is never demoted: availability describes the source, the copy stays readable.
         availability = chat.availability if retention == "index" else "readable"
-        conn.execute("UPDATE conversations SET title = ?, project_id = coalesce(project_id, ?), last_activity = ?, "
-                     "availability = ?, source_archived = ?, details = ?, revision = revision + 1 WHERE id = ?",
-                     (chat.title, project_local, chat.last_activity, availability, int(chat.archived), details, local))
+        # The source title and archive state are refreshed; local names, projects and placements are not.
+        conn.execute("UPDATE conversations SET title = ?, project_id = coalesce(project_id, ?), "
+                     "source_project = coalesce(?, source_project), last_activity = ?, availability = ?, "
+                     "source_archived = ?, details = ?, revision = revision + 1 WHERE id = ?",
+                     (chat.title, project_local, source_project, chat.last_activity, availability,
+                      int(chat.archived), details, local))
     folder = _section(conn, cid, info, project_local, chat)
     conn.execute("INSERT INTO placements(conversation_id, view, folder_id, position) VALUES (?, 'source', ?, ?) "
                  "ON CONFLICT(conversation_id, view) DO UPDATE SET folder_id = excluded.folder_id, "
