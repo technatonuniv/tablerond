@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the 0.11.0 specification for the chat library, native desktop client and project memory
+  (`docs/CHAT_EXCHANGE.md`). Development rules now allow a reviewed dependency allowlist and
+  permit short live checks while building source connectors.
+- Require Python 3.14 or later. `run.py`, `Start-Tablerond.ps1` and `start.sh` skip or refuse older
+  interpreters with a readable message. CI and standalone builds use 3.14.
 - Keep private storage out of attachments and Git summaries. Scope history to the selected folder,
   print only the local opener path and exclude local errors from participant prompts.
 - Bind CLI continuations and web permission to a verified local chat revision. Stop active chats

@@ -24,6 +24,8 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
 
 ## Next
 
+- 0.11.0: chat library, source connectors, native desktop client, hybrid search, project memory,
+  export and continuation in other clients, as one release. See the [specification](CHAT_EXCHANGE.md).
 - Extend project test and build profiles only where process, file, network and resource
   isolation can be enforced and termination verified on the target operating system.
 - Improve project file selection while typing and role changes in an ordinary chat.

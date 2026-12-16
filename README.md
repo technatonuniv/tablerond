@@ -38,7 +38,7 @@ and follow your organization's software policy.
 <details>
 <summary>Run from source or try simulated replies</summary>
 
-For the source checkout, use [Python 3.11 or later](https://www.python.org/downloads/).
+For the source checkout, use [Python 3.14 or later](https://www.python.org/downloads/).
 Run `python run.py --open` or use `Start-Tablerond.cmd` on Windows and `./start.sh` on macOS and Linux.
 
 Run `python run.py --demo --open` from source or pass `--demo` to a desktop launcher.

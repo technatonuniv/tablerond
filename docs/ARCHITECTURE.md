@@ -636,7 +636,7 @@ without `O_CREAT`. A handle must match the validated directory entry before it c
 Run `python tools/package.py <new-directory>` from a clean checkout. It reads the committed Git tree,
 selects only runtime files, documentation, license and launchers, and creates two ZIPs, a Linux tarball
 and `SHA256SUMS.txt`. The macOS ZIP also offers the shell launcher as an executable Finder command.
-These source archives need Python 3.11 or later. They exclude the interpreter and private data.
+These source archives need Python 3.14 or later; `run.py` and the launchers refuse older interpreters. They exclude the interpreter and private data.
 
 Before publication, run **Check release packages** against the exact commit. The manual workflow
 has read-only repository access. It extracts the native archive on each hosted OS, checks the launcher

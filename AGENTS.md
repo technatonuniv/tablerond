@@ -6,7 +6,16 @@ For people and AI agents (Claude, Codex) working on Tablerond.
   developer docs (`docs/`, `CHANGELOG.md`, this file) are in English. User docs exist in two languages:
   `README.md` and `README.ru.md` — change both. Interface strings exist in both languages (`web/i18n.js`;
   `tablerond/i18n.py` `TEXT`, `RULES`, `EXTRA`, `ROLES`) — add both.
-- **Standard library only.** No dependencies, no build step, nothing loaded from the internet by the page.
+- **Dependencies.** Use the standard library where it is sufficient. From 0.11.0 the maintainer allows a
+  reviewed allowlist (`docs/CHAT_EXCHANGE.md` §15): Qt (PySide6) for the desktop client, archive
+  interoperability and the optional local inference and index stack, with justified transitives only.
+  Pin every entry by version and hash per platform; document its purpose, license, redistribution,
+  offline installation, update and rollback. The base application runs without the optional semantic
+  package. Nothing is downloaded or loaded from the internet at run time, and standalone builds work
+  without system Python or a network installation. Adding anything outside the allowlist needs a
+  separate decision of the maintainer.
+- **Python 3.14+** everywhere: source, launchers, standalone builds and CI (standard-library
+  `compression.zstd` is needed for compressed Codex sessions). `run.py` and the launchers refuse older interpreters.
 - **Structure.** The server is the package `tablerond/` (one module per concern, imports go one way; see the
   module table in `docs/ARCHITECTURE.md`), started by `run.py`. The page is `web/i18n.js`, `web/app.js` (core),
   `web/features.js` (tools). Put new code in the module it belongs to; split a module that stops reading as a
@@ -28,10 +37,13 @@ For people and AI agents (Claude, Codex) working on Tablerond.
   transcripts. `data/`, `discussions/` and `.tablerond/` are ignored; keep it that way.
 - **Quota.** Tests never call models: they use stand-in participants (`tablerond.AGENTS`). Try the page with
   `--demo`. A live check with real models — short (one or two replies, "answer in one sentence") and only when
-  the `claude`/`codex` invocation changes.
+  the `claude`/`codex` invocation changes, or while working on a source connector or an Open in destination
+  (Codex, Claude Code, Antigravity, Gemini). Live checks use synthetic content and never read the
+  maintainer's real histories into the repository.
 - **Before a commit:** `python -m unittest discover -s tests -v`; `node --check web/app.js` if Node is at hand;
   for `.ps1` — parses without errors in PowerShell 7 and 5.1 (UTF-8 with BOM, CRLF); `.cmd` — ASCII only;
   `.sh` — LF.
 - **Docs are part of the change:** README (both languages), `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` (remove
-  or mark what is done), `CHANGELOG.md`.
+  or mark what is done), `CHANGELOG.md`. Specifications (`docs/TEAM_MODE.md`, `docs/CHAT_EXCHANGE.md`) stay in
+  the repository but out of distribution packages: only the files listed in `tools/package.py` ship.
 - **Git:** branch `main`. Pushing, creating remotes or releases — only with the maintainer's permission.
