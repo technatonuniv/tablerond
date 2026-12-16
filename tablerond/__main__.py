@@ -33,6 +33,9 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
                              "pinned files); every file is checked by SHA-256")
     parser.add_argument("--remove-component", metavar="NAME")
     parser.add_argument("--rollback-component", metavar="NAME", help="Return to the previously installed version")
+    parser.add_argument("--browser", action="store_true",
+                        help="Use the page in the browser even when the desktop window (Qt) is installed")
+    parser.add_argument("--window-smoke", action="store_true", help=argparse.SUPPRESS)  # packaged build check
     if desktop:
         parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
@@ -68,6 +71,16 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
         print(json.dumps(result, indent=1, ensure_ascii=False))
         return
     packages.activate()
+    if not args.browser and not desktop and desktop_available():
+        try:
+            providers.reload_profiles()
+        except (OSError, ValueError, RecursionError):
+            print("API profiles unavailable. Check api.json in the data folder.", flush=True)
+        room = Room()
+        if args.project:
+            room.add_project(args.project)
+        from .desktop_app import run
+        raise SystemExit(run(room, args))
     port = args.port or int(CFG.get("port", 8765))
     url = f"http://127.0.0.1:{port}/"
     if already_running(port, demo=args.demo):
@@ -106,6 +119,16 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
         server.shutdown()
         server.server_close()
         access.forget(port)
+
+
+def desktop_available() -> bool:
+    """The Qt window runs when the desktop component (or a PySide6 the owner installed) can be imported."""
+    import importlib.util
+    try:
+        return all(importlib.util.find_spec(name) for name in ("PySide6.QtWidgets", "PySide6.QtSvg",
+                                                                "PySide6.QtNetwork"))
+    except (ImportError, ValueError):
+        return False
 
 
 if __name__ == "__main__":

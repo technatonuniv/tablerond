@@ -36,7 +36,7 @@ jobs:
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - name: Freeze Python and the application
         run: |
-          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 certifi==2026.11.20
+          python -m pip install --only-binary=:all: pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.11 certifi==2026.11.20 PySide6-Essentials==6.12.1 shiboken6==6.12.1
           python desktop/build.py out
       - name: Install on a disposable Windows desktop and check the shortcut
         if: runner.os == 'Windows'

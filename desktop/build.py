@@ -25,6 +25,12 @@ def build(out: Path, *, app=False):
         cmd.extend(["--windowed", "--icon", str(icon)])
     if app:
         cmd.extend(["--osx-bundle-identifier", "org.tablerond.desktop"])
+    # The Qt window is the normal client of a standalone build: bundle the pinned PySide6 (QtWidgets, QtSvg,
+    # QtNetwork for the single-instance socket) and the desktop modules that are imported by name.
+    cmd.extend(["--hidden-import", "PySide6.QtSvg", "--hidden-import", "PySide6.QtNetwork"])
+    for module in sorted(p.stem for p in (ROOT / "tablerond").glob("desktop_*.py")):
+        cmd.extend(["--hidden-import", "tablerond." + module])
+    cmd.extend(["--add-data", f"{ASSETS / 'Tablerond.png'}{os.pathsep}desktop"])
     for src, dst in [(ROOT / "web", "web"), (ROOT / "guides", "guides"), (ASSETS / "launcher.png", ".")]:
         cmd.extend(["--add-data", f"{src}{os.pathsep}{dst}"])
     cmd.extend(["--add-data", f"{out / 'notices.txt'}{os.pathsep}.",

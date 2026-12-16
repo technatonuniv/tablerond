@@ -172,9 +172,20 @@ def check(executable, version, root, *, discovery=False):
             proc.wait(timeout=15)
 
 
+def check_window(executable: Path, root: Path) -> None:
+    """The bundled Qt window starts offscreen, builds every section and exits with code 0."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PYTHON", "TABLEROND_", "VIRTUAL_ENV"))}
+    env.update(PATH=str(root), APPIMAGE_EXTRACT_AND_RUN="1", QT_QPA_PLATFORM="offscreen")
+    done = subprocess.run([str(executable), "--demo", "--window-smoke", "--data", str(root / "window")], cwd=root,
+                          env=env, timeout=180, capture_output=True)
+    assert done.returncode == 0, (done.returncode, done.stderr[-2000:])
+
+
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp:
         check(Path(sys.argv[1]).absolute(), sys.argv[2], Path(temp))
+    with tempfile.TemporaryDirectory() as temp:
+        check_window(Path(sys.argv[1]).absolute(), Path(temp))
     if "--discovery" in sys.argv:
         with tempfile.TemporaryDirectory() as temp:
             check(Path(sys.argv[1]).absolute(), sys.argv[2], Path(temp), discovery=True)

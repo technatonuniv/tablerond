@@ -138,6 +138,42 @@ def builtin(data: dict) -> str:
     return who
 
 
+def export_chat(room: Room, q: dict) -> tuple[bytes, str, str]:
+    """One chat as a downloadable file: (bytes, MIME type, file name). Shared by both clients."""
+    chat = room.peek(q.get("chat", ""))
+    fmt = q.get("fmt", "md")
+    if fmt == "html":
+        body, kind, name = export_html(chat).encode("utf-8"), "text/html; charset=utf-8", "chat.html"
+    elif fmt == "work":
+        body = chat.reviewed_patch(q.get("review", ""))
+        kind, name = "application/octet-stream", "work.diff"
+    elif fmt == "json":
+        with chat.lock:
+            exported = dict(chat.state, sessions={}, seen={}, web=False, queue=[])
+            body = json.dumps(exported, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
+        kind, name = "application/json", "chat.json"
+    else:
+        files = {"md": (chat.md_path, "text/markdown; charset=utf-8"),
+                 "summary": (chat.dir / "summary.md", "text/markdown; charset=utf-8"),
+                 "verdict": (chat.dir / "verdict.md", "text/markdown; charset=utf-8")}
+        path, kind = files.get(fmt, files["md"])
+        body, name = safeio.read_bytes(path, MAX_CHAT, root=chat.project), path.name
+    return body, kind, f"{chat.dir.name}-{name}"
+
+
+def chat_attachment(room: Room, q: dict) -> tuple[bytes, str]:
+    """The original bytes of a file attached to a message, only if a message of that chat lists it."""
+    chat = room.peek(q.get("chat", ""))
+    rel = q.get("f", "")
+    record = next((a for m in chat.state["messages"] for a in m.get("attachments") or []
+                   if a.get("file") == rel), None)
+    if not record:
+        raise KeyError("bad file")
+    path, data = read_attachment(chat.dir, chat.project, record)
+    mime = IMAGE_TYPES[path.suffix.lower()] if record.get("kind") == "image" else "text/plain; charset=utf-8"
+    return data, mime
+
+
 def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None, library=None) -> tuple[dict, dict]:
     """GET and POST handlers. A handler raising KeyError/ValueError answers 4xx with the message."""
     updates = updates or Updates(demo=bool(CFG.get("demo")))
@@ -459,38 +495,13 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
             return f"127.0.0.1:{port_now}", f"localhost:{port_now}"
 
         def download(self, q: dict) -> None:
-            chat = room.peek(q.get("chat", ""))
-            fmt = q.get("fmt", "md")
-            if fmt == "html":
-                body, kind, name = export_html(chat).encode("utf-8"), "text/html; charset=utf-8", "chat.html"
-            elif fmt == "work":
-                body = chat.reviewed_patch(q.get("review", ""))
-                kind, name = "application/octet-stream", "work.diff"
-            elif fmt == "json":
-                with chat.lock:
-                    exported = dict(chat.state, sessions={}, seen={}, web=False, queue=[])
-                    body = json.dumps(exported, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
-                kind, name = "application/json", "chat.json"
-            else:
-                files = {"md": (chat.md_path, "text/markdown; charset=utf-8"),
-                         "summary": (chat.dir / "summary.md", "text/markdown; charset=utf-8"),
-                         "verdict": (chat.dir / "verdict.md", "text/markdown; charset=utf-8")}
-                path, kind = files.get(fmt, files["md"])
-                body, name = safeio.read_bytes(path, MAX_CHAT, root=chat.project), path.name
-            name = f"{chat.dir.name}-{name}"
+            body, kind, name = export_chat(room, q)
             # attachment + nosniff: an exported HTML file is downloaded, never rendered under our origin
             self.reply(200, body, kind, {"Content-Disposition": f"attachment; filename=\"{quote(name)}\"; "
                                                                 f"filename*=UTF-8''{quote(name)}"})
 
         def attachment(self, q: dict) -> None:
-            chat = room.peek(q.get("chat", ""))
-            rel = q.get("f", "")
-            record = next((a for m in chat.state["messages"] for a in m.get("attachments") or []
-                           if a.get("file") == rel), None)
-            if not record:
-                raise KeyError("bad file")
-            path, data = read_attachment(chat.dir, chat.project, record)
-            mime = IMAGE_TYPES[path.suffix.lower()] if record.get("kind") == "image" else "text/plain; charset=utf-8"
+            data, mime = chat_attachment(room, q)
             self.reply(200, data, mime)
 
         def do_GET(self):

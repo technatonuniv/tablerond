@@ -1,4 +1,5 @@
-"""Native launcher for the frozen application. The local server and its access checks are shared."""
+"""Launcher of the frozen application: the bundled Qt window, or the page with a small Tk window when Qt cannot
+start or `--browser` is given. The local server and its access checks are shared with the source version."""
 import ctypes
 import os
 import queue
@@ -104,8 +105,61 @@ class Desktop:
         root.mainloop()
 
 
+def window_wanted() -> bool:
+    """The bundled Qt window is the normal client; the page stays for --browser and the packaged smoke test."""
+    if any(flag in sys.argv for flag in ("--browser", "--no-browser")):
+        return False
+    try:
+        import PySide6.QtWidgets  # noqa: F401  (bundled by the build)
+    except ImportError:
+        return False
+    if sys.platform.startswith("linux") and "--probe-window" not in sys.argv:
+        # Qt aborts the process when no platform plugin can start (for example a missing libxcb-cursor0).
+        # Try it in a child first and keep the page when it fails.
+        import subprocess
+        try:
+            probe = subprocess.run([sys.executable, "--probe-window"], capture_output=True, timeout=30)
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return probe.returncode == 0
+    return True
+
+
+def run_window():
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    if "--probe-window" in sys.argv:
+        QApplication(sys.argv[:1])
+        raise SystemExit(0)
+    app = QApplication(sys.argv[:1])
+    if not (os.environ.get("TABLEROND_HOME") or any(a == "--data" or a.startswith("--data=") for a in sys.argv)):
+        try:
+            with tempfile.TemporaryFile(dir=config.PORTABLE):
+                pass
+        except OSError:
+            ui = pack(system_language())["ui"]
+            folder = QFileDialog.getExistingDirectory(None, ui["desktopFolder"])
+            if not folder:
+                raise SystemExit(0)
+            os.environ["TABLEROND_HOME"] = str(Path(folder) / "Tablerond-data")
+    try:
+        main()
+    finally:
+        app.quit()
+
+
 if __name__ == "__main__":
     restore_search_paths()
+    if window_wanted():
+        try:
+            run_window()
+        except SystemExit:
+            raise
+        except Exception as exc:  # show the reason instead of a silent exit
+            from PySide6.QtWidgets import QApplication, QMessageBox
+            QApplication.instance() or QApplication(sys.argv[:1])
+            QMessageBox.critical(None, "Tablerond", str(exc))
+            raise SystemExit(1) from None
+        raise SystemExit(0)
     app = Desktop()
     try:
         app.choose_storage()

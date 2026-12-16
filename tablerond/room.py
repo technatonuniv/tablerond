@@ -37,6 +37,8 @@ class Room:
     def __init__(self):
         self.lock = threading.RLock()
         self.rev_lock = threading.Lock()  # separate: chats bump it while holding their own lock
+        # The desktop client waits on this instead of polling; HTTP clients still poll /api/poll.
+        self.changed = threading.Condition(self.rev_lock)
         self._guards = weakref.WeakValueDictionary()
         self._epochs: dict[str, int] = {}
         self.chats: dict[str, Chat] = {}
@@ -51,6 +53,13 @@ class Room:
     def touch(self) -> None:
         with self.rev_lock:
             self.rev += 1
+            self.changed.notify_all()
+
+    def wait_change(self, rev: int, timeout: float) -> int:
+        """Block until the revision differs from `rev` or the timeout passes; return the current one."""
+        with self.changed:
+            self.changed.wait_for(lambda: self.rev != rev, timeout)
+            return self.rev
 
     # --- projects ----------------------------------------------------------------------------------------
     def projects(self) -> list[dict]:
