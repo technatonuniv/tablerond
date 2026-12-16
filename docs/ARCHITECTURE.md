@@ -73,6 +73,9 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_schema` | Versioned SQLite schema of the chat library, migrations with a recovery copy, startup reconciliation. |
 | `library_writer` | Single writer thread: priority queue with per-object order, reserves, batching, idempotency, halt on storage failure. |
 | `library_store` | Catalogue location, writer ownership lock, read-only views, short read transactions, verified backups. |
+| `library_sources` | Adapter contract: capabilities with reasons, source projects, chats, messages, relations and discovery results. |
+| `library_native` | Read-only adapter for Tablerond project chats through the existing history validation. |
+| `library_sync` | Connect, preview, confirm, refresh, mark missing, hide, disconnect and stream or read a timeline. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -181,6 +184,18 @@ revisions, receipts, cursors and job state. Indexes derived from it can be rebui
   version readable. A newer schema is refused.
 - **Startup.** Running jobs that declared themselves resumable return to the queue. Others become
   `unknown`. Nothing paid or irreversible is replayed from a queued entry.
+- **Sources.** An adapter reports capabilities, then discovers projects, chats and relations on an owner
+  action. Discovery reads only and never writes to the source. Unreadable chats stay as `unavailable`
+  entries with a reason. `preview` compares a discovery with the catalogue and changes nothing.
+  `apply` commits the projects the owner selected, then each chat as its own unit, then the links.
+  A cancel or a failed chat keeps every committed unit. Later refreshes use the stored selection. New
+  projects join only after an explicit subscription to all. Absence marks a chat missing only after a
+  complete scan of its project. A retained copy is never demoted or erased. Hiding records a suppression
+  so a refresh does not bring the chat back. A link to a parent outside the selection stays
+  `unresolved`. It is reattached only by exact identity.
+- **Retention.** `index` keeps keys, locators, revisions and display metadata and streams text from the
+  connected source. `snapshot` also stores visible messages and attachment descriptors at the first
+  import. File bytes are copied only when the owner includes them. A versioned mirror is still planned.
 - **Backup.** `backup` writes a consistent copy and a manifest with SHA-256 into a new folder, then verifies
   it. `verify_backup` checks the manifest, hashes, schema and SQLite integrity without changing anything.
 

@@ -3,6 +3,7 @@ the program unless TABLEROND_HOME or --data says otherwise; nothing is written t
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -70,6 +71,11 @@ def data_dir(override: str | None = None) -> Path:
 
 def storage() -> Path:
     return SETTINGS_PATH.parent if SETTINGS_PATH else PORTABLE / "data"
+
+
+def project_id(path: str | Path) -> str:
+    """Short key of a registered project in chat keys and URLs (not an identity: it follows the path)."""
+    return hashlib.sha1(os.path.normcase(str(Path(path).resolve())).encode("utf-8")).hexdigest()[:10]
 
 
 def chat_root(project: Path) -> Path:

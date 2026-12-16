@@ -8,6 +8,9 @@
 - Add the library catalogue for 0.11.0: a versioned SQLite schema, a single writer per catalogue
   with priorities, per-object order, reserved capacity, idempotent retries and a halt on storage
   failure, read-only views, migrations with a recovery copy and verified backups.
+- Add the library source contract and the Tablerond connector. Discovery is read-only, preview
+  changes nothing, selected projects are committed chat by chat, refreshes are stable, and missing,
+  hidden and unresolved items stay explicit. Add the 0.10.0 action parity checklist (`docs/PARITY.md`).
 - Require Python 3.14 or later. `run.py`, `Start-Tablerond.ps1` and `start.sh` skip or refuse older
   interpreters with a readable message. CI and standalone builds use 3.14.
 - Keep private storage out of attachments and Git summaries. Scope history to the selected folder,

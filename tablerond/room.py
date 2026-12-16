@@ -3,7 +3,6 @@ stopped chat is continued by loading it again.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -13,7 +12,7 @@ import weakref
 from functools import wraps
 from pathlib import Path
 
-from .config import CFG, chat_root, save_settings
+from .config import CFG, chat_root, project_id, save_settings
 from .attachments import prepare_attachments, read_attachment, store_attachments
 from .i18n import RULES
 from .languages import pack
@@ -21,10 +20,6 @@ from .repo import git_changes, git_head
 from . import providers, safeio
 from .chat import Chat, clean_members
 from .history import read_state
-
-
-def project_id(path: str | Path) -> str:
-    return hashlib.sha1(os.path.normcase(str(Path(path).resolve())).encode("utf-8")).hexdigest()[:10]
 
 
 def per_chat(fn):

@@ -62,8 +62,17 @@ def _trusted(folder: Path, project: Path, raw: bytes) -> bool:
 
 
 def read_state(folder: Path, project: Path, *, continuation: bool = False) -> dict:
+    return read_raw_state(folder, project, continuation=continuation)[1]
+
+
+def read_raw_state(folder: Path, project: Path, *, continuation: bool = False) -> tuple[bytes, dict]:
+    """The validated state together with the exact bytes it came from (the library fingerprints them)."""
     _require(folder.parent == chat_root(project) and re.fullmatch(r"[\w-]{1,64}", folder.name))
     raw = safeio.read_bytes(folder / "chat.json", MAX_CHAT, root=project)
+    return raw, _parse(raw, folder, project, continuation)
+
+
+def _parse(raw: bytes, folder: Path, project: Path, continuation: bool) -> dict:
     state = safeio.load_json(raw)
     _require(isinstance(state, dict) and isinstance(state.get("messages"), list))
     _require(isinstance(state.get("title"), str))
