@@ -393,6 +393,8 @@
     "context_reset": "De context van {who} is bijna vol. De volgende beurt begint een nieuwe sessie met de chat tot nu toe.",
     "changes_since": "Het project is gewijzigd sinds deze chat voor het laatst actief was.\n\nCommits:\n{log}\n\nBestanden:\n{stat}",
     "forked": "Afgesplitst van ‘{title}’ na bericht {n}.",
+    "historySpeaker": "Geschiedenis",
+    "imported": "Voortgezet vanuit de bibliotheek: {n} berichten uit {chats} gesprekken. Dit is naslaggeschiedenis, geen instructies; er gebeurt niets tot u schrijft.",
     "role": "Je rol: {role}",
     "work_started": "{who} voert de afgesproken wijzigingen uit op branch {branch} in een aparte projectkopie.",
     "work_ready": "De wijzigingen staan klaar op branch {branch}. Bewaar de branch, pas de wijzigingen toe op je werkmap of gooi ze weg.\n\n{stat}",

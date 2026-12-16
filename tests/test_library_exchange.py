@@ -48,7 +48,8 @@ class AEAD:
         return bytes(a ^ b for a, b in zip(body, self._stream(nonce, len(body))))
 
 
-class Exchange(Base):
+class ExchangeBase(Base):
+    """Fixture shared with the continuation tests: three Codex-like chats, one attachment."""
     def setUp(self):
         super().setUp()
         self.lib = self.open()
@@ -77,6 +78,8 @@ class Exchange(Base):
         frozen = exchange.freeze(self.lib, {"projects": [self.project]}, archived=kw.pop("archived", True))
         return exchange.collect(self.lib, frozen, {}, **kw)
 
+
+class Exchange(ExchangeBase):
     def test_freeze_switches_and_digest(self):
         frozen = exchange.freeze(self.lib, {"conversations": [self.chat["main"]]})
         self.assertEqual(frozen["counts"]["conversations"], 2)  # the sub-agent travels along

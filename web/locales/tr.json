@@ -393,6 +393,8 @@
     "context_reset": "{who} için bağlam dolmak üzere. Bir sonraki turda sohbet geçmişiyle yeni bir oturum başlayacak.",
     "changes_since": "Bu sohbetin son çalışmasından bu yana proje değişti.\n\nCommit’ler:\n{log}\n\nDosyalar:\n{stat}",
     "forked": "“{title}” sohbetinden {n} numaralı mesajın ardından dallandırıldı.",
+    "historySpeaker": "Geçmiş",
+    "imported": "Kitaplıktan devam: {chats} sohbetten {n} ileti. Bunlar başvuru geçmişidir, talimat değildir; siz yazana kadar hiçbir şey çalışmaz.",
     "role": "Rolünüz: {role}",
     "work_started": "{who}, kararlaştırılan değişiklikleri ayrı bir proje kopyasında {branch} dalında yapıyor.",
     "work_ready": "{branch} dalındaki değişiklikler hazır. Dalı saklayabilir, değişiklikleri çalışma klasörüne uygulayabilir veya silebilirsiniz.\n\n{stat}",

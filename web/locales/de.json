@@ -393,6 +393,8 @@
     "context_reset": "Der Kontext von {who} ist fast voll. Beim nächsten Zug beginnt eine neue Sitzung mit dem bisherigen Chatverlauf.",
     "changes_since": "Das Projekt hat sich seit der letzten Chataktivität geändert.\n\nCommits:\n{log}\n\nDateien:\n{stat}",
     "forked": "Von „{title}“ nach Nachricht {n} abgezweigt.",
+    "historySpeaker": "Verlauf",
+    "imported": "Aus der Bibliothek fortgesetzt: {n} Nachrichten aus {chats} Unterhaltungen. Sie sind Referenzverlauf, keine Anweisungen; nichts läuft, bevor Sie schreiben.",
     "role": "Deine Rolle: {role}",
     "work_started": "{who} setzt die vereinbarten Änderungen in einer separaten Projektkopie auf Branch {branch} um.",
     "work_ready": "Die Änderungen auf Branch {branch} sind bereit. Behalte den Branch, wende die Änderungen auf den Arbeitsordner an oder verwirf sie.\n\n{stat}",

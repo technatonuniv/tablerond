@@ -165,20 +165,9 @@ class Chat:
     def create(cls, folder: Path, project: Path, topic: str, *, lang: str, first: str, max_run: int,
                agents: dict, members=None, mode: str = "discuss", web: bool = False, brief: bool = False,
                attachments=None, roles=None, budget=None, on_change=None, prepared=None, api_consent=None) -> "Chat":
-        members = clean_members(members, strict=True)
-        if first in members:  # the first speaker leads the order
-            members = members[members.index(first):] + members[:members.index(first)]
-        now = time.time()
-        mode = mode if mode in MODES else "discuss"
-        safeio.directory(folder, root=project, create=True)
-        state = {"format": 4, "id": folder.name, "title": title_of(topic), "created": now, "updated": now,
-                 "lang": lang, "first": members[0], "next": members[0], "max_run": max_run,
-                 "members": members, "mode": mode, "phase": "blind" if mode == "blind" else "discuss",
-                 "web": bool(web), "brief": bool(brief), "agents": clean_agents(agents, members=members),
-                 "roles": clean_roles(roles, members), "budget": clean_budget(budget),
-                 "spent": {"tokens": 0, "usd": 0.0, "by": {}}, "git_head": git_head(project),
-                 "sessions": {}, "seen": {a: 0 for a in members}, "usage": {}, "messages": [], "queue": [], "pins": [],
-                 "reset": []}
+        state = cls._initial(folder, project, title_of(topic), lang=lang, first=first, max_run=max_run, agents=agents,
+                             members=members, mode=mode, web=web, brief=brief, roles=roles, budget=budget)
+        mode = state["mode"]
         chat = cls(folder, project, state, on_change)
         chat.paused = False
         if not CFG.get("demo"):
@@ -189,6 +178,44 @@ class Chat:
         chat.add("owner", topic, attachments=files)
         if mode == "ask":
             state["ask_round"] = True
+        return chat
+
+    @staticmethod
+    def _initial(folder: Path, project: Path, title: str, *, lang: str, first: str, max_run: int, agents: dict,
+                 members, mode: str, web: bool, brief: bool, roles, budget) -> dict:
+        members = clean_members(members, strict=True)
+        if first in members:  # the first speaker leads the order
+            members = members[members.index(first):] + members[:members.index(first)]
+        now = time.time()
+        mode = mode if mode in MODES else "discuss"
+        safeio.directory(folder, root=project, create=True)
+        return {"format": 4, "id": folder.name, "title": title, "created": now, "updated": now,
+                "lang": lang, "first": members[0], "next": members[0], "max_run": max_run,
+                "members": members, "mode": mode, "phase": "blind" if mode == "blind" else "discuss",
+                "web": bool(web), "brief": bool(brief), "agents": clean_agents(agents, members=members),
+                "roles": clean_roles(roles, members), "budget": clean_budget(budget),
+                "spent": {"tokens": 0, "usd": 0.0, "by": {}}, "git_head": git_head(project),
+                "sessions": {}, "seen": {a: 0 for a in members}, "usage": {}, "messages": [], "queue": [], "pins": [],
+                "reset": []}
+
+    @classmethod
+    def imported(cls, folder: Path, project: Path, title: str, history: list[dict], provenance: dict, *, lang: str,
+                 first: str, max_run: int, agents: dict, members=None, mode: str = "discuss", roles=None, budget=None,
+                 on_change=None) -> "Chat":
+        """A paused chat that starts with a labelled, immutable history segment from the library. Historical
+        speakers are shown but never become participants; nothing runs before the owner sends a message, and
+        the chat inherits no sessions, web access, queue, approvals or work grants."""
+        state = cls._initial(folder, project, title[:120], lang=lang, first=first, max_run=max_run, agents=agents,
+                             members=members, mode=mode, web=False, brief=False, roles=roles, budget=budget)
+        now = time.time()
+        for item in history:
+            state["messages"].append({"id": len(state["messages"]), "who": "history", "text": item["text"],
+                                      "t": item["t"] if isinstance(item.get("t"), (int, float)) and
+                                      0 <= item["t"] < 32_503_680_000 else now, "history": item["history"]})
+        state["imported"] = provenance
+        chat = cls(folder, project, state, on_change)  # paused until the owner writes
+        chat.save()
+        chat.system("imported", n=len(history), chats=len(provenance.get("threads") or []))
         return chat
 
     @classmethod
@@ -260,6 +287,8 @@ class Chat:
         return preset[self.lang if self.lang in preset else "en"] if preset else role
 
     def name(self, who: str) -> str:
+        if who == "history":
+            return tr(self.lang, "historySpeaker")
         name = agent_name(who, self.lang)
         base, _, seat = who.partition("~")
         if not providers.profile(base) and base in self.state["api_names"]:
@@ -278,7 +307,10 @@ class Chat:
         for m in self.state["messages"]:
             stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(m["t"]))
             mark = " (superseded)" if m.get("superseded") else f" ({m['kind']})" if m.get("kind") in ("summary", "verdict") else ""
-            lines += [f"## {self.name(m['who'])} — {stamp}{mark}", "", m["text"], ""]
+            speaker = self.name(m["who"])
+            if m["who"] == "history" and (m.get("history") or {}).get("author"):
+                speaker += f" · {m['history']['author']}"
+            lines += [f"## {speaker} — {stamp}{mark}", "", m["text"], ""]
             for a in m.get("attachments") or []:
                 lines += [f"- {tr(self.lang, 'attachment')}: [{a.get('path') or a['name']}]({a['file']})", ""]
         safeio.write_bytes(self.md_path, "\n".join(lines).encode("utf-8"), root=self.project)
@@ -617,6 +649,10 @@ class Chat:
                 "grant": grant, "access": access}
 
     def render(self, m: dict, images: list | None = None, *, text_only=False, access=None) -> str:
+        if m["who"] == "history":  # reference material from the library, labelled with its original speaker
+            origin = m.get("history") or {}
+            label = " · ".join(str(x) for x in (self.name("history"), origin.get("author"), origin.get("source")) if x)
+            return f"[{label}]\n{m['text']}"
         parts = [f"[{self.name(m['who'])}]\n{m['text']}"]
         if m["who"] == "system":
             return parts[0]

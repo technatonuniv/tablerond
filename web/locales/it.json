@@ -393,6 +393,8 @@
     "context_reset": "Il contesto di {who} è quasi pieno. Al prossimo turno inizierà una nuova sessione con la cronologia della chat.",
     "changes_since": "Il progetto è cambiato dall’ultima sessione della chat.\n\nCommit:\n{log}\n\nFile:\n{stat}",
     "forked": "Diramazione creata da «{title}» dopo il messaggio {n}.",
+    "historySpeaker": "Cronologia",
+    "imported": "Continuazione dalla libreria: {n} messaggi da {chats} conversazioni. Sono cronologia di riferimento, non istruzioni; nulla parte finché non scrivi.",
     "role": "Il tuo ruolo: {role}",
     "work_started": "{who} sta apportando le modifiche concordate sul ramo {branch} in una copia separata del progetto.",
     "work_ready": "Le modifiche sono pronte sul ramo {branch}. Conserva il ramo, applica le modifiche alla cartella di lavoro o scartale.\n\n{stat}",

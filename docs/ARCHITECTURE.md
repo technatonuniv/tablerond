@@ -93,6 +93,8 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_export` | HTML, Markdown and JSON renderers, ZIP with an index, never-overwriting saves verified on disk, receipts. |
 | `library_archive` | Portable archive `tablerond.chat-library` v1: ZIP64 writing with a manifest, full inspection into staging, restore with project mapping and conflict choices, repeat detection and rollback. |
 | `library_crypto` | Password protection container `TRLIBENC` v1 (scrypt, AES-256-GCM blocks with counter and final flag) over an optional reviewed backend; refuses without it. |
+| `library_continue` | Continuation packets bound to conversation and copy revisions: labelled rendering, size, offline outline, Continue in Tablerond and Team input. |
+| `library_open` | Open in Codex, Claude Code, Antigravity, Gemini CLI or Gemini Apps: capability probes, original / branch / context, terminal launch with a manual fallback, approved first send and the launch journal. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -303,6 +305,25 @@ disconnected `archive` connection and are inert history.
 `copy:<revision>` as the content revision of a copy. `library_crypto` defines the protected container; the
 AES-GCM primitive is loaded from the reviewed optional package, and without it protection is refused rather
 than skipped.
+
+### Continue and Open in
+
+`library_continue.packet` turns a frozen selection into an ordered packet: threads with their exact
+messages and revisions (`<catalogue revision>:<copy revision>`), chosen decisions, open issues, the
+owner's brief and next request, all covered by one digest. `verify` lists the conversations that changed
+since review; every consumer refuses a changed packet. `Room.continue_from` creates a paused chat whose
+first messages have `who: "history"` with the original speaker in `history.author`: they render as
+labelled reference material, can never be redone or become participants, and the chat starts with no
+sessions, web access, queue or grants. The native adapter reports such a chat as `derived_from` each
+library conversation it quotes, and sync resolves that link by the library ID. Team input snapshots the
+rendered packet as one `derived` item.
+
+`library_open` probes the installed client's help text for resume, fork and structured output, offers
+the three results with reasons, and builds argument lists from validated IDs only. A context launch
+writes the packet to `library/<mode>/packets/` for the owner to paste; a first request is made only with
+an approval bound to the packet digest, through a text-only command with the packet on stdin, and the
+returned conversation ID must be verified before it is opened. `launches` records each step; a launch
+that sent or may have sent is never sent again and must be reconciled.
 
 ## Chat — one discussion
 

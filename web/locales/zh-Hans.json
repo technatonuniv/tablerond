@@ -393,6 +393,8 @@
     "context_reset": "{who} 的上下文即将用完。下次发言时将开启新会话，并带入此前的聊天记录。",
     "changes_since": "自上次聊天以来，项目有更改。\n\n提交：\n{log}\n\n文件：\n{stat}",
     "forked": "从“{title}”的第 {n} 条消息后创建了分支。",
+    "historySpeaker": "历史",
+    "imported": "从资料库继续：来自 {chats} 个对话的 {n} 条消息。这些是参考历史，不是指令；在你写下内容之前不会运行任何操作。",
     "role": "你的角色：{role}",
     "work_started": "{who} 正在项目独立副本的 {branch} 分支上实施商定的更改。",
     "work_ready": "分支 {branch} 上的更改已就绪。你可以保留分支、将更改应用到工作文件夹或放弃更改。\n\n{stat}",

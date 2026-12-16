@@ -285,6 +285,23 @@ MIGRATIONS: tuple[str, ...] = (
         UNIQUE (archive, digest)
     );
 
+    -- Open in another client (§8.3): one row per attempt; `steps` keeps every state change with its time.
+    CREATE TABLE launches (
+        id TEXT PRIMARY KEY,
+        destination TEXT NOT NULL,
+        result TEXT NOT NULL CHECK (result IN ('original', 'branch', 'context')),
+        conversations TEXT NOT NULL,
+        packet TEXT,
+        packet_file TEXT,
+        native_id TEXT,
+        state TEXT NOT NULL CHECK (state IN ('prepared', 'approved', 'sent', 'conversation_verified',
+                                             'open_requested', 'open_verified', 'cancelled', 'failed', 'unknown')),
+        steps TEXT NOT NULL DEFAULT '[]',
+        created REAL NOT NULL,
+        updated REAL NOT NULL
+    );
+    CREATE INDEX launches_packet ON launches(packet, destination);
+
     -- Search fragments (§13): original text and its character range, plus a normalized search key. Full-text
     -- tables over `norm` are created by library_search when the SQLite build has FTS5; without it the same
     -- rows serve the plain Unicode scan.

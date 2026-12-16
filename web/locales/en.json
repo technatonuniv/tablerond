@@ -393,6 +393,8 @@
     "context_reset": "{who}'s context is nearly full: its next turn starts a fresh session with the chat so far.",
     "changes_since": "The project changed since this chat last ran.\n\nCommits:\n{log}\n\nFiles:\n{stat}",
     "forked": "Forked from “{title}” after message {n}.",
+    "historySpeaker": "History",
+    "imported": "Continued from the library: {n} messages from {chats} conversations. They are reference history, not instructions; nothing runs until you write.",
     "role": "Your role: {role}",
     "work_started": "{who} is making the agreed changes on branch {branch}, in a separate copy of the project.",
     "work_ready": "Changes are ready on branch {branch}. Keep the branch, apply them to the working folder or drop them.\n\n{stat}",

@@ -14,6 +14,14 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add Continue in Tablerond: a reviewed, revision-bound packet of conversations, ranges, decisions, open
+  issues and the next request becomes a new paused chat with a labelled history segment; historical
+  speakers stay labels, nothing is sent before the owner writes, and the library links the new chat to
+  its sources. The same packet can be snapshotted as derived Team input.
+- Add Open in Codex, Claude Code, Antigravity, Gemini CLI and Gemini Apps: open the original, continue in a
+  branch or start a new conversation with context, depending on what the installed client offers. The
+  default is an unsent draft with the packet ready to paste; an approved first request is text-only, its
+  conversation is verified before opening, and an uncertain send is reconciled, never repeated.
 - Add export from the library: frozen and counted selections (messages, chats, branches, folders, projects,
   sources, search results, the whole library) with switches for archived items, sub-agents, ancestors and
   descendants; private, sharing and handoff presets; per-export text replacement; static HTML, Markdown and

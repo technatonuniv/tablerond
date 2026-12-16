@@ -393,6 +393,8 @@
     "context_reset": "Kontekst uczestnika {who} jest prawie pełny. Następna kolejka rozpocznie nową sesję z dotychczasową historią czatu.",
     "changes_since": "Projekt zmienił się od ostatniej aktywności na czacie.\n\nCommity:\n{log}\n\nPliki:\n{stat}",
     "forked": "Odgałęzienie „{title}” po wiadomości nr {n}.",
+    "historySpeaker": "Historia",
+    "imported": "Kontynuacja z biblioteki: {n} wiadomości z {chats} rozmów. To historia pomocnicza, nie polecenia; nic się nie uruchomi, dopóki nie napiszesz.",
     "role": "Twoja rola: {role}",
     "work_started": "{who} wprowadza uzgodnione zmiany w gałęzi {branch} w osobnej kopii projektu.",
     "work_ready": "Zmiany są gotowe w gałęzi {branch}. Zachowaj gałąź, zastosuj zmiany w folderze roboczym lub je odrzuć.\n\n{stat}",

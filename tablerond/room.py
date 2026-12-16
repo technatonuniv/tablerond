@@ -265,6 +265,28 @@ class Room:
         self.touch()
         return new_key
 
+    def continue_from(self, pid: str, title: str, history: list[dict], provenance: dict, *, lang: str = "en",
+                      first: str = "claude", members=None, mode: str = "discuss", roles=None, budget=None,
+                      agents=None, max_run: int | None = None) -> str:
+        """A new paused chat that carries a reviewed history segment from the library (docs/CHAT_EXCHANGE.md §7)."""
+        registration = self._registration(pid)
+        members = clean_members(members, strict=True)
+        if mode in ("discuss", "blind") and len(members) < 2:
+            raise ValueError("a discussion needs at least two participants")
+        with self.lock:
+            self._check_registration(pid, registration)
+            folder = self.free_folder(pid)
+            chat = Chat.imported(folder, registration[0], title, history, provenance,
+                                 lang=lang if lang in RULES else "en", first=first,
+                                 max_run=max(1, min(100, int(max_run or CFG.get("max_run", 10)))),
+                                 agents=agents, members=members, mode=mode, roles=roles, budget=budget,
+                                 on_change=self.touch)
+            key = f"{pid}/{folder.name}"
+            self.chats[key] = chat
+            chat.start()  # paused: the owner asks the next question
+        self.touch()
+        return key
+
     @per_chat
     def edit(self, key: str, operation) -> None:
         pid = key.partition("/")[0]

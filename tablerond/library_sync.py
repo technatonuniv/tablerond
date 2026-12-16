@@ -305,6 +305,11 @@ def _link(conn, cid, info, found: Discovery, chosen):
         if source is None:
             continue
         target = _local(conn, cid, info, "chat", rel.target_scope, rel.target)
+        library = rel.evidence.get("library_conversation")
+        if target is None and isinstance(library, str):
+            # A Tablerond chat continued from the library names the library conversation itself.
+            row = conn.execute("SELECT id FROM conversations WHERE id = ?", (library,)).fetchone()
+            target = row[0] if row else None
         anchor = None
         if target and rel.anchor is not None:
             row = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND native_id = ?",
@@ -313,8 +318,12 @@ def _link(conn, cid, info, found: Discovery, chosen):
         evidence = json.dumps({**rel.evidence, "target": rel.target, "target_scope": rel.target_scope,
                                "anchor": rel.anchor})
         status = "resolved" if target else "unresolved"
-        row = conn.execute("SELECT id, status FROM relations WHERE source_id = ? AND kind = ? AND origin = 'source'",
-                           (source, rel.kind)).fetchone()
+        if isinstance(library, str):  # one chat may quote several library conversations
+            row = conn.execute("SELECT id, status FROM relations WHERE source_id = ? AND kind = ? AND origin = 'source' "
+                               "AND json_extract(evidence, '$.target') = ?", (source, rel.kind, rel.target)).fetchone()
+        else:
+            row = conn.execute("SELECT id, status FROM relations WHERE source_id = ? AND kind = ? AND "
+                               "origin = 'source'", (source, rel.kind)).fetchone()
         if row:
             # Reattach a missing parent only by exact identity; a manual (owner) link is a separate row.
             conn.execute("UPDATE relations SET target_id = ?, status = ?, anchor_message = ?, evidence = ? "

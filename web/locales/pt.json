@@ -393,6 +393,8 @@
     "context_reset": "O contexto de {who} está quase cheio. Na próxima vez, começará uma nova sessão com o histórico da conversa.",
     "changes_since": "O projeto mudou desde a última sessão desta conversa.\n\nCommits:\n{log}\n\nFicheiros:\n{stat}",
     "forked": "Ramificação de «{title}» após a mensagem {n}.",
+    "historySpeaker": "Histórico",
+    "imported": "Continuação a partir da biblioteca: {n} mensagens de {chats} conversas. São histórico de referência, não instruções; nada é executado até você escrever.",
     "role": "O seu papel: {role}",
     "work_started": "{who} está a fazer as alterações acordadas no ramo {branch} de uma cópia separada do projeto.",
     "work_ready": "As alterações estão prontas no ramo {branch}. Mantenha o ramo, aplique as alterações à pasta de trabalho ou descarte-as.\n\n{stat}",

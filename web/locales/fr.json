@@ -393,6 +393,8 @@
     "context_reset": "Le contexte de {who} est presque plein. Au prochain tour, une nouvelle session commencera avec l’historique de la conversation.",
     "changes_since": "Le projet a changé depuis la dernière session de cette conversation.\n\nCommits :\n{log}\n\nFichiers :\n{stat}",
     "forked": "Branche créée à partir de « {title} » après le message {n}.",
+    "historySpeaker": "Historique",
+    "imported": "Suite depuis la bibliothèque : {n} messages de {chats} conversations. C’est un historique de référence, pas des instructions ; rien ne démarre avant que vous écriviez.",
     "role": "Votre rôle : {role}",
     "work_started": "{who} effectue les modifications convenues sur la branche {branch} dans une copie séparée du projet.",
     "work_ready": "Les modifications sont prêtes sur la branche {branch}. Conservez la branche, appliquez les modifications au dossier de travail ou abandonnez-les.\n\n{stat}",

@@ -19,7 +19,7 @@ from .library_sources import (Discovery, SourceAttachment, SourceChat, SourceMes
                               SourceRelation, SourceRoot, capabilities, check, fingerprint)
 
 CHAT_NAME = re.compile(r"[\w-]{1,64}")
-ROLES = {"owner": "user", "system": "system"}
+ROLES = {"owner": "user", "system": "system", "history": "history"}
 MEDIA = {"text": "text/plain", "image": "image", "file": "file", "page": "text/html"}
 
 
@@ -94,6 +94,15 @@ class NativeAdapter:
                     "fork_of", folder.name, cid, chat_scope=native, target_scope=room_keys.get(pid, ""),
                     anchor=str(anchor) if type(anchor) is int else None,
                     evidence={"field": "forked_from", "project_key": pid}))
+            imported = state.get("imported")
+            if isinstance(imported, dict) and isinstance(imported.get("threads"), list):
+                # Continued from the library: link back to the library conversations it quotes.
+                for thread in imported["threads"][:64]:
+                    if isinstance(thread, dict) and isinstance(thread.get("conversation"), str):
+                        found.relations.append(SourceRelation(
+                            "derived_from", folder.name, thread["conversation"], chat_scope=native,
+                            evidence={"field": "imported", "library_conversation": thread["conversation"],
+                                      "revision": thread.get("revision")}))
             last = max((m["t"] for m in messages), default=state.get("updated"))
             return SourceChat(
                 folder.name, native, state.get("title") or folder.name, kind="fork" if forked else "conversation",
@@ -128,8 +137,10 @@ class NativeAdapter:
         for m in state["messages"]:
             check(cancel)
             who = m["who"]
+            if who == "history":  # quoted library history keeps its original speaker as a label
+                who = f"history:{(m.get('history') or {}).get('author') or 'unknown'}"[:120]
             yield SourceMessage(
-                str(m["id"]), m["id"], m["text"], author=who, role=ROLES.get(who, "assistant"),
+                str(m["id"]), m["id"], m["text"], author=who, role=ROLES.get(m["who"], "assistant"),
                 kind=m.get("kind") or "message", t=m["t"], t_precision="subsecond",
                 superseded=bool(m.get("superseded")),
                 attachments=tuple(self._attachment(folder, root, a) for a in m.get("attachments") or ()))
