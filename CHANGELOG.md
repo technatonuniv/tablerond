@@ -14,6 +14,11 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add the Gemini CLI connector (sessions rebuilt with patches, rewinds and metadata updates; sub-agent
+  sessions; projects named only when a known folder matches the recorded hash), the Gemini Apps import
+  from a selected Takeout export (JSON or HTML, no account access) and the Antigravity connector
+  (conversation listing per profile, metadata for formats without a tested reader, linked transcripts
+  with an owner-confirmed speaker mapping).
 - Add the Claude Code connector: projects from the recorded working directory, edited prompts as
   superseded branches, compaction boundaries, sub-agent and inline side-chain timelines, and fork and
   continuation links from session lineage records.
