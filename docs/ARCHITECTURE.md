@@ -76,6 +76,8 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_sources` | Adapter contract: capabilities with reasons, source projects, chats, messages, relations and discovery results. |
 | `library_native` | Read-only adapter for Tablerond project chats through the existing history validation. |
 | `library_sync` | Connect, preview, confirm, refresh, mark missing, hide, disconnect and stream or read a timeline. |
+| `library_files` | Bounded streaming of plain and Zstandard JSON Lines, deferred partial tails, read-only SQLite, time parsing. |
+| `library_codex` | Codex adapter: home resolution, state catalogue, sessions and archives, identity by `session_meta`, visible decoding. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |

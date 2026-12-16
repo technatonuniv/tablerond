@@ -11,6 +11,9 @@
 - Add the library source contract and the Tablerond connector. Discovery is read-only, preview
   changes nothing, selected projects are committed chat by chat, refreshes are stable, and missing,
   hidden and unresolved items stay explicit. Add the 0.10.0 action parity checklist (`docs/PARITY.md`).
+- Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
+  catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
+  records without instructions or hidden reasoning; explicit reports when a decoder is missing.
 - Require Python 3.14 or later. `run.py`, `Start-Tablerond.ps1` and `start.sh` skip or refuse older
   interpreters with a readable message. CI and standalone builds use 3.14.
 - Keep private storage out of attachments and Git summaries. Scope history to the selected folder,

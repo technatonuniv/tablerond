@@ -55,3 +55,105 @@ def native_project(root: Path, name: str = "alpha") -> Path:
     trash.mkdir(parents=True)
     (trash / "chat.json").write_text("{}", encoding="utf-8")
     return project
+
+
+# -- Codex ------------------------------------------------------------------------------------------
+
+CODEX_IDS = ["019a0000-0000-7000-8000-00000000000%d" % i for i in range(1, 7)]
+
+
+def _iso(i: int) -> str:
+    return "2026-05-%02dT10:00:00.000Z" % (1 + i)
+
+
+def codex_rollout(thread_id: str, cwd: str, *, old_format: bool = False, extra: list | None = None) -> list[dict]:
+    """Records of a synthetic rollout. The new format carries each turn as response items and events."""
+    out = [{"type": "session_meta", "timestamp": _iso(0), "payload": {
+        "id": thread_id, "cwd": cwd, "cli_version": "0.177.4", "originator": "codex_exec", "timestamp": _iso(0)}}]
+    turns = [("user", f"Plan the parser FACT-CODEX-{thread_id[-1]}"), ("assistant", "Stream records one by one.")]
+    out.append({"type": "turn_context", "payload": {"model": "gpt-test", "cwd": cwd}})
+    if old_format:
+        for role, text in turns:
+            out.append({"type": "event_msg", "timestamp": _iso(1),
+                        "payload": {"type": "user_message" if role == "user" else "agent_message", "message": text}})
+        return out + (extra or [])
+    out.append({"type": "response_item", "payload": {"type": "message", "role": "developer",
+                                                     "content": [{"type": "input_text", "text": "SECRET-DEV"}]}})
+    out.append({"type": "response_item", "payload": {"type": "message", "role": "user", "content": [
+        {"type": "input_text", "text": "<environment_context>SECRET-ENV</environment_context>"}]}})
+    for i, (role, text) in enumerate(turns):
+        part = "input_text" if role == "user" else "output_text"
+        out.append({"type": "response_item", "timestamp": _iso(i + 1), "payload": {
+            "type": "message", "id": f"msg-{i}", "role": role, "content": [{"type": part, "text": text}]}})
+        out.append({"type": "event_msg", "timestamp": _iso(i + 1), "payload": {
+            "type": "user_message" if role == "user" else "agent_message", "message": text}})
+    out.append({"type": "response_item", "payload": {"type": "reasoning", "summary": [],
+                                                     "encrypted_content": "SECRET-REASONING"}})
+    out.append({"type": "response_item", "payload": {"type": "function_call", "id": "fc-1", "call_id": "c1",
+                                                     "name": "shell", "arguments": "{\"cmd\": \"ls\"}"}})
+    out.append({"type": "response_item", "payload": {"type": "function_call_output", "id": "fo-1",
+                                                     "call_id": "c1", "output": "README.md"}})
+    # The same words again in a new turn are a real turn, not a duplicate.
+    out.append({"type": "response_item", "timestamp": _iso(4), "payload": {
+        "type": "message", "id": "msg-9", "role": "user", "content": [{"type": "input_text", "text": turns[0][1]}]}})
+    return out + (extra or [])
+
+
+def write_jsonl(path: Path, records: list[dict], *, compress: bool = False, tail: str = "") -> Path:
+    data = ("\n".join(json.dumps(r) for r in records) + "\n" + tail).encode()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if compress:
+        from compression import zstd
+        data = zstd.compress(data)
+        path = path.with_name(path.name + ".zst")
+    path.write_bytes(data)
+    return path
+
+
+def codex_home(root: Path, project_dir: Path) -> Path:
+    """A Codex home with a catalogue, plain and compressed sessions, an archive and a sub-agent."""
+    import sqlite3
+    home = root / "codex-home"
+    cwd = str(project_dir)
+    ids = CODEX_IDS
+    day = home / "sessions" / "2026" / "05" / "01"
+    write_jsonl(day / f"rollout-2026-05-01T10-00-00-{ids[0]}.jsonl", codex_rollout(ids[0], cwd))
+    # The same thread twice: identical plain and compressed copies count once.
+    write_jsonl(day / f"rollout-2026-05-01T11-00-00-{ids[1]}.jsonl", codex_rollout(ids[1], cwd))
+    write_jsonl(day / f"rollout-2026-05-01T11-00-00-{ids[1]}.jsonl", codex_rollout(ids[1], cwd), compress=True)
+    write_jsonl(day / f"rollout-2026-05-01T12-00-00-{ids[2]}.jsonl", codex_rollout(ids[2], cwd, old_format=True),
+                tail="{\"type\": \"event_msg\", \"payload\": {\"type\": \"user_mess")  # partial tail
+    write_jsonl(home / "archived_sessions" / f"rollout-2026-05-01T13-00-00-{ids[3]}.jsonl",
+                codex_rollout(ids[3], str(root / "elsewhere")), compress=True)
+    write_jsonl(day / f"rollout-2026-05-01T14-00-00-{ids[4]}.jsonl", codex_rollout(ids[4], cwd))
+    (home / "session_index.jsonl").write_text(json.dumps({"id": ids[2], "thread_name": "Old format chat",
+                                                          "updated_at": _iso(3)}) + "\n", encoding="utf-8")
+    db = sqlite3.connect(home / "state_5.sqlite")
+    db.executescript("""
+        CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT, created_at INTEGER, updated_at INTEGER,
+            source TEXT, cwd TEXT, title TEXT, archived INTEGER, is_pinned INTEGER, thread_section_id TEXT,
+            section_position INTEGER, agent_nickname TEXT, model TEXT, git_branch TEXT, tokens_used INTEGER);
+        CREATE TABLE thread_sections (id TEXT PRIMARY KEY, name TEXT, appearance TEXT);
+        CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT, metadata TEXT, position INTEGER,
+            created_at_ms INTEGER, updated_at_ms INTEGER);
+        CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT);
+        CREATE TABLE thread_spawn_edges (parent_thread_id TEXT, child_thread_id TEXT, status TEXT);
+    """)
+    db.execute("INSERT INTO projects VALUES ('p1', 'Parser', '{}', 0, 0, 0)")
+    db.execute("INSERT INTO project_roots VALUES ('p1', 0, ?)", (cwd,))
+    db.execute("INSERT INTO thread_sections VALUES ('s1', 'Design', '{}')")
+    rows = [(ids[0], "Parser plan", 0, 1, "s1", 1, None, None), (ids[1], "Duplicate copies", 0, 0, None, 0, None, None),
+            (ids[3], "Archived elsewhere", 1, 0, None, 0, None, None),
+            (ids[4], "Reviewer", 0, 0, None, 0, "Reviewer", json.dumps({"subagent": {"thread_spawn": {
+                "parent_thread_id": ids[0]}}})),
+            (ids[5], "Catalogue only", 0, 0, None, 0, None, None)]
+    for tid, title, archived, pinned, section, position, nick, source in rows:
+        db.execute("INSERT INTO threads(id, rollout_path, created_at, updated_at, source, cwd, title, archived, "
+                   "is_pinned, thread_section_id, section_position, agent_nickname, model, git_branch, tokens_used) "
+                   "VALUES (?, ?, 1780000000, 1780000100, ?, ?, ?, ?, ?, ?, ?, ?, 'gpt-test', 'main', 42)",
+                   (tid, f"sessions/x/{tid}.jsonl", source or "exec", cwd if tid != ids[3] else str(root / "elsewhere"),
+                    title, archived, pinned, section, position, nick))
+    db.execute("INSERT INTO thread_spawn_edges VALUES (?, ?, 'open')", (ids[0], ids[4]))
+    db.commit()
+    db.close()
+    return home

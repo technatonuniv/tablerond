@@ -310,7 +310,7 @@ def _link(conn, cid, info, found: Discovery, chosen):
         source = _local(conn, cid, info, "chat", rel.chat_scope, rel.chat)
         if source is None:
             continue
-        target = _local(conn, cid, info, "chat", rel.target_scope, rel.target) if rel.target_scope else None
+        target = _local(conn, cid, info, "chat", rel.target_scope, rel.target)
         anchor = None
         if target and rel.anchor is not None:
             row = conn.execute("SELECT id FROM messages WHERE conversation_id = ? AND native_id = ?",
