@@ -5,6 +5,9 @@
 - Add the 0.11.0 specification for the chat library, native desktop client and project memory
   (`docs/CHAT_EXCHANGE.md`). Development rules now allow a reviewed dependency allowlist and
   permit short live checks while building source connectors.
+- Add the library catalogue for 0.11.0: a versioned SQLite schema, a single writer per catalogue
+  with priorities, per-object order, reserved capacity, idempotent retries and a halt on storage
+  failure, read-only views, migrations with a recovery copy and verified backups.
 - Require Python 3.14 or later. `run.py`, `Start-Tablerond.ps1` and `start.sh` skip or refuse older
   interpreters with a readable message. CI and standalone builds use 3.14.
 - Keep private storage out of attachments and Git summaries. Scope history to the selected folder,

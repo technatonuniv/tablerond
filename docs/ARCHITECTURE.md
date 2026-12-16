@@ -70,6 +70,9 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `workspace_turns`, `workspace_review` | Metered proposals, owner comparison, Team submission and transfer. |
 | `workspace_merge` | Ordered reconstruction and integration of selected versions. |
 | `outputs` | Tasks from a summary (`PLAN.md`, GitHub issues), HTML export. |
+| `library_schema` | Versioned SQLite schema of the chat library, migrations with a recovery copy, startup reconciliation. |
+| `library_writer` | Single writer thread: priority queue with per-object order, reserves, batching, idempotency, halt on storage failure. |
+| `library_store` | Catalogue location, writer ownership lock, read-only views, short read transactions, verified backups. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -150,6 +153,36 @@ guide headings and round trips with `tests/test_languages.py` and `tests/test_we
 
   - `transcript.md` — the same feed for reading; `summary.md`, `verdict.md` — the latest ones; `attachments/`.
   - Deleted chats move to `<chat_dir>/.trash/`; folders starting with a dot are never listed.
+
+## Library catalogue
+
+The 0.11.0 chat library ([specification](CHAT_EXCHANGE.md)) keeps its catalogue in
+`<data>/library/live/catalog.sqlite`, or `library/demo/` in demo mode. Native project chats and vendor
+stores remain authoritative for their history. The catalogue owns placement, mappings, retained snapshots,
+revisions, receipts, cursors and job state. Indexes derived from it can be rebuilt.
+
+- **Ownership.** One process writes a catalogue. It holds `writer.lock` through the same OS lock as other
+  data files, and the system releases it if the process dies. A second writable open fails with `Busy`.
+  The caller may then open an explicit read-only view. A read-only view refuses an outdated or newer schema.
+- **Writer.** A single thread owns the WAL connection with `synchronous=FULL` and foreign keys. Operations
+  are short functions over that connection. They never wait on the network, scan files or compute
+  embeddings inside the transaction. Priorities are critical, high, normal and background. They order
+  ready operations only. Operations with the same key run in submission order. An urgent operation lifts
+  the one ahead of it. A ready operation waiting longer than `max_wait` goes next, but never ahead of critical
+  work. Part of the queue is reserved for critical submissions. Background producers are throttled
+  first. Critical and high writes commit one at a time. Normal and background writes are batched under a
+  time cap, each in its own savepoint, so one failure does not undo its neighbours. An `idem` key stores
+  the first result in `receipts` in the same transaction, and a retry returns it. A storage failure (disk
+  full, read-only media, removed volume) halts the writer. Queued operations fail with `WriterHalted`.
+  Committed data stays readable, and no replacement database is created elsewhere.
+- **Readers.** Each thread uses its own `mode=ro`, `query_only` connection in short transactions.
+- **Migrations.** `PRAGMA user_version` counts applied scripts. A populated catalogue is copied to
+  `recovery/` before a migration. Each script runs in one transaction, so a failure leaves the previous
+  version readable. A newer schema is refused.
+- **Startup.** Running jobs that declared themselves resumable return to the queue. Others become
+  `unknown`. Nothing paid or irreversible is replayed from a queued entry.
+- **Backup.** `backup` writes a consistent copy and a manifest with SHA-256 into a new folder, then verifies
+  it. `verify_backup` checks the manifest, hashes, schema and SQLite integrity without changing anything.
 
 ## Chat — one discussion
 

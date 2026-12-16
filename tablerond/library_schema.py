@@ -1,0 +1,318 @@
+"""Versioned SQLite schema of the chat library (docs/CHAT_EXCHANGE.md §5, §12, §15).
+
+The catalogue owns placement, mappings, retained snapshots, revisions, receipts, cursors and durable job
+state. Native project chats and vendor stores stay authoritative for their own history; indexes built
+from them are rebuildable. Every migration is one script; `PRAGMA user_version` records the applied count.
+"""
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+import secrets
+import time
+
+CONNECTORS = ("tablerond", "codex", "claude", "antigravity", "gemini_cli", "gemini_apps", "archive")
+RELATIONS = ("fork_of", "agent_of", "continued_from", "derived_from", "related_to")
+JOB_STATES = ("queued", "running", "waiting", "completed", "partial", "cancelled", "failed", "unknown")
+
+
+def _in(values) -> str:
+    return "(" + ", ".join(f"'{v}'" for v in values) + ")"
+
+
+# Each entry is applied once, in order, inside one transaction. Never edit a released entry: append a new one.
+MIGRATIONS: tuple[str, ...] = (
+    f"""
+    CREATE TABLE meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+
+    -- One row per connected installation, profile, folder or file source.
+    CREATE TABLE connections (
+        id TEXT PRIMARY KEY,
+        connector TEXT NOT NULL CHECK (connector IN {_in(CONNECTORS)}),
+        profile_ns TEXT NOT NULL,
+        label TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'disconnected' CHECK (state IN ('connected', 'paused', 'disconnected')),
+        storage TEXT NOT NULL DEFAULT 'index' CHECK (storage IN ('index', 'copy')),
+        options TEXT NOT NULL DEFAULT '{{}}',
+        created REAL NOT NULL,
+        updated REAL NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (connector, profile_ns)
+    );
+
+    CREATE TABLE projects (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created REAL NOT NULL,
+        updated REAL NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1
+    );
+
+    -- A project may own several roots, with or without Git. Display paths are kept as recorded;
+    -- volume and file identity confirm a match, a path prefix alone never does.
+    CREATE TABLE roots (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        display_path TEXT NOT NULL,
+        canonical TEXT,
+        volume TEXT,
+        file_id TEXT,
+        position INTEGER NOT NULL DEFAULT 0,
+        online INTEGER NOT NULL DEFAULT 1 CHECK (online IN (0, 1))
+    );
+    CREATE INDEX roots_project ON roots(project_id, position);
+
+    -- Logical folders: unlimited nesting, kept acyclic by the library service.
+    CREATE TABLE folders (
+        id TEXT PRIMARY KEY,
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        parent_id TEXT REFERENCES folders(id) ON DELETE RESTRICT,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        origin TEXT NOT NULL DEFAULT 'local' CHECK (origin IN ('local', 'source')),
+        pinned INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        trashed REAL,
+        revision INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX folders_parent ON folders(parent_id, position);
+
+    CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        origin TEXT NOT NULL CHECK (origin IN {_in(CONNECTORS)}),
+        title TEXT NOT NULL DEFAULT '',
+        project_id TEXT REFERENCES projects(id) ON DELETE SET NULL,
+        created REAL,
+        last_activity REAL,
+        availability TEXT NOT NULL DEFAULT 'metadata'
+            CHECK (availability IN ('readable', 'partial', 'metadata', 'unavailable', 'excluded')),
+        retention TEXT NOT NULL DEFAULT 'index' CHECK (retention IN ('index', 'snapshot', 'mirror')),
+        pinned INTEGER NOT NULL DEFAULT 0,
+        archived INTEGER NOT NULL DEFAULT 0,
+        source_archived INTEGER NOT NULL DEFAULT 0,
+        trashed REAL,
+        details TEXT NOT NULL DEFAULT '{{}}',
+        revision INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX conversations_project ON conversations(project_id, last_activity);
+
+    -- Placement is independent of lineage. 'source' mirrors the original layout, 'local' is the owner's
+    -- override; Reset to source layout deletes the local row.
+    CREATE TABLE placements (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        view TEXT NOT NULL CHECK (view IN ('source', 'local')),
+        folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (conversation_id, view)
+    );
+    CREATE INDEX placements_folder ON placements(folder_id, view, position);
+
+    -- Source key = connector + persistent profile namespace + kind + native ID (+ parent scope for agent IDs).
+    -- Kept apart from executable session references; a title, offset or path is never an identity.
+    CREATE TABLE source_objects (
+        id TEXT PRIMARY KEY,
+        connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        connector TEXT NOT NULL,
+        profile_ns TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope TEXT NOT NULL DEFAULT '',
+        native_id TEXT NOT NULL,
+        local_kind TEXT NOT NULL,
+        local_id TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'present' CHECK (state IN ('present', 'missing', 'partial', 'metadata')),
+        source_revision TEXT,
+        location TEXT,
+        seen REAL NOT NULL,
+        UNIQUE (connector, profile_ns, kind, scope, native_id)
+    );
+    CREATE INDEX source_objects_local ON source_objects(local_kind, local_id);
+
+    -- Hiding an item records a suppression so the next refresh will not resurrect it.
+    CREATE TABLE suppressions (
+        connector TEXT NOT NULL,
+        profile_ns TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        scope TEXT NOT NULL DEFAULT '',
+        native_id TEXT NOT NULL,
+        created REAL NOT NULL,
+        PRIMARY KEY (connector, profile_ns, kind, scope, native_id)
+    );
+
+    CREATE TABLE relations (
+        id TEXT PRIMARY KEY,
+        source_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        target_id TEXT REFERENCES conversations(id) ON DELETE SET NULL,
+        kind TEXT NOT NULL CHECK (kind IN {_in(RELATIONS)}),
+        origin TEXT NOT NULL CHECK (origin IN ('source', 'owner', 'suggested')),
+        status TEXT NOT NULL DEFAULT 'resolved' CHECK (status IN ('resolved', 'unresolved', 'rejected')),
+        anchor_message TEXT,
+        evidence TEXT NOT NULL DEFAULT '{{}}',
+        created REAL NOT NULL,
+        UNIQUE (source_id, target_id, kind, origin)
+    );
+    CREATE INDEX relations_target ON relations(target_id, kind);
+
+    CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        seq INTEGER NOT NULL,
+        native_id TEXT,
+        parent_id TEXT,
+        author TEXT,
+        role TEXT,
+        kind TEXT NOT NULL DEFAULT 'message',
+        t REAL,
+        t_precision TEXT,
+        text TEXT NOT NULL DEFAULT '',
+        state TEXT NOT NULL DEFAULT 'final' CHECK (state IN ('final', 'draft', 'interrupted', 'unknown')),
+        superseded_by TEXT,
+        digest TEXT NOT NULL,
+        usage TEXT,
+        revision INTEGER NOT NULL DEFAULT 1,
+        UNIQUE (conversation_id, seq)
+    );
+
+    -- Bytes live in content-addressed files; a row is published only after the file is complete and verified.
+    CREATE TABLE blobs (
+        digest TEXT PRIMARY KEY,
+        size INTEGER NOT NULL,
+        refs INTEGER NOT NULL DEFAULT 0,
+        state TEXT NOT NULL DEFAULT 'staged' CHECK (state IN ('staged', 'published'))
+    );
+
+    CREATE TABLE attachments (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message_id TEXT REFERENCES messages(id) ON DELETE SET NULL,
+        name TEXT NOT NULL,
+        media TEXT,
+        size INTEGER,
+        source TEXT,
+        digest TEXT,
+        status TEXT NOT NULL CHECK (status IN ('embedded', 'local', 'missing', 'remote', 'excluded')),
+        blob TEXT REFERENCES blobs(digest)
+    );
+
+    CREATE TABLE cursors (
+        connection_id TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        unit TEXT NOT NULL,
+        state TEXT NOT NULL,
+        updated REAL NOT NULL,
+        PRIMARY KEY (connection_id, unit)
+    );
+
+    CREATE TABLE jobs (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN {_in(JOB_STATES)}),
+        resumable INTEGER NOT NULL DEFAULT 0 CHECK (resumable IN (0, 1)),
+        payload TEXT NOT NULL DEFAULT '{{}}',
+        progress TEXT NOT NULL DEFAULT '{{}}',
+        error TEXT,
+        created REAL NOT NULL,
+        updated REAL NOT NULL
+    );
+    CREATE INDEX jobs_state ON jobs(state, updated);
+
+    -- Idempotency and delivery receipts. The writer stores the result of a keyed write here in the same
+    -- transaction, so a retried request returns the first answer instead of writing twice.
+    CREATE TABLE receipts (
+        key TEXT PRIMARY KEY,
+        purpose TEXT NOT NULL,
+        result TEXT NOT NULL,
+        created REAL NOT NULL
+    );
+    """,
+)
+
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class Incompatible(RuntimeError):
+    """The catalogue was written by a newer schema; refuse rather than guess."""
+
+
+def version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
+
+
+def _populated(conn: sqlite3.Connection) -> bool:
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' LIMIT 1").fetchone())
+
+
+def recovery_copy(conn: sqlite3.Connection, folder: Path, current: int) -> Path:
+    """Consistent copy of a populated catalogue before it is changed. The name is new, never reused."""
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    target = folder / f"catalog-v{current}-{stamp}-{secrets.token_hex(4)}.sqlite"
+    if target.exists():  # random suffix makes this practically impossible; never overwrite a recovery copy
+        raise FileExistsError(target)
+    copy = sqlite3.connect(target)
+    try:
+        conn.backup(copy)
+        if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise RuntimeError("recovery copy failed its integrity check")
+    finally:
+        copy.close()
+    return target
+
+
+def migrate(conn: sqlite3.Connection, recovery: Path) -> Path | None:
+    """Bring the catalogue to SCHEMA_VERSION. A populated database is copied to `recovery` first.
+
+    Each migration runs in one transaction, so a failure leaves the previous version readable.
+    """
+    current = version(conn)
+    if current > SCHEMA_VERSION:
+        raise Incompatible(f"library schema {current} is newer than supported {SCHEMA_VERSION}")
+    if current == SCHEMA_VERSION:
+        return None
+    copy = recovery_copy(conn, recovery, current) if _populated(conn) else None
+    for number in range(current, SCHEMA_VERSION):
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            # executescript would commit implicitly; run the statements one by one inside our transaction.
+            for statement in _statements(MIGRATIONS[number]):
+                conn.execute(statement)
+            conn.execute(f"PRAGMA user_version = {number + 1}")
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    return copy
+
+
+def _statements(script: str):
+    """Split at semicolons that end a complete statement (not inside quotes); whole-line comments are dropped."""
+    text = "".join(line for line in script.splitlines(keepends=True) if not line.strip().startswith("--"))
+    buffer = ""
+    for piece in text.split(";"):
+        buffer += piece + ";"
+        if sqlite3.complete_statement(buffer):
+            if buffer.strip(" \t\r\n;"):
+                yield buffer.strip()
+            buffer = ""
+    if buffer.strip(" \t\r\n;"):
+        raise ValueError("incomplete statement in migration")
+
+
+def reconcile(conn: sqlite3.Connection) -> dict:
+    """After an unclean stop: running jobs resume if they declared it safe, otherwise their outcome is unknown.
+
+    Nothing is replayed from here; a paid or irreversible step is never repeated from a queued entry.
+    """
+    now = time.time()
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        resumed = conn.execute("UPDATE jobs SET state = 'queued', updated = ? WHERE state = 'running' AND resumable = 1",
+                               (now,)).rowcount
+        unknown = conn.execute("UPDATE jobs SET state = 'unknown', updated = ? WHERE state = 'running'",
+                               (now,)).rowcount
+        staged = conn.execute("DELETE FROM blobs WHERE state = 'staged' AND refs = 0").rowcount
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return {"resumed": resumed, "unknown": unknown, "staged_removed": staged}
