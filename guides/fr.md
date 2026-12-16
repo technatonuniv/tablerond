@@ -87,6 +87,8 @@ Les conversations sont enregistrées dans `.tablerond/` au sein du projet. Exclu
 
 Retirer un projet de la liste arrête ses discussions et conserve leurs fichiers. Si Tablerond ne peut pas vérifier la discussion sur cet appareil, l’historique reste consultable. Les participants CLI ouvrent de nouvelles sessions et la recherche web est désactivée.
 
+Ouvrez **Bibliothèque** dans la barre latérale pour réunir les chats de Tablerond, Codex, Claude Code, Gemini et Antigravity. Connecter une source et la prévisualiser ne change rien ; vous choisissez ce qui est ajouté. Vous pouvez y chercher, exporter, restaurer une archive et poursuivre un chat ici ou dans un autre client. Rien n’est envoyé sans votre accord.
+
 ## Résoudre un problème
 
 - **Aucune réponse** — vérifiez si une requête est en attente, si la conversation est en pause, si une connexion est nécessaire ou si une limite est atteinte.

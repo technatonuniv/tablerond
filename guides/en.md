@@ -87,6 +87,8 @@ Chats live in `.tablerond/` inside the project. Exclude that folder from Git. De
 
 Removing a project from the list stops its chats and keeps their files. If Tablerond cannot verify the saved chat locally, you can still read the history. CLI participants start new sessions and web search is off.
 
+Open **Library** in the sidebar to gather chats from Tablerond, Codex, Claude Code, Gemini and Antigravity in one place. Connecting a source and its preview change nothing; you choose what to add. There you can search, export, restore an archive and continue a chat here or in another client. Nothing is sent until you approve it.
+
 ## When something goes wrong
 
 - **No reply** — check for a pending request, pause, sign-in or limit.

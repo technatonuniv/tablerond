@@ -87,6 +87,8 @@ Le chat vengono salvate in `.tablerond/` all’interno del progetto. Escludi que
 
 Se rimuovi un progetto dall’elenco, le chat si fermano e i file restano sul disco. Se Tablerond non riesce a verificare la chat salvata su questo dispositivo, puoi comunque leggerne la cronologia. I partecipanti CLI avviano nuove sessioni e la ricerca sul web viene disattivata.
 
+Apri **Libreria** nella barra laterale per raccogliere in un unico posto le chat di Tablerond, Codex, Claude Code, Gemini e Antigravity. Collegare una fonte e la sua anteprima non cambiano nulla; scegli tu cosa aggiungere. Lì puoi cercare, esportare, ripristinare un archivio e continuare una chat qui o in un altro client. Nulla viene inviato senza la tua approvazione.
+
 ## Risolvere i problemi
 
 - **Nessuna risposta** — verifica se ci sono richieste in sospeso, pause, accessi da effettuare o limiti raggiunti.

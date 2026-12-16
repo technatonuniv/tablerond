@@ -87,6 +87,8 @@ As conversas ficam em `.tablerond/` dentro do projeto. Exclua esta pasta do Git.
 
 Ao remover um projeto da lista, as conversas param e os ficheiros permanecem no disco. Se o Tablerond não conseguir verificar a conversa guardada neste dispositivo, pode continuar a ler o histórico. Os participantes CLI iniciam novas sessões e a pesquisa na Web fica desativada.
 
+Abra **Biblioteca** na barra lateral para reunir conversas do Tablerond, Codex, Claude Code, Gemini e Antigravity num só lugar. Ligar uma fonte e a pré-visualização não alteram nada; você escolhe o que adicionar. Ali pode pesquisar, exportar, restaurar um arquivo e continuar uma conversa aqui ou noutro cliente. Nada é enviado sem a sua aprovação.
+
 ## Resolver problemas
 
 - **Sem resposta** — verifique se há um pedido pendente, uma pausa, uma sessão por iniciar ou um limite atingido.

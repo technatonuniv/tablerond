@@ -87,6 +87,8 @@ Czaty znajdują się w folderze `.tablerond/` w projekcie. Wyklucz go z Git. Usu
 
 Usunięcie projektu z listy zatrzymuje jego czaty i zachowuje ich pliki. Jeśli Tablerond nie może zweryfikować zapisanego czatu na tym urządzeniu, historia pozostaje dostępna do odczytu. Uczestnicy CLI rozpoczynają nowe sesje, a wyszukiwanie w internecie jest wyłączone.
 
+Otwórz **Bibliotekę** w panelu bocznym, aby zebrać czaty z Tablerond, Codex, Claude Code, Gemini i Antigravity w jednym miejscu. Podłączenie źródła i podgląd niczego nie zmieniają; sam wybierasz, co dodać. Możesz tam wyszukiwać, eksportować, przywracać archiwum i kontynuować czat tutaj lub w innym kliencie. Nic nie zostanie wysłane bez Twojej zgody.
+
 ## Rozwiązywanie problemów
 
 - **Brak odpowiedzi** – sprawdź, czy żądanie czeka na zgodę, czy czat jest wstrzymany, czy trzeba się zalogować lub czy wyczerpano limit.

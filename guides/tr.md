@@ -87,6 +87,8 @@ Sohbetler proje içindeki `.tablerond/` klasöründe tutulur. Bu klasörü Git t
 
 Projeyi listeden kaldırdığınızda sohbetler durur ve dosyalar korunur. Tablerond kayıtlı sohbeti bu cihazda doğrulayamasa da geçmişi okuyabilirsiniz. CLI katılımcıları yeni oturumlar başlatır ve web araması kapatılır.
 
+Tablerond, Codex, Claude Code, Gemini ve Antigravity sohbetlerini tek yerde toplamak için kenar çubuğunda **Kitaplık**'ı açın. Bir kaynağı bağlamak ve önizlemek hiçbir şeyi değiştirmez; neyin ekleneceğini siz seçersiniz. Orada arama yapabilir, dışa aktarabilir, bir arşivi geri yükleyebilir ve bir sohbete burada ya da başka bir istemcide devam edebilirsiniz. Onayınız olmadan hiçbir şey gönderilmez.
+
 ## Sorun giderme
 
 - **Yanıt yok** – Onay bekleyen istek, duraklatma, oturum açma gereksinimi veya dolan limit olup olmadığını kontrol edin.

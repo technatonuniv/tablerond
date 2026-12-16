@@ -87,6 +87,8 @@ Los chats se guardan en `.tablerond/` dentro del proyecto. Excluye esa carpeta d
 
 Al quitar un proyecto de la lista, se detienen sus chats y se conservan los archivos. Si Tablerond no puede verificar el chat guardado en este equipo, podrás seguir leyendo el historial. Los participantes de CLI iniciarán sesiones nuevas y la búsqueda web quedará desactivada.
 
+Abra **Biblioteca** en la barra lateral para reunir chats de Tablerond, Codex, Claude Code, Gemini y Antigravity en un solo lugar. Conectar una fuente y su vista previa no cambian nada; usted elige qué añadir. Allí puede buscar, exportar, restaurar un archivo y continuar un chat aquí o en otro cliente. No se envía nada sin su aprobación.
+
 ## Solución de problemas
 
 - **Sin respuesta** — comprueba si hay una solicitud pendiente, una pausa, una sesión por iniciar o un límite alcanzado.

@@ -87,6 +87,8 @@ Chats liegen im Projekt unter `.tablerond/`. Schließe diesen Ordner von Git aus
 
 Wenn du ein Projekt aus der Liste entfernst, werden seine Chats gestoppt. Die Dateien bleiben erhalten. Kann Tablerond den gespeicherten Verlauf lokal nicht bestätigen, bleibt er lesbar. Die CLI-Teilnehmer starten neue Sitzungen und die Websuche ist ausgeschaltet.
 
+Öffnen Sie **Bibliothek** in der Seitenleiste, um Chats aus Tablerond, Codex, Claude Code, Gemini und Antigravity an einem Ort zu sammeln. Das Verbinden einer Quelle und ihre Vorschau ändern nichts; Sie wählen selbst, was hinzukommt. Dort können Sie suchen, exportieren, ein Archiv wiederherstellen und einen Chat hier oder in einem anderen Client fortsetzen. Nichts wird ohne Ihre Zustimmung gesendet.
+
 ## Probleme beheben
 
 - **Keine Antwort** – Prüfe, ob eine Anfrage auf Freigabe wartet, der Chat pausiert, eine Anmeldung fehlt oder ein Limit erreicht ist.

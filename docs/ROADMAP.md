@@ -24,8 +24,12 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
 
 ## Next
 
-- 0.11.0: chat library, source connectors, native desktop client, hybrid search, project memory,
-  export and continuation in other clients, as one release. See the [specification](CHAT_EXCHANGE.md).
+- 0.11.0, one release ([specification](CHAT_EXCHANGE.md)). Done: the library catalogue and writer, the
+  Tablerond, Codex, Claude Code, Gemini CLI, Gemini Apps and Antigravity connectors, projects and
+  organization, exact search with the optional meaning interface, the knowledge graph and context
+  selection, export, the portable archive and restore, copies and mirrors, Continue in Tablerond, Open in
+  and the Library tab. Left: the pinned optional packages (encryption, the local embedding model), the
+  PySide6 desktop client, the §15 performance runs and the 0.10.0 parity pass in the new client.
 - Extend project test and build profiles only where process, file, network and resource
   isolation can be enforced and termination verified on the target operating system.
 - Improve project file selection while typing and role changes in an ordinary chat.
@@ -54,4 +58,5 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
 
 - Work mode starts disabled. Participants edit isolated copies. Only the owner applies changes.
 - **Stop** interrupts work. Ordinary chat uses `max_run`. Teams have their own shared allowance.
-- Standard library only. The page communicates only with the local server. Cloud participants are optional.
+- The base application needs only the standard library; optional parts use the reviewed, pinned allowlist.
+  The page communicates only with the local server. Cloud participants are optional.

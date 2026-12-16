@@ -87,6 +87,8 @@ Chats staan in `.tablerond/` in het project. Sluit deze map uit van Git. Als je 
 
 Als je een project uit de lijst verwijdert, stoppen de chats en blijven de bestanden bewaard. Kan Tablerond de opgeslagen chat op dit apparaat niet verifiëren, dan kun je de geschiedenis nog steeds lezen. CLI-deelnemers starten nieuwe sessies en zoeken op internet staat uit.
 
+Open **Bibliotheek** in de zijbalk om chats uit Tablerond, Codex, Claude Code, Gemini en Antigravity op één plek te verzamelen. Een bron koppelen en het voorbeeld veranderen niets; u kiest zelf wat wordt toegevoegd. Daar kunt u zoeken, exporteren, een archief herstellen en een chat hier of in een andere client voortzetten. Er wordt niets verzonden zonder uw toestemming.
+
 ## Problemen oplossen
 
 - **Geen antwoord** – Kijk of er een verzoek op je wacht, de chat is gepauzeerd, je moet inloggen of een limiet is bereikt.

@@ -146,6 +146,27 @@ In **Participants → Check for CLI updates**, check one installation or all rec
 Automatic public metadata checks are off by default. Tablerond never installs updates or changes
 your selected CLI during a check.
 
+## Chat library
+
+Open **Library** in the sidebar to keep chats from Tablerond, Codex, Claude Code, Gemini CLI,
+Gemini Apps (a Takeout export) and Antigravity in one place. Tablerond only reads the sources.
+**Connect a source** shows a preview first. Nothing is added until you select projects and confirm.
+
+For each source choose how it is kept. **Index only** stores a pointer and reads the chat when you open it.
+**Copy** keeps a snapshot that stays readable after the source is gone. **Mirror** follows the source and
+keeps every earlier version. Copying attached files is a separate choice. Folders, names, pins, Archive
+and Trash change only the library, never the source. The catalogue lives in `data/library/`.
+
+Search finds exact phrases and words in copies. A source read in place is searched only after you allow a
+local text index for it; the results say which sources were not covered. **Export** saves HTML, Markdown, JSON or a portable archive that **Restore an archive**
+can bring back into new or existing projects. A password-protected archive needs the bundled encryption
+package and is never written without it.
+
+**Continue in Tablerond** turns selected chats into a new paused chat. The old messages are labelled
+History and nothing is sent until you write. **Open in** offers the original, a branch or a new
+conversation with context in Codex, Claude Code, Antigravity, Gemini CLI or Gemini Apps, depending on
+what the installed client supports. By default it opens an unsent draft with the context ready to paste.
+
 ## Team simulation
 
 Start Tablerond with `--demo` and choose **Team simulation** in the sidebar. No project
