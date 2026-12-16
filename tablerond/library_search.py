@@ -470,13 +470,26 @@ def _meaning_hits(conn, query: str, embedder: Embedder | None, where: str, args:
     row = conn.execute("SELECT state FROM vector_spaces WHERE space = ?", (space,)).fetchone()
     if not row or row[0] != "published":
         return [], "semantic index is still being built"
-    target = array("f")
-    target.frombytes(_pack(embedder.encode([query], "query")[0]))
-    scored = []
+    query_blob = _pack(embedder.encode([query], "query")[0])
     # Exact baseline: every eligible vector of the published space, filtered before scoring.
-    for fid, blob in conn.execute(f"SELECT fr.id, v.vector FROM fragments fr JOIN conversations c ON "
-                                  f"c.id = fr.conversation_id JOIN vectors v ON v.fragment_id = fr.id AND v.space = ? "
-                                  f"WHERE {where}", (space, *args)):
+    rows = conn.execute(f"SELECT fr.id, v.vector FROM fragments fr JOIN conversations c ON "
+                        f"c.id = fr.conversation_id JOIN vectors v ON v.fragment_id = fr.id AND v.space = ? "
+                        f"WHERE {where}", (space, *args)).fetchall()
+    if not rows:
+        return [], None
+    try:
+        import numpy as np  # present whenever the semantic component is; scoring in bulk
+    except ImportError:
+        np = None
+    if np is not None:
+        matrix = np.frombuffer(b"".join(r[1] for r in rows), dtype=np.float32).reshape(len(rows), -1)
+        scores = matrix @ np.frombuffer(query_blob, dtype=np.float32)
+        order = np.argsort(-scores, kind="stable")[:limit]
+        return [rows[i][0] for i in order], None
+    target = array("f")
+    target.frombytes(query_blob)
+    scored = []
+    for fid, blob in rows:
         vector = array("f")
         vector.frombytes(blob)
         scored.append((sum(a * b for a, b in zip(target, vector)), fid))
@@ -499,7 +512,35 @@ def _excerpt(text: str, needles: list[str], width: int = 160) -> tuple[str, list
     first = min((s[0] for s in spans), default=0)
     start = max(0, first - width // 3)
     end = min(len(text), start + width)
-    return text[start:end], [(a - start, b - start) for a, b in spans if a >= start and b <= end]
+    # Whole words at both ends, whitespace (line breaks, indentation) collapsed to single spaces, and an
+    # ellipsis where the passage continues; highlight offsets follow every change.
+    while 0 < start < first and not text[start - 1].isspace() and first - start < width // 3 + 20:
+        start -= 1
+    while start < first and start > 0 and not text[start - 1].isspace():
+        start += 1
+    while end < len(text) and not text[end].isspace() and end - start < width + 20:
+        end += 1
+    out, mapping, space = [], {}, False
+    if start > 0:
+        out.append("… ")
+    for i in range(start, end):
+        mapping[i] = sum(len(o) for o in out)
+        # Markdown emphasis, code ticks, table bars and rules are noise in a one-line preview.
+        if text[i] in "*`":
+            continue
+        rule = text[i] == "-" and "---" in (text[max(0, i - 2):i + 1], text[max(0, i - 1):i + 2], text[i:i + 3])
+        if text[i] == "|" or rule or text[i].isspace():
+            if not space and out and not out[-1].endswith(" "):
+                out.append(" ")
+            space = True
+            continue
+        space = False
+        out.append(text[i])
+    mapping[end] = sum(len(o) for o in out)
+    excerpt = "".join(out).rstrip()
+    if end < len(text):
+        excerpt += " …"
+    return excerpt, [(mapping[a], mapping[b]) for a, b in spans if a >= start and b <= end]
 
 
 def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | None = None,

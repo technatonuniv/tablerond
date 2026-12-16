@@ -8,6 +8,7 @@ of job, and reports through `status`. Nothing here calls a model except an appro
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 import secrets
@@ -17,7 +18,7 @@ import time
 
 from . import (config, library_archive, library_continue, library_crypto, library_exchange, library_export,
                library_graph, library_open, library_organize, library_projects, library_search, library_sync,
-               library_tree, library_versions)
+               library_tree, library_versions, packages, semantic)
 from .library_store import Library, Priority
 
 TOKEN_TTL = 3600
@@ -57,6 +58,10 @@ class LibraryService:
         self.adapters: dict[str, object] = {}
         self.jobs: dict[str, dict] = {}
         self.cancel = threading.Event()
+        self._embedder = None
+        self._embedder_tried = False
+        self._reindex = False
+        self._job_cancel: dict[str, threading.Event] = {}
 
     # -- plumbing ------------------------------------------------------------------------------------
 
@@ -92,23 +97,108 @@ class LibraryService:
             raise ValueError("libraryExpired")
         return item[2]
 
-    def _job(self, kind: str, work) -> str:
+    @property
+    def embedder(self):
+        """The local model when the semantic component is installed; loaded once, on first use."""
+        with self.lock:
+            if not self._embedder_tried:
+                self._embedder_tried = True
+                self._embedder = semantic.load(packages.model_dir())
+            return self._embedder
+
+    def _index_all(self, limit: int = 100000) -> dict:
+        """Text index for everything pending, then vectors when the model is installed. Repeats while a
+        sync asked for another pass during this one."""
+        readers = self.readers()
+        report = {"indexed": 0, "embedded": 0}
+        while True:
+            with self.lock:
+                self._reindex = False
+            while report["indexed"] < limit:
+                done = library_search.index_pending(
+                    self.lib, lambda cid: library_sync.timeline(self.lib, cid, readers, self.cancel), self.cancel, 200)
+                report["indexed"] += done
+                if not done:
+                    break
+            if self.embedder is not None:
+                report["embedded"] += library_search.embed_pending(self.lib, self.embedder, self.cancel,
+                                                                   limit=limit).get("encoded", 0)
+            with self.lock:
+                if not self._reindex:
+                    return report
+
+    def _schedule_index(self) -> None:
+        """Called after a change that adds searchable text: start indexing, or ask the running job for one
+        more pass. Indexing never needs a separate click."""
+        try:
+            self._job("index", self._index_all)
+        except ValueError:
+            with self.lock:
+                self._reindex = True
+
+    def _job(self, kind: str, work, *, steps: bool = False) -> str:
+        """Run `work` in a thread. With `steps`, it is called as work(progress, cancel): `progress(done,
+        total, label)` shows in status and `cancel` is set by `/api/library/job-cancel`."""
         with self.lock:
             if any(j["kind"] == kind and j["state"] == "running" for j in self.jobs.values()):
                 raise ValueError("libraryBusy")
             job = secrets.token_hex(8)
             self.jobs[job] = {"kind": kind, "state": "running", "started": time.time(), "report": None}
+            stop = self._job_cancel[job] = threading.Event()
+
+        def progress(done, total, label=""):
+            with self.lock:
+                self.jobs[job]["progress"] = {"done": done, "total": total, "label": str(label)[:200]}
 
         def run():
             try:
-                report = work()
+                report = work(progress, stop) if steps else work()
                 state = "done"
             except Exception as exc:  # reported to the page; the library itself stays consistent
                 report, state = {"error": str(exc)[:300]}, "failed"
             with self.lock:
                 self.jobs[job].update(state=state, report=report, finished=time.time())
+                self._job_cancel.pop(job, None)
         threading.Thread(target=run, daemon=True, name=f"library-{kind}").start()
         return job
+
+    def job_cancel(self, d):
+        _take(d, "job")
+        with self.lock:
+            event = self._job_cancel.get(str(d["job"]))
+        if event:
+            event.set()
+        return {"cancelled": bool(event)}
+
+    # -- optional components ---------------------------------------------------------------------------
+
+    def components(self, q):
+        return {"components": packages.status(), "encryption": library_crypto.available(),
+                "semantic": self.embedder is not None}
+
+    def component(self, d):
+        """Install (download by default, or from a folder the owner chose), remove or roll back."""
+        _take(d, "op group", "folder")
+        group, op = str(d["group"]), d["op"]
+        if op == "install":
+            folder = _folder(d["folder"]) if d.get("folder") else None
+
+            def work(progress, cancel):
+                try:
+                    result = packages.install(group, folder) if folder else packages.fetch(group, progress, cancel)
+                except packages.Cancelled:
+                    return {"group": group, "cancelled": True}
+                if group == "semantic":
+                    with self.lock:
+                        self._embedder_tried = False  # load the new model on next use
+                    self._schedule_index()  # build vectors for what is already indexed
+                return result
+            return {"job": self._job("component", work, steps=True)}
+        if op == "remove":
+            return packages.remove(group)
+        if op == "rollback":
+            return packages.rollback(group)
+        raise ValueError("libraryRequest")
 
     # -- connections ---------------------------------------------------------------------------------
 
@@ -175,6 +265,17 @@ class LibraryService:
         self.adapters[cid] = adapter
         return {"connection": cid, "probe": adapter.probe()}
 
+    def reconnect(self, d):
+        """Resume a disconnected source with its saved settings; reading starts only with a preview."""
+        _take(d, "connection", "retention")
+        cid = d["connection"]
+        retention = d.get("retention")
+        if retention is not None and retention not in RETENTIONS:
+            raise ValueError("libraryRequest")
+        library_sync.reconnect(self.lib, cid, retention)
+        self.adapters.pop(cid, None)
+        return {"connection": cid, "probe": self.adapter(cid).probe()}
+
     def disconnect(self, d):
         _take(d, "connection")
         library_sync.disconnect(self.lib, d["connection"])
@@ -192,24 +293,42 @@ class LibraryService:
         plan = self._get("plan", d["token"])
         chosen = "all" if d["projects"] == "all" else _ids(d["projects"])
         adapter = self.adapter(plan.connection_id)
-        return {"job": self._job("sync", lambda: library_sync.apply(self.lib, plan, adapter, chosen, self.cancel))}
+        return {"job": self._job("sync", self._then_index(
+            lambda: library_sync.apply(self.lib, plan, adapter, chosen, self.cancel)))}
+
+    def _then_index(self, work):
+        def run():
+            report = work()
+            self._schedule_index()
+            return report
+        return run
 
     def refresh(self, d):
         _take(d, "connection")
         adapter = self.adapter(d["connection"])
-        return {"job": self._job("sync", lambda: library_sync.refresh(self.lib, d["connection"], adapter, self.cancel))}
+        return {"job": self._job("sync", self._then_index(
+            lambda: library_sync.refresh(self.lib, d["connection"], adapter, self.cancel)))}
 
     def text_index(self, d):
         """The owner's reversible choice to keep a local text index of a source read in place."""
         _take(d, "connection enabled")
         library_search.set_text_index(self.lib, d["connection"], bool(d["enabled"]))
+        if d["enabled"]:
+            self._schedule_index()
 
     def index(self, d):
         _take(d, "", "limit")
-        readers = self.readers()
-        limit = max(1, min(5000, int(d.get("limit") or 500)))
-        return {"job": self._job("index", lambda: {"indexed": library_search.index_pending(
-            self.lib, lambda cid: library_sync.timeline(self.lib, cid, readers, self.cancel), self.cancel, limit)})}
+        limit = max(1, min(100000, int(d.get("limit") or 100000)))
+        try:
+            return {"job": self._job("index", lambda: self._index_all(limit))}
+        except ValueError:
+            # Already indexing (sync starts it by itself): ask that job for one more pass and follow it.
+            with self.lock:
+                self._reindex = True
+                running = [k for k, j in self.jobs.items() if j["kind"] == "index" and j["state"] == "running"]
+            if not running:
+                return self.index(d)
+            return {"job": running[0]}
 
     # -- reading -------------------------------------------------------------------------------------
 
@@ -224,6 +343,7 @@ class LibraryService:
             jobs = {k: dict(v) for k, v in self.jobs.items()}
         return {"connections": connections, "counts": library_tree.counts(lib), "jobs": jobs,
                 "search": library_search.status(lib), "encryption": library_crypto.available(),
+                "semantic": self.embedder is not None, "components": packages.status(),
                 "suggestions": len(library_projects.suggestions(lib)), "review": len(library_graph.review_queue(lib))}
 
     def tree(self, q):
@@ -241,12 +361,21 @@ class LibraryService:
         cid = q.get("id", "")
         info = library_tree.details(self.lib, cid)
         try:
-            messages = library_sync.timeline(self.lib, cid, self.readers(), self.cancel)
+            if q.get("revision"):
+                messages = library_versions.read_revision(self.lib, cid, int(q["revision"]))
+            else:
+                messages = library_sync.timeline(self.lib, cid, self.readers(), self.cancel)
             problem = None
         except (LookupError, PermissionError, OSError, ValueError) as exc:
             messages, problem = [], str(exc)
         offset = max(0, int(q.get("offset", 0) or 0))
-        return {"details": info, "messages": messages[offset:offset + 200], "total": len(messages),
+        focus = q.get("message")
+        if focus:
+            # Open at a search hit: the page holding it, with some messages of context before it.
+            at = next((i for i, m in enumerate(messages) if m.get("id") == focus), None)
+            if at is not None:
+                offset = max(0, at - 20)
+        return {"details": info, "messages": messages[offset:offset + 200], "total": len(messages), "offset": offset,
                 "problem": problem, "revisions": library_versions.revisions(self.lib, cid),
                 "path": library_tree.locate(self.lib, q.get("view", "project"), cid)}
 
@@ -254,7 +383,8 @@ class LibraryService:
         filters = json.loads(q.get("filters") or "{}")
         if not isinstance(filters, dict):
             raise ValueError("libraryRequest")
-        return library_search.search(self.lib, q.get("q", ""), mode=q.get("mode", "exact"), filters=filters,
+        return library_search.search(self.lib, q.get("q", ""), mode=q.get("mode", "hybrid"), filters=filters,
+                                     embedder=self.embedder,
                                      limit=max(1, min(200, int(q.get("limit", 50) or 50))))
 
     # -- organizing ----------------------------------------------------------------------------------
@@ -377,7 +507,14 @@ class LibraryService:
                     sealed = library_crypto.encrypt(source, source.with_suffix(".trenc"),
                                                     str(d["password"]).encode("utf-8"))
                     source.unlink()
-                    receipt = {**receipt, "path": sealed["path"], "bytes": sealed["bytes"], "protected": True}
+                    # The receipt describes the file on disk: the hash of the protected file, not of the
+                    # plain archive that was sealed into it.
+                    digest = hashlib.sha256()
+                    with open(sealed["path"], "rb") as f:
+                        for block in iter(lambda: f.read(1 << 20), b""):
+                            digest.update(block)
+                    receipt = {**receipt, "path": sealed["path"], "bytes": sealed["bytes"], "protected": True,
+                               "sha256": digest.hexdigest(), "archive_sha256": receipt.get("sha256")}
                 return receipt
             return library_export.export(bundle, d["format"], folder)
         if d["format"] not in library_export.FORMATS + ("archive",):
@@ -538,11 +675,12 @@ class LibraryService:
                "/api/library/special": self.special, "/api/library/chat": self.chat,
                "/api/library/search": self.search, "/api/library/suggestions": self.suggestions,
                "/api/library/graph": self.graph, "/api/library/packet-text": self.packet_text,
-               "/api/library/review": lambda q: self.review(None)}
+               "/api/library/review": lambda q: self.review(None), "/api/library/components": self.components}
         post = {"/api/library/connect": self.connect, "/api/library/disconnect": self.disconnect,
                 "/api/library/preview": self.preview, "/api/library/apply": self.apply,
                 "/api/library/refresh": self.refresh, "/api/library/index": self.index,
-                "/api/library/text-index": self.text_index,
+                "/api/library/text-index": self.text_index, "/api/library/component": self.component,
+                "/api/library/job-cancel": self.job_cancel, "/api/library/reconnect": self.reconnect,
                 "/api/library/organize": self.organize, "/api/library/projects": self.projects,
                 "/api/library/copy": self.copy, "/api/library/review": self.review,
                 "/api/library/select": self.select, "/api/library/export": self.export,

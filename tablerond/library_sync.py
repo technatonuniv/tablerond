@@ -46,8 +46,9 @@ def connect(lib: Library, adapter: Adapter, label: str, *, retention: str = "ind
                            (adapter.connector, adapter.profile_ns)).fetchone()
         now = _now()
         if row:
-            conn.execute("UPDATE connections SET state = 'connected', updated = ?, revision = revision + 1 "
-                         "WHERE id = ?", (now, row[0]))
+            # Connecting again is the owner's new choice, including how new chats are kept.
+            conn.execute("UPDATE connections SET state = 'connected', storage = ?, updated = ?, "
+                         "revision = revision + 1 WHERE id = ?", (STORAGE[retention], now, row[0]))
             return row[0]
         cid = new_id()
         conn.execute("INSERT INTO connections(id, connector, profile_ns, label, state, storage, options, created, "
@@ -73,6 +74,21 @@ def disconnect(lib: Library, connection_id: str) -> None:
     lib.write(lambda conn: conn.execute("UPDATE connections SET state = 'disconnected', updated = ?, "
                                         "revision = revision + 1 WHERE id = ?", (_now(), connection_id)),
               priority=Priority.HIGH, key=_key(connection_id))
+
+
+def reconnect(lib: Library, connection_id: str, retention: str | None = None) -> None:
+    """Resume reading a disconnected source; `retention` changes how chats added from now on are kept."""
+    if retention is not None and retention not in RETENTION:
+        raise ValueError("unknown retention")
+
+    def op(conn):
+        row = conn.execute("SELECT connector FROM connections WHERE id = ?", (connection_id,)).fetchone()
+        if not row or row[0] == "archive":
+            raise LookupError("unknown connection")
+        conn.execute("UPDATE connections SET state = 'connected', storage = coalesce(?, storage), updated = ?, "
+                     "revision = revision + 1 WHERE id = ?",
+                     (STORAGE[retention] if retention else None, _now(), connection_id))
+    lib.write(op, priority=Priority.HIGH, key=_key(connection_id))
 
 
 # -- preview ---------------------------------------------------------------------------------------

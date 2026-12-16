@@ -596,3 +596,17 @@ button.share-line:hover { border-color: var(--accent); }
 .lib-option { padding: 12px; margin-bottom: 8px; }
 .lib-dialog { max-width: min(720px, 96vw); }
 @media (max-width: 760px) { .lib-grid { grid-template-columns: 1fr; } }
+.lib-undo { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 50; background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; box-shadow: var(--shadow); }
+.lib-progress { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.lib-progress progress { flex: 1 1 160px; min-width: 120px; }
+.lib-msg.focus { outline: 2px solid var(--accent, #88f); outline-offset: 4px; border-radius: 6px; }
+.lib-row .lib-node-actions { margin-left: auto; display: inline-flex; gap: 2px; opacity: .25; }
+.lib-row:hover .lib-node-actions, .lib-row:focus-within .lib-node-actions { opacity: 1; }
+.lib-details { margin: 8px 0; }
+.lib-details > div { margin: 2px 0; }
+.lib-jobs:empty { display: none; }
+.lib-block { display: block; margin: 6px 0; }
+.lib-search > select { flex: 0 0 auto; min-width: 8em; }
+.lib-hit p { margin: 4px 0 0; }
+.lib-details, .lib-body { overflow-wrap: anywhere; min-width: 0; }

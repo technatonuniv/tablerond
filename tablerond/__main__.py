@@ -7,7 +7,9 @@ import threading
 import time
 import webbrowser
 
-from . import access, config, providers
+import json
+
+from . import access, config, packages, providers
 from .clis import detect_all
 from .cli_paths import windows_value
 from .config import CFG, VERSION, data_dir, load_settings
@@ -24,6 +26,13 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
     parser.add_argument("--open", action="store_true", help="Open the page in the browser")
     parser.add_argument("--version", action="version", version=f"Tablerond {VERSION}")
     parser.add_argument("--demo", action="store_true", help="Stand-in participants: try the page without using quota")
+    parser.add_argument("--components", action="store_true",
+                        help="List the optional components (encryption, desktop, semantic) and the files they need")
+    parser.add_argument("--install-component", nargs="+", metavar="NAME [FOLDER]",
+                        help="Download and install an optional component (or install it from a folder with its "
+                             "pinned files); every file is checked by SHA-256")
+    parser.add_argument("--remove-component", metavar="NAME")
+    parser.add_argument("--rollback-component", metavar="NAME", help="Return to the previously installed version")
     if desktop:
         parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
@@ -37,6 +46,28 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
     CFG.clear()
     CFG.update(load_settings(config.SETTINGS_PATH))
     CFG["demo"] = args.demo
+    if args.components or args.install_component or args.remove_component or args.rollback_component:
+        try:
+            if args.install_component:
+                name, *folder = args.install_component
+                if len(folder) > 1:
+                    raise ValueError("give a component name and at most one folder")
+
+                def show(done, total, file):
+                    print(f"\r{file}: {done * 100 // max(total, 1)}% of {total // (1 << 20)} MiB", end="", flush=True)
+                result = packages.install(name, folder[0]) if folder else packages.fetch(name, show)
+                print()
+            elif args.remove_component:
+                result = packages.remove(args.remove_component)
+            elif args.rollback_component:
+                result = packages.rollback(args.rollback_component)
+            else:
+                result = packages.status()
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"Component: {error}")
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+        return
+    packages.activate()
     port = args.port or int(CFG.get("port", 8765))
     url = f"http://127.0.0.1:{port}/"
     if already_running(port, demo=args.demo):

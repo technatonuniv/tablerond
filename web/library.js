@@ -77,6 +77,57 @@ const LIBRARY_TEXT = {
   "the site has no supported fork": ["the site has no supported fork", "сайт не поддерживает ветвление"],
   "sending happens on the site by the owner": ["sending happens on the site by the owner", "отправляет владелец на самом сайте"],
   libraryDisconnected: ['The source is disconnected.', 'Источник отключён.'], libraryTooLarge: ['Too large for one chat.', 'Слишком много для одного чата.'],
+  // Components, progress, safety prompts and the details pane.
+  find: ['Search', 'Найти'],
+  readable: ['readable', 'читается'], partial: ['partly readable', 'читается частично'], metadata: ['title and details only', 'только название и сведения'],
+  unavailable: ['not available now', 'сейчас недоступен'], excluded: ['excluded', 'исключён'],
+  components: ['Optional components', 'Дополнительные компоненты'],
+  compLead: ['Tablerond downloads these only when you click Install, from the pinned sources, and checks every file by SHA-256.', 'Tablerond скачивает их только по кнопке «Установить» из закреплённых источников и сверяет каждый файл по SHA-256.'],
+  encryption: ['Password-protected archives', 'Архивы с паролем'], desktop: ['Desktop window (Qt)', 'Настольное окно (Qt)'], semantic: ['Search by meaning (local model)', 'Поиск по смыслу (локальная модель)'],
+  install: ['Install', 'Установить'], installFrom: ['Install from a folder…', 'Установить из папки…'], removeComp: ['Remove', 'Удалить'],
+  rollbackComp: ['Previous version', 'Предыдущая версия'], installed: ['Installed', 'Установлено'], notInstalled: ['Not installed', 'Не установлено'],
+  unsupported: ['Not available for this computer ({p}): its makers publish no build for it.', 'Недоступно для этого компьютера ({p}): сборки под него не выпускаются.'],
+  restartNeeded: ['Restart Tablerond to finish.', 'Перезапустите Tablerond, чтобы завершить.'],
+  downloadOf: ['Downloading {file}: {done} of {total}', 'Загрузка {file}: {done} из {total}'], stop: ['Stop', 'Остановить'],
+  cancelledDl: ['Stopped. The next Install continues where it stopped.', 'Остановлено. Следующая установка продолжит с того же места.'],
+  licenses: ['Licenses', 'Лицензии'], size: ['Download', 'Загрузка'],
+  needEncryption: ['Install password protection ({size})', 'Установить защиту паролем ({size})'],
+  needSemantic: ['Install search by meaning ({size})', 'Установить поиск по смыслу ({size})'],
+  meaningMissing: ['Search by meaning needs the local model.', 'Для поиска по смыслу нужна локальная модель.'],
+  'no semantic package': ['search by meaning is not installed', 'поиск по смыслу не установлен'],
+  'semantic index is still being built': ['the meaning index is still being built', 'индекс по смыслу ещё строится'],
+  'Hybrid used text only: no semantic package': ['Only text matching was used: search by meaning is not installed.', 'Использован только поиск по тексту: поиск по смыслу не установлен.'],
+  'Hybrid used text only: semantic index is still being built': ['Only text matching was used: the meaning index is still being built.', 'Использован только поиск по тексту: индекс по смыслу ещё строится.'],
+  'Quoted phrases need Exact or Hybrid': ['Quoted phrases need Exact or Both.', 'Фразы в кавычках ищутся в режимах «Точно» и «Оба».'],
+  'Some chats matched by title only: their messages are not indexed': ['Some chats matched by title only: their messages are not indexed.', 'Некоторые чаты найдены только по названию: их сообщения не проиндексированы.'],
+  indexing: ['Indexing for search…', 'Индексация для поиска…'], syncing: ['Adding chats…', 'Добавление чатов…'], exporting: ['Exporting…', 'Экспорт…'],
+  indexStarted: ['Indexing started. Results appear as it goes.', 'Индексация запущена. Результаты появятся по ходу.'],
+  disconnectAsk: ['Disconnect {name}? Tablerond stops reading it. Copies, mirrors and your folders stay; chats kept as index only become unreadable until you connect again.', 'Отключить {name}? Tablerond перестанет его читать. Копии, зеркала и ваши папки останутся; чаты, хранимые только указателем, станут недоступны до повторного подключения.'],
+  reconnect: ['Connect again', 'Подключить снова'], disconnected: ['disconnected', 'отключён'], connected: ['connected', 'подключён'],
+  profileHint: ['Only for Antigravity.', 'Только для Antigravity.'], takeoutPath: ['Takeout file or folder (required)', 'Файл или папка Takeout (обязательно)'],
+  needPath: ['Choose the Takeout file or folder first.', 'Сначала выберите файл или папку Takeout.'],
+  problemList: ['What could not be read', 'Что не удалось прочитать'], chatsWord: ['chats', 'чатов'],
+  details: ['Details', 'Подробности'], created: ['Created', 'Создан'], lastActivity: ['Last activity', 'Последняя активность'],
+  sourceWord: ['Source', 'Источник'], model: ['Model', 'Модель'], branchWord: ['Branch', 'Ветка'], lastRefresh: ['Last refresh', 'Последнее обновление'],
+  related: ['Related chats', 'Связанные чаты'], roots: ['Folders', 'Папки проекта'], noProject: ['No project', 'Без проекта'],
+  move: ['Move to…', 'Переместить…'], moveTo: ['Move', 'Переместить'], newFolder: ['New folder…', 'Новая папка…'], folderName: ['Folder name', 'Имя папки'],
+  noFolder: ['(no folder)', '(без папки)'], trashed: ['Moved to Trash.', 'Перемещено в корзину.'], undo: ['Undo', 'Отменить'],
+  forget: ['Remove and don\'t re-import…', 'Убрать и не импортировать снова…'],
+  forgetAsk: ['Remove this chat from the library and skip it on future refreshes? The source is not changed. You can restore it from Trash.', 'Убрать этот чат из библиотеки и пропускать его при обновлениях? Источник не меняется. Вернуть можно из корзины.'],
+  restoreItem: ['Restore', 'Вернуть'], restoreAll: ['Restore all', 'Вернуть все'], emptyTrash: ['Empty Trash…', 'Очистить корзину…'],
+  emptyAsk: ['Permanently remove {n} chats from the library? Sources are not changed and these chats will not be imported again. This cannot be undone.', 'Окончательно убрать из библиотеки чатов: {n}? Источники не меняются, и эти чаты не будут импортированы снова. Отменить нельзя.'],
+  showEarlier: ['Show earlier messages', 'Показать более ранние'], toolOutput: ['Tool output', 'Вывод инструмента'],
+  copyFailed: ['Not copied: {names}', 'Не скопированы: {names}'],
+  version: ['Version {n}', 'Версия {n}'], current: ['current', 'текущая'],
+  suggestions: ['Project suggestions', 'Предложения по проектам'], sameProject: ['{a} and {b} look like the same project ({why}).', '{a} и {b} похожи на один проект ({why}).'],
+  accept: ['Accept', 'Принять'], decline: ['Decline', 'Отклонить'], later: ['Later', 'Позже'],
+  reviewLinks: ['Suggested links to review', 'Предложенные связи на проверку'],
+  exportAll: ['Export the whole library…', 'Экспортировать всю библиотеку…'], exportResults: ['Export these results…', 'Экспортировать результаты…'],
+  exportThis: ['Export…', 'Экспорт…'], willExport: ['Will export {n} chats', 'Будет экспортировано чатов: {n}'], noFolderChosen: ['Choose a folder to save to.', 'Выберите папку для сохранения.'],
+  mapTo: ['Restore into', 'Восстановить в'], asNew: ['a new project', 'новый проект'], protectedArchive: ['This archive is protected. Enter its password and check again.', 'Архив защищён паролем. Введите пароль и проверьте снова.'],
+  count_projects: ['Projects', 'Проекты'], count_folders: ['Folders', 'Папки'], count_chats: ['Chats', 'Чаты'], count_messages: ['Messages', 'Сообщения'], count_relations: ['Links', 'Связи'], count_files: ['Files', 'Файлы'], count_bytes: ['Bytes', 'Байт'], count_nodes: ['Knowledge items', 'Элементы знаний'], count_edges: ['Knowledge links', 'Связи знаний'], count_attachments: ['Attachments', 'Вложения'], count_blobs: ['Copied files', 'Скопированные файлы'],
+  pickParticipants: ['Choose at least one participant.', 'Выберите хотя бы одного участника.'],
+  openRemove: ['Open the archive', 'Открыть архив'],
 };
 const lt = (key, args) => fill(LIBRARY_TEXT[key]?.[LANG === 'ru' ? 1 : 0] || key, args);
 const libError = e => toast(lt(e.message) !== e.message ? lt(e.message) : t('errorPrefix', { e: e.message || e }), 6000);
@@ -84,33 +135,79 @@ const libGet = (name, query = {}) => api('/api/library/' + name + '?' + new URLS
 const libPost = (name, body) => api('/api/library/' + name, body || {});
 const libBtn = (label, run, cls = '') => h('button', { type: 'button', class: 'btn small ' + cls, onclick: async e => {
   const button = e.currentTarget; button.disabled = true;
-  try { await run(); } catch (error) { libError(error); } finally { button.disabled = false; }
+  try { await run(e); } catch (error) { libError(error); } finally { button.disabled = false; }
 } }, label);
 const libField = (label, input) => h('div', { class: 'field' }, h('label', {}, label), input);
 const libSelect = (options, value) => h('select', {}, options.map(([v, label]) => h('option', { value: v, selected: v === value }, label)));
 const libCheck = (label, checked = false) => { const box = h('input', { type: 'checkbox', checked }); return [box, h('label', { class: 'check' }, box, ' ', label)]; };
+const libSize = n => n >= 1 << 30 ? (n / (1 << 30)).toFixed(1) + ' GiB' : n >= 1 << 20 ? Math.round(n / (1 << 20)) + ' MiB' : Math.max(1, Math.round(n / 1024)) + ' KiB';
+const libDate = ts => ts ? new Date(ts * 1000).toLocaleString() : '—';
+const libJobText = kind => lt({ index: 'indexing', sync: 'syncing', export: 'exporting' }[kind] || 'running');
 let libPage = 0;
-const LIB = { view: 'project', open: new Set(), selected: '' };
+const LIB = { view: 'project', open: new Set(), selected: '', focus: null, status: null, watch: 0 };
 
-async function libJob(started, onDone) {
+// Waits for a background job; `bar` (optional) receives its progress and the job ID (for Stop).
+async function libJob(started, bar) {
   const job = started.job;
   for (;;) {
-    await new Promise(r => setTimeout(r, 600));
+    await new Promise(r => setTimeout(r, 500));
     const info = (await libGet('status')).jobs[job];
+    if (bar && info?.progress) bar(info.progress, job);
     if (info && info.state !== 'running') {
       if (info.state === 'failed') throw new Error(info.report?.error || lt('failed'));
-      return onDone ? onDone(info.report) : info.report;
+      return info.report;
     }
   }
 }
 
+function libProgress() {
+  const text = h('span', { class: 'muted' }), meter = h('progress', { max: 1, value: 0 });
+  let stop = null;
+  const el = h('div', { class: 'lib-progress' }, meter, ' ', text);
+  const update = (p, job) => {
+    meter.max = p.total || 1; meter.value = p.done;
+    text.textContent = lt('downloadOf', { file: p.label, done: libSize(p.done), total: libSize(p.total) });
+    if (!stop) { stop = libBtn(lt('stop'), () => libPost('job-cancel', { job }), 'ghost'); el.append(' ', stop); }
+  };
+  return [el, update];
+}
+
 function libDialog(title, ...body) {
   const dialog = h('dialog', { class: 'dialog lib-dialog' },
-    h('div', { class: 'form' }, h('h2', {}, title), ...body,
+    h('div', { class: 'form' }, h('h2', {}, title.replace(/…$/, '')), ...body,
       h('div', { class: 'dialog-actions' }, h('button', { class: 'btn ghost', type: 'button', onclick: () => dialog.close() }, lt('cancel')))));
   dialog.addEventListener('close', () => dialog.remove());
   document.body.append(dialog); dialog.showModal();
   return dialog;
+}
+
+// A yes/no question in a dialog; resolves true only on the confirming button.
+function libConfirm(text, yes) {
+  return new Promise(resolve => {
+    let answer = false;
+    const dialog = libDialog(yes, h('p', {}, text), h('button', { type: 'button', class: 'btn danger', onclick: () => { answer = true; dialog.close(); } }, yes));
+    dialog.addEventListener('close', () => resolve(answer));
+  });
+}
+
+function libAsk(title, value = '') {
+  return new Promise(resolve => {
+    const input = h('input', { type: 'text', value });
+    let answer = null;
+    const done = () => { answer = input.value.trim(); dialog.close(); };
+    const dialog = libDialog(title, input, h('button', { type: 'button', class: 'btn primary', onclick: done }, lt('save')));
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') done(); });
+    dialog.addEventListener('close', () => resolve(answer));
+    input.focus(); input.select();
+  });
+}
+
+function libUndo(text) {
+  document.querySelector('.lib-undo')?.remove();
+  const bar = h('div', { class: 'lib-undo', role: 'status' }, text, ' ',
+    libBtn(lt('undo'), async () => { await libPost('organize', { op: 'undo' }); bar.remove(); renderLibrary(); }));
+  document.body.append(bar);
+  setTimeout(() => bar.remove(), 10000);
 }
 
 function pathInput(placeholder, file = false) {
@@ -122,6 +219,64 @@ function pathInput(placeholder, file = false) {
   return [input, h('div', { class: 'field-row' }, input, browse)];
 }
 
+// --- optional components -----------------------------------------------------------------------------
+function componentInfo(name) { return (LIB.status?.components || []).find(c => c.group === name); }
+
+// Installs a component with progress; `done` runs after success. Used by the list and the inline offers.
+async function installComponent(name, slot, done, folder) {
+  const [el, bar] = libProgress();
+  slot.replaceChildren(el);
+  try {
+    const r = await libJob(await libPost('component', folder ? { op: 'install', group: name, folder } : { op: 'install', group: name }), bar);
+    if (r.cancelled) { slot.replaceChildren(h('p', { class: 'muted' }, lt('cancelledDl'))); return; }
+    slot.replaceChildren(h('p', {}, lt('installed') + (r.restart ? ' · ' + lt('restartNeeded') : '')));
+    LIB.status = await libGet('status');
+    if (done) done(r);
+  } catch (e) { slot.replaceChildren(); throw e; }
+}
+
+// The offer shown where a missing component is needed, such as "Install password protection (4 MiB)".
+function componentOffer(name, label, done) {
+  const info = componentInfo(name);
+  if (!info || info.installed) return '';
+  if (!info.supported) return h('p', { class: 'muted' }, lt('unsupported', { p: info.platform || '?' }));
+  const slot = h('div', {});
+  slot.append(libBtn(lt(label, { size: libSize(info.download_size) }), () => installComponent(name, slot, done), 'primary'));
+  return slot;
+}
+
+function renderComponents() {
+  const list = (LIB.status?.components || []).map(c => {
+    const slot = h('div', {});
+    const licenses = Object.entries(c.packages).map(([n, p]) => `${n} ${p.version} (${p.license})`)
+      .concat(c.model?.name ? [`${c.model.name} (${c.model.license})`] : []).join('; ');
+    const actions = !c.supported ? h('p', { class: 'muted' }, lt('unsupported', { p: c.platform || '?' })) : h('div', { class: 'field-row wrap' },
+      c.installed ? '' : libBtn(lt('install') + ` (${libSize(c.download_size)})`, () => installComponent(c.group, slot, refreshComponents), 'primary'),
+      c.installed ? '' : libBtn(lt('installFrom'), async () => {
+        const r = await api('/api/pick-folder', { title: 'Tablerond' });
+        if (r.path) await installComponent(c.group, slot, refreshComponents, r.path);
+      }),
+      c.rollback ? libBtn(lt('rollbackComp'), async () => { await libPost('component', { op: 'rollback', group: c.group }); toast(lt('restartNeeded')); }) : '',
+      c.installed ? libBtn(lt('removeComp'), async () => { const r = await libPost('component', { op: 'remove', group: c.group }); toast(r.restart ? lt('restartNeeded') : lt('done')); refreshComponents(); }, 'ghost') : '');
+    return h('div', { class: 'card lib-conn' }, h('strong', {}, lt(c.group)), ' ',
+      h('span', { class: 'badge' }, c.installed ? lt('installed') : lt('notInstalled')),
+      h('p', { class: 'muted' }, `${lt('size')}: ${libSize(c.download_size)} · ${lt('licenses')}: ${licenses}`), actions, slot);
+  });
+  return h('div', { class: 'lib-components' }, h('h3', {}, lt('components')), h('p', { class: 'muted' }, lt('compLead')), ...list);
+}
+
+// Redraws only the component list (after an install the result stays where the owner is looking).
+async function refreshComponents(result) {
+  LIB.status = await libGet('status');
+  const old = document.querySelector('.lib-components');
+  if (!old) return;
+  const fresh = renderComponents();
+  old.replaceWith(fresh);
+  const group = result?.group;
+  const card = group && [...fresh.querySelectorAll('.lib-conn')].find(c => c.firstChild.textContent === lt(group));
+  if (card) card.append(h('p', {}, lt('installed') + (result.restart ? ' · ' + lt('restartNeeded') : '')));
+}
+
 // --- page ------------------------------------------------------------------------------------------------
 async function renderLibrary() {
   const page = ++libPage, route = S.route;
@@ -129,12 +284,32 @@ async function renderLibrary() {
   $('view').replaceChildren(h('div', { class: 'page lib-page' }, h('div', { class: 'lib-grid' }, side, body)));
   const current = () => page === libPage && S.route === route;
   try {
-    const status = await libGet('status');
+    const status = LIB.status = await libGet('status');
     if (!current()) return;
     renderLibrarySide(side, status);
     if (route.id) await renderLibraryChat(body, route.id, status);
-    else renderLibraryHome(body, status);
+    else await renderLibraryHome(body, status);
+    libWatch();
   } catch (e) { libError(e); }
+}
+
+// While background jobs run, keep the job line and the counts current without redrawing open work.
+function libWatch() {
+  clearInterval(LIB.watch);
+  LIB.watch = setInterval(async () => {
+    if (S.route.kind !== 'library') { clearInterval(LIB.watch); return; }
+    const status = await libGet('status').catch(() => null);
+    if (!status) return;
+    const before = Object.values(LIB.status?.jobs || {}).filter(j => j.state === 'running').length;
+    const running = Object.values(status.jobs || {}).filter(j => j.state === 'running');
+    LIB.status = status;
+    const line = document.querySelector('.lib-jobs');
+    if (line) line.textContent = running.map(j => libJobText(j.kind)).join(' · ');
+    if (before && !running.length) {
+      const side = document.querySelector('.lib-side');
+      if (side) renderLibrarySide(side, status);
+    }
+  }, 1500);
 }
 
 function renderLibrarySide(side, status) {
@@ -146,17 +321,18 @@ function renderLibrarySide(side, status) {
       lt(name), status.counts?.[name] != null ? h('span', { class: 'badge' }, status.counts[name]) : '')));
   const tree = h('ul', { class: 'lib-tree', role: 'tree' });
   side.replaceChildren(h('a', { class: 'btn small block', href: '#/library' }, lt('library')), views, lists, tree);
-  libGet('tree', { view: LIB.view }).then(r => tree.replaceChildren(...r.nodes.map(libNode)), libError);
+  // Unassigned is already one of the lists above; the tree shows projects (or sources) only.
+  libGet('tree', { view: LIB.view }).then(r => tree.replaceChildren(...r.nodes.filter(n => n.kind !== 'list').map(n => libNode(n))), libError);
 }
 
-function libNode(node) {
+function libNode(node, actions = null) {
   const item = h('li', { role: 'treeitem' });
   const key = node.node;
   const kids = h('ul', { role: 'group' });
   const load = async (offset = 0) => {
     const r = await libGet('tree', { view: LIB.view, node: key, offset });
     if (!offset) kids.replaceChildren();
-    kids.append(...r.rows.map(libNode));
+    kids.append(...r.rows.map(n => libNode(n)));
     const shown = r.offset + r.rows.length;
     if (shown < r.total) {
       const more = h('li', {}, libBtn(lt('more'), async () => { more.remove(); await load(shown); }, 'ghost'));
@@ -174,7 +350,16 @@ function libNode(node) {
     ? h('a', { class: 'lib-chat' + (LIB.selected === node.id ? ' on' : ''), href: '#/library/' + encodeURIComponent(node.id) },
         node.title || '—', ' ', h('span', { class: 'badge' }, node.origin))
     : h('span', { class: 'lib-label' }, node.kind === 'list' ? lt(node.id) : (node.title || '—'));
-  item.append(h('div', { class: 'lib-row' }, toggle, label, count != null ? h('span', { class: 'badge' }, count) : ''), kids);
+  // Projects, folders and sources can be exported as a whole; projects and folders take new folders.
+  const scope = { project: { projects: [node.id] }, folder: { folders: [node.id] }, connection: { connections: [node.id] } }[node.kind];
+  const extra = h('span', { class: 'lib-node-actions' },
+    scope ? h('button', { type: 'button', class: 'btn small ghost', title: lt('exportThis'), onclick: () => exportDialog(scope).catch(libError) }, '⤓') : '',
+    node.kind === 'project' || node.kind === 'folder' ? h('button', { type: 'button', class: 'btn small ghost', title: lt('newFolder'), onclick: async () => {
+      const name = await libAsk(lt('folderName')); if (!name) return;
+      await libPost('organize', node.kind === 'project' ? { op: 'folder', name, project: node.id } : { op: 'folder', name, parent: node.id }).catch(libError);
+      LIB.open.add(key); renderLibrary();
+    } }, '+') : '', actions || '');
+  item.append(h('div', { class: 'lib-row' }, toggle, label, count != null ? h('span', { class: 'badge' }, count) : '', extra), kids);
   if (expandable && LIB.open.has(key)) load().catch(libError);
   return item;
 }
@@ -183,63 +368,148 @@ async function showSpecial(name) {
   if (S.route.id) { location.hash = '#/library'; await new Promise(r => setTimeout(r, 50)); }
   const body = document.querySelector('.lib-body'); if (!body) return;
   const r = await libGet('special', { name }).catch(libError); if (!r) return;
-  body.replaceChildren(h('h2', {}, lt(name)), r.rows.length ? h('ul', { class: 'lib-tree' }, r.rows.map(libNode)) : h('p', { class: 'muted' }, lt('empty')));
+  const ids = r.rows.filter(n => n.kind === 'chat').map(n => n.id);
+  const again = () => renderLibrary().then(() => showSpecial(name));
+  const restore = id => libBtn(lt('restoreItem'), async () => { await libPost('organize', { op: 'restore', conversations: [id] }); again(); }, 'ghost');
+  const tools = name !== 'trash' || !r.rows.length ? '' : h('div', { class: 'field-row' },
+    libBtn(lt('restoreAll'), async () => { await libPost('organize', { op: 'restore', conversations: ids }); again(); }),
+    libBtn(lt('emptyTrash'), async () => {
+      if (!await libConfirm(lt('emptyAsk', { n: r.total ?? ids.length }), lt('emptyTrash'))) return;
+      await libPost('organize', { op: 'empty-trash' }); again();
+    }, 'ghost'));
+  body.replaceChildren(h('h2', {}, lt(name)), tools,
+    r.rows.length ? h('ul', { class: 'lib-tree' }, r.rows.map(n => libNode(n, name === 'trash' && n.kind === 'chat' ? restore(n.id) : null)))
+      : h('p', { class: 'muted' }, lt('empty')));
 }
 
-function renderLibraryHome(body, status) {
+// Text with the matched ranges in <mark>, built from text nodes only.
+function libMarked(text, spans) {
+  const out = [];
+  let at = 0;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (a < at) continue;
+    out.push(text.slice(at, a), h('mark', {}, text.slice(a, b)));
+    at = b;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
+async function renderLibraryHome(body, status) {
+  let semantic = status.semantic;
   const query = h('input', { type: 'search', placeholder: lt('search'), 'aria-label': lt('search') });
-  const mode = libSelect([['exact', lt('exact')], ['meaning', lt('meaning')], ['hybrid', lt('hybrid')]], 'exact');
+  const mode = libSelect([['hybrid', lt('hybrid')], ['exact', lt('exact')], ['meaning', lt('meaning')]], semantic ? 'hybrid' : 'exact');
+  const offer = h('div', {});
   const results = h('div', { class: 'lib-results' });
+  const showOffer = () => offer.replaceChildren(!semantic && mode.value !== 'exact'
+    ? h('div', {}, h('p', { class: 'muted' }, lt('meaningMissing')), componentOffer('semantic', 'needSemantic', r => { semantic = true; mode.value = 'hybrid'; showOffer(); refreshComponents(r); })) : '');
+  mode.addEventListener('change', showOffer);
   const run = async () => {
+    if (!query.value.trim()) return;
     const r = await libGet('search', { q: query.value, mode: mode.value });
-    // `why` is an object of rank reasons; only the title-only case needs words for the owner.
-    const hits = r.results.map(hit => h('a', { class: 'card lib-hit', href: '#/library/' + encodeURIComponent(hit.conversation) },
+    const hits = r.results.map(hit => h('a', { class: 'card lib-hit', href: '#/library/' + encodeURIComponent(hit.conversation),
+      onclick: () => { LIB.focus = hit.message; } },
       h('strong', {}, hit.title || '—'), ' ', h('span', { class: 'badge' }, hit.origin),
-      hit.kind === 'title' ? h('small', { class: 'muted' }, ' · ' + lt('titleOnly')) : h('p', {}, hit.excerpt || '')));
+      hit.kind === 'title' ? h('small', { class: 'muted' }, ' · ' + lt('titleOnly')) : h('p', {}, ...libMarked(hit.excerpt || '', hit.highlights || []))));
     const skipped = (r.coverage || []).filter(c => c.skipped).map(c => c.label);
-    results.replaceChildren(...(hits.length ? hits : [h('p', { class: 'muted' }, lt('noHits'))]),
-      ...(skipped.length ? [h('p', { class: 'muted' }, lt('notCovered') + ' ' + skipped.join(', '))] : []));
+    results.replaceChildren(...(r.notes || []).map(n => h('p', { class: 'muted' }, lt(n))),
+      ...(hits.length ? hits : [h('p', { class: 'muted' }, lt('noHits'))]),
+      ...(skipped.length ? [h('p', { class: 'muted' }, lt('notCovered') + ' ' + skipped.join(', '))] : []),
+      hits.length ? libBtn(lt('exportResults'), () => exportDialog({ search: { query: query.value, mode: mode.value } })) : '');
   };
   query.addEventListener('keydown', e => { if (e.key === 'Enter') run().catch(libError); });
-  const jobs = Object.values(status.jobs || {}).filter(j => j.state === 'running');
-  body.replaceChildren(h('h2', {}, lt('library')), h('p', { class: 'muted' }, lt('lead')),
-    h('div', { class: 'field-row lib-search' }, query, mode, libBtn(lt('search'), run, 'primary'),
-      libBtn(lt('indexNow'), async () => { await libJob(await libPost('index', {})); toast(lt('done')); })),
-    jobs.length ? h('p', { class: 'muted' }, lt('running')) : '', results,
-    h('h3', {}, lt('connections')), h('div', { class: 'lib-connections' }, status.connections.map(c => h('div', { class: 'card lib-conn' },
-      h('strong', {}, c.label), ' ', h('span', { class: 'badge' }, c.connector), ' ', h('span', { class: 'badge' }, c.state),
-      c.connector !== 'archive' && c.state === 'connected' && c.retention === 'index' ? h('label', { class: 'check' },
-        h('input', { type: 'checkbox', checked: c.text_index, onchange: e => libPost('text-index', { connection: c.id, enabled: e.target.checked }).catch(libError) }),
+  const running = Object.values(status.jobs || {}).filter(j => j.state === 'running');
+  const connections = status.connections.map(c => {
+    const live = c.state === 'connected' && c.connector !== 'archive';
+    return h('div', { class: 'card lib-conn' },
+      h('strong', {}, c.label), ' ', h('span', { class: 'badge' }, c.connector), ' ', h('span', { class: 'badge' }, lt(c.state)),
+      live && c.retention === 'index' ? h('label', { class: 'check lib-block' },
+        h('input', { type: 'checkbox', checked: c.text_index, onchange: e => libPost('text-index', { connection: c.id, enabled: e.target.checked })
+          .then(() => { if (e.target.checked) toast(lt('indexStarted')); }, libError) }),
         ' ', lt('textIndex')) : '',
-      c.connector !== 'archive' && c.state === 'connected' ? h('div', { class: 'field-row' },
-        libBtn(lt('previewSync'), () => syncPreview(c.id)), libBtn(lt('refresh'), async () => { await libJob(await libPost('refresh', { connection: c.id })); renderLibrary(); }),
-        libBtn(lt('disconnect'), async () => { await libPost('disconnect', { connection: c.id }); renderLibrary(); }, 'ghost')) : ''))),
-    h('div', { class: 'field-row' }, libBtn(lt('connect'), connectDialog, 'primary'), libBtn(lt('restore'), () => restoreDialog(status))));
+      live ? h('div', { class: 'field-row wrap' },
+        libBtn(lt('previewSync'), () => syncPreview(c.id)),
+        libBtn(lt('refresh'), async () => { const r = await libJob(await libPost('refresh', { connection: c.id })); toast(`${lt('done')}: +${r.added} · ${r.updated}`); renderLibrary(); }),
+        libBtn(lt('exportThis'), () => exportDialog({ connections: [c.id] })),
+        libBtn(lt('disconnect'), async () => {
+          if (!await libConfirm(lt('disconnectAsk', { name: c.label }), lt('disconnect'))) return;
+          await libPost('disconnect', { connection: c.id }); renderLibrary();
+        }, 'ghost'))
+        : c.connector !== 'archive' ? h('div', { class: 'field-row' }, libBtn(lt('reconnect'), async () => {
+          await libPost('reconnect', { connection: c.id }); await syncPreview(c.id);
+        }, 'primary')) : '');
+  });
+  const extras = [];
+  if (status.suggestions) extras.push(await projectSuggestions());
+  if (status.review) extras.push(await linkReview());
+  body.replaceChildren(h('h2', {}, lt('library')), h('p', { class: 'muted' }, lt('lead')),
+    h('div', { class: 'field-row lib-search' }, query, mode, libBtn(lt('find'), run, 'primary')), offer,
+    h('p', { class: 'muted lib-jobs' }, running.map(j => libJobText(j.kind)).join(' · ')),
+    results, ...extras,
+    h('h3', {}, lt('connections')), h('div', { class: 'lib-connections' }, connections),
+    h('div', { class: 'field-row wrap' }, libBtn(lt('connect'), connectDialog, 'primary'), libBtn(lt('restore'), () => restoreDialog()),
+      status.connections.length ? libBtn(lt('exportAll'), () => exportDialog({ library: true })) : '',
+      libBtn(lt('indexNow'), async () => { await libPost('index', {}); toast(lt('indexStarted')); })),
+    renderComponents());
+  showOffer();
+}
+
+async function projectSuggestions() {
+  const [{ suggestions }, roots] = await Promise.all([libGet('suggestions'), libGet('tree', { view: 'project' })]);
+  const names = Object.fromEntries(roots.nodes.filter(n => n.kind === 'project').map(n => [n.id, n.title]));
+  return h('div', {}, h('h3', {}, lt('suggestions')), ...suggestions.map(s => h('div', { class: 'card lib-conn' },
+    h('p', {}, lt('sameProject', { a: names[s.project] || s.project, b: names[s.candidate] || s.candidate, why: s.reason })),
+    h('div', { class: 'field-row' },
+      libBtn(lt('accept'), async () => { await libPost('projects', { op: 'decide', id: s.id, accept: true }); renderLibrary(); }, 'primary'),
+      libBtn(lt('decline'), async () => { await libPost('projects', { op: 'decide', id: s.id, accept: false }); renderLibrary(); }, 'ghost')))));
+}
+
+async function linkReview() {
+  const { queue } = await libGet('review');
+  return h('div', {}, h('h3', {}, lt('reviewLinks')), ...queue.slice(0, 20).map(e => h('div', { class: 'card lib-conn' },
+    h('strong', {}, e.type), e.rationale ? h('p', {}, e.rationale) : '',
+    ...e.evidence.slice(0, 3).map(ev => h('blockquote', {}, ev.quote || '')),
+    h('div', { class: 'field-row' },
+      ...[['accept', 'accept', 'primary'], ['reject', 'decline', 'ghost'], ['defer', 'later', 'ghost']].map(([action, label, cls]) =>
+        libBtn(lt(label), async () => { await libPost('review', { edge: e.id, action }); renderLibrary(); }, cls))))));
 }
 
 function connectDialog() {
   const connector = libSelect([['tablerond', 'Tablerond'], ['codex', 'Codex'], ['claude', 'Claude Code'], ['gemini_cli', 'Gemini CLI'],
     ['gemini_apps', 'Gemini Apps (Takeout)'], ['antigravity', 'Antigravity']], 'tablerond');
   const [path, pathRow] = pathInput(lt('path'));
+  const pathLabel = h('label', {}, lt('path'));
   const profile = libSelect([['cli', 'CLI'], ['app', 'App'], ['ide', 'IDE']], 'cli');
+  const profileField = libField(lt('profile'), profile);
   const retention = libSelect([['index', lt('index')], ['snapshot', lt('snapshot')], ['mirror', lt('mirror')]], 'index');
-  const dialog = libDialog(lt('connect'), libField(lt('connector'), connector), libField(lt('path'), pathRow),
-    libField(lt('profile'), profile), libField(lt('retention'), retention),
+  const sync = () => {
+    profileField.hidden = connector.value !== 'antigravity';
+    pathLabel.textContent = connector.value === 'gemini_apps' ? lt('takeoutPath') : lt('path');
+    path.placeholder = pathLabel.textContent;
+  };
+  connector.addEventListener('change', sync);
+  const dialog = libDialog(lt('connect'), libField(lt('connector'), connector), h('div', { class: 'field' }, pathLabel, pathRow),
+    profileField, libField(lt('retention'), retention),
     libBtn(lt('previewSync'), async () => {
-      const body = { connector: connector.value, retention: retention.value };
+      if (connector.value === 'gemini_apps' && !path.value.trim()) { toast(lt('needPath')); return; }
+      const body = { connector: connector.value, retention: retention.value, label: connector.selectedOptions[0].textContent };
       if (path.value.trim()) body.path = path.value.trim();
       if (connector.value === 'antigravity') body.profile = profile.value;
       const r = await libPost('connect', body);
       dialog.close(); await syncPreview(r.connection);
     }, 'primary'));
+  sync();
 }
 
 async function syncPreview(connection) {
   const plan = await libPost('preview', { connection });
-  const boxes = plan.projects.map(p => { const [box, label] = libCheck(`${p.name || p.native_id} (${p.chats ?? ''})`, !!p.selected); box.value = p.native_id; return [box, label]; });
-  const [all, allLabel] = libCheck(lt('all'));
+  const boxes = plan.projects.map(p => { const [box, label] = libCheck(`${p.name || p.native_id} (${p.chats ?? 0} ${lt('chatsWord')})`, !!p.selected); box.value = p.native_id; return [box, label]; });
+  const [all, allLabel] = libCheck(lt('all'), !plan.projects.length);
   const counts = Object.entries(plan.counts).map(([k, v]) => `${lt(k)}: ${v}`).join(' · ');
-  const dialog = libDialog(lt('previewSync'), h('p', {}, counts), plan.problems.length ? h('p', { class: 'muted' }, `${lt('problems')}: ${plan.problems.length}`) : '',
+  const problems = plan.problems.length ? h('details', {}, h('summary', {}, `${lt('problems')}: ${plan.problems.length}`),
+    h('ul', {}, plan.problems.slice(0, 50).map(p => h('li', {}, typeof p === 'string' ? p
+      : [p.item || p.path || p.kind, p.reason || p.problem || p.message].filter(Boolean).join(': '))))) : '';
+  const dialog = libDialog(lt('previewSync'), h('p', {}, counts), problems,
     h('div', { class: 'lib-checks' }, boxes.map(b => b[1])), allLabel,
     libBtn(lt('apply'), async () => {
       const projects = all.checked ? 'all' : boxes.filter(b => b[0].checked).map(b => b[0].value);
@@ -249,62 +519,137 @@ async function syncPreview(connection) {
 }
 
 // --- one conversation -----------------------------------------------------------------------------------
-async function renderLibraryChat(body, id, status) {
+function libMessage(m) {
+  const tool = (m.kind || '').startsWith('tool');
+  const text = tool ? h('details', {}, h('summary', {}, lt('toolOutput')), h('pre', {}, m.text || '')) : mdEl(m.text || '', 'md lib-text');
+  return h('div', { class: 'lib-msg' + (m.superseded ? ' old' : ''), id: 'lm-' + (m.id ?? m.seq) },
+    h('div', { class: 'lib-who' }, (m.author || m.role || '?') + (m.t ? ' · ' + libDate(m.t) : '')), text);
+}
+
+function libDetails(d, revisions, id, list) {
+  const row = (k, v) => v ? h('div', {}, h('strong', {}, lt(k) + ': '), v) : '';
+  const rel = (d.relations || []).map(r => h('li', {}, h('a', { href: '#/library/' + encodeURIComponent(r.other) }, r.other_title || r.other), ` · ${r.kind}`));
+  return h('details', { class: 'lib-details' }, h('summary', {}, lt('details')),
+    row('project', d.project ? d.project.name : lt('noProject')),
+    row('roots', (d.roots || []).map(r => r.path).join(', ')),
+    row('sourceWord', d.source ? `${d.source.connection} · ${lt(d.source.connection_state)}` : ''),
+    row('created', libDate(d.created)), row('lastActivity', libDate(d.last_activity)),
+    row('model', d.model), row('branchWord', d.branch), row('lastRefresh', d.last_refresh ? libDate(d.last_refresh) : ''),
+    revisions.length > 1 ? h('div', {}, h('strong', {}, lt('versions') + ': '),
+      h('ol', {}, revisions.map((v, i) => h('li', {}, h('button', { type: 'button', class: 'btn small ghost', onclick: async () => {
+        // Show that version in place of the message list; the current one is the default view.
+        const r = await libGet('chat', { id, revision: v.revision }).catch(libError);
+        if (r) list.replaceChildren(h('p', { class: 'muted' }, lt('version', { n: v.revision })), ...r.messages.map(libMessage));
+      } }, `${lt('version', { n: v.revision })} · ${libDate(v.created)}${i === revisions.length - 1 ? ' · ' + lt('current') : ''}`))))) : '',
+    rel.length ? h('div', {}, h('strong', {}, lt('related') + ':'), h('ul', {}, rel)) : '');
+}
+
+async function moveDialog(id, d) {
+  const roots = (await libGet('tree', { view: 'project' })).nodes.filter(n => n.kind === 'project');
+  const project = libSelect([['', lt('unassigned')], ...roots.map(p => [p.id, p.title])], d.project?.id || '');
+  const folder = libSelect([['', lt('noFolder')]], '');
+  const loadFolders = async () => {
+    folder.replaceChildren(h('option', { value: '' }, lt('noFolder')));
+    if (!project.value) return;
+    const r = await libGet('tree', { view: 'project', node: 'project:' + project.value });
+    r.rows.filter(n => n.kind === 'folder').forEach(f => folder.append(h('option', { value: f.id }, f.title)));
+  };
+  project.addEventListener('change', () => loadFolders().catch(libError));
+  await loadFolders();
+  const dialog = libDialog(lt('move'), libField(lt('project'), project), libField(lt('folder'), folder),
+    libBtn(lt('moveTo'), async () => {
+      await libPost('organize', { op: 'move', items: [['conversation', id]], project: project.value || null, folder: folder.value || null });
+      dialog.close(); libUndo(lt('done')); renderLibrary();
+    }, 'primary'));
+}
+
+async function renderLibraryChat(body, id) {
   LIB.selected = id;
-  const r = await libGet('chat', { id, view: LIB.view });
+  const focus = LIB.focus; LIB.focus = null;
+  const r = await libGet('chat', focus ? { id, view: LIB.view, message: focus } : { id, view: LIB.view });
   const d = r.details || {};
   const list = h('div', { class: 'lib-messages' });
-  const show = items => list.append(...items.map(m => h('div', { class: 'lib-msg' + (m.superseded ? ' old' : '') },
-    h('div', { class: 'lib-who' }, (m.author || m.role || '?') + (m.t ? ' · ' + new Date(m.t * 1000).toLocaleString() : '')),
-    h('div', { class: 'lib-text' }, m.text || ''))));
-  show(r.messages);
-  let offset = r.messages.length;
-  const more = r.total > offset ? libBtn(lt('more'), async () => {
-    const next = await libGet('chat', { id, offset }); show(next.messages); offset += next.messages.length;
-    if (offset >= next.total) more.remove();
+  list.append(...r.messages.map(libMessage));
+  let first = r.offset || 0, last = first + r.messages.length;
+  const earlier = first > 0 ? libBtn(lt('showEarlier'), async () => {
+    const from = Math.max(0, first - 200);
+    const prev = await libGet('chat', { id, offset: from });
+    list.prepend(...prev.messages.slice(0, first - from).map(libMessage)); first = from;
+    if (!first) earlier.remove();
+  }, 'ghost') : '';
+  const more = r.total > last ? libBtn(lt('more'), async () => {
+    const next = await libGet('chat', { id, offset: last }); list.append(...next.messages.map(libMessage)); last += next.messages.length;
+    if (last >= next.total) more.remove();
   }, 'ghost') : '';
   const projects = S.tree?.projects || [];
+  const flag = (name, value) => libPost('organize', { op: 'flag', kind: 'conversation', ids: [id], flag: name, value }).then(() => renderLibrary());
   const actions = h('div', { class: 'field-row wrap' },
-    libBtn(lt('rename'), async () => { const name = prompt(lt('rename'), d.title || ''); if (name != null) { await libPost('organize', { op: 'rename', kind: 'conversation', id, name }); renderLibrary(); } }),
-    libBtn(d.pinned ? lt('unpin') : lt('pin'), async () => { await libPost('organize', { op: 'flag', kind: 'conversation', ids: [id], flag: 'pinned', value: !d.pinned }); renderLibrary(); }),
-    libBtn(d.archived ? lt('unarchive') : lt('archive'), async () => { await libPost('organize', { op: 'flag', kind: 'conversation', ids: [id], flag: 'archived', value: !d.archived }); renderLibrary(); }),
+    libBtn(lt('rename'), async () => { const name = await libAsk(lt('rename'), d.title || ''); if (name != null) { await libPost('organize', { op: 'rename', kind: 'conversation', id, name: name || null }); renderLibrary(); } }),
+    libBtn(d.pinned ? lt('unpin') : lt('pin'), () => flag('pinned', !d.pinned)),
+    libBtn(d.archived ? lt('unarchive') : lt('archive'), () => flag('archived', !d.archived)),
+    libBtn(lt('move'), () => moveDialog(id, d)),
     d.retention === 'index' ? libBtn(lt('keepCopy'), async () => { await libPost('copy', { op: 'keep', id, mode: 'snapshot' }); renderLibrary(); }) : '',
     d.retention !== 'mirror' ? libBtn(lt('keepMirror'), async () => { await libPost('copy', { op: 'keep', id, mode: 'mirror' }); renderLibrary(); }) : '',
-    d.retention !== 'index' ? libBtn(lt('copyFiles'), async () => { const rep = await libPost('copy', { op: 'files', id }); toast(`${lt('done')}: ${rep.copied.length} · ${lt('failed')}: ${rep.failed.length}`); }) : '',
-    libBtn(lt('export'), () => exportDialog({ conversations: [id] }, status)),
+    d.retention !== 'index' ? libBtn(lt('copyFiles'), async () => {
+      const rep = await libPost('copy', { op: 'files', id });
+      toast(`${lt('done')}: ${rep.copied.length}` + (rep.failed.length ? ' · ' + lt('copyFailed', { names: rep.failed.map(f => f.name || f).join(', ') }) : ''), 8000);
+    }) : '',
+    libBtn(lt('export'), () => exportDialog({ conversations: [id] })),
     libBtn(lt('continueHere'), () => continueDialog({ conversations: [id] }, projects)),
     libBtn(lt('openIn'), () => openInDialog([id])),
-    libBtn(lt('hide'), async () => { await libPost('organize', { op: 'hide', id }); location.hash = '#/library'; }, 'ghost'));
-  body.replaceChildren(h('h2', {}, d.title || '—'), h('p', { class: 'muted' }, [d.origin, d.availability, d.retention].filter(Boolean).join(' · ')),
-    actions, r.problem ? h('p', { class: 'error' }, lt('unreadable') + ': ' + r.problem) : '',
-    r.revisions.length > 1 ? h('p', { class: 'muted' }, `${lt('versions')}: ${r.revisions.length}`) : '',
-    h('h3', {}, `${lt('messages')} (${r.total})`), list, more);
+    libBtn(lt('hide'), async () => { await libPost('organize', { op: 'trash', conversations: [id] }); location.hash = '#/library'; libUndo(lt('trashed')); }, 'ghost'),
+    d.source ? libBtn(lt('forget'), async () => {
+      if (!await libConfirm(lt('forgetAsk'), lt('forget'))) return;
+      await libPost('organize', { op: 'hide', id }); location.hash = '#/library';
+    }, 'ghost') : '');
+  body.replaceChildren(h('h2', {}, d.title || '—'), h('p', { class: 'muted' }, [d.origin, lt(d.availability), lt(d.retention)].filter(Boolean).join(' · ')),
+    actions, libDetails(d, r.revisions || [], id, list), r.problem ? h('p', { class: 'error' }, lt('unreadable') + '. ' + lt(r.problem)) : '',
+    h('h3', {}, `${lt('messages')} (${r.total})`), earlier, list, more);
+  const target = focus && document.getElementById('lm-' + focus);
+  if (target) { target.classList.add('focus'); target.scrollIntoView({ block: 'center' }); }
 }
 
 // --- export, restore ------------------------------------------------------------------------------------
-async function exportDialog(scope, status) {
+async function exportDialog(scope) {
+  const status = LIB.status || await libGet('status');
   const format = libSelect([['html', lt('html')], ['markdown', lt('markdown')], ['json', lt('json')], ['archive', lt('portable')]], 'html');
   const preset = libSelect([['private', lt('private')], ['sharing', lt('sharing')], ['handoff', lt('handoff')]], 'private');
   const switches = ['withArchived', 'withAgents', 'withAncestors', 'withDescendants', 'withFiles', 'withKnowledge'].map(k => libCheck(lt(k), k === 'withAgents'));
   const [folder, folderRow] = pathInput(lt('folder'));
+  folder.value = localStorage.getItem('tablerond.libraryExportFolder') || '';  // the last folder used, a convenience only
   const password = h('input', { type: 'password', autocomplete: 'new-password', disabled: !status.encryption });
+  const passwordField = libField(lt('password'), password);
+  const encryption = h('div', {});
+  if (!status.encryption) encryption.append(componentOffer('encryption', 'needEncryption', () => { password.disabled = false; encryption.replaceChildren(); }));
+  const showPassword = () => { passwordField.hidden = encryption.hidden = format.value !== 'archive'; };
+  format.addEventListener('change', showPassword);
   const summary = h('p', { class: 'muted' });
+  let selection = null;
+  const review = async () => {
+    const [archived, agents, ancestors, descendants] = switches.map(s => s[0].checked);
+    selection = await libPost('select', { scope, archived, agents, ancestors, descendants });
+    summary.textContent = lt('willExport', { n: selection.counts.conversations }) + (selection.counts.skipped ? ` · ${lt('skipped')}: ${selection.counts.skipped}` : '');
+  };
+  switches.slice(0, 4).forEach(s => s[0].addEventListener('change', () => review().catch(libError)));
   libDialog(lt('export'), libField(lt('format'), format), libField(lt('preset'), preset),
     h('p', { class: 'muted' }, lt('noAnonymize')), h('div', { class: 'lib-checks' }, switches.map(s => s[1])),
-    libField(lt('folder'), folderRow), libField(lt('password'), password),
-    status.encryption ? '' : h('p', { class: 'muted' }, lt('noEncryption')), summary,
+    libField(lt('folder'), folderRow), passwordField, encryption, summary,
     libBtn(lt('save'), async () => {
-      const [archived, agents, ancestors, descendants, files, knowledge] = switches.map(s => s[0].checked);
-      const sel = await libPost('select', { scope, archived, agents, ancestors, descendants });
-      summary.textContent = `${lt('selected')}: ${sel.counts.conversations} · ${lt('skipped')}: ${sel.counts.skipped}`;
-      const body = { selection: sel.token, digest: sel.digest, format: format.value, folder: folder.value.trim(),
+      if (!folder.value.trim()) { toast(lt('noFolderChosen')); return; }
+      if (!selection) await review();
+      const [, , , , files, knowledge] = switches.map(s => s[0].checked);
+      const body = { selection: selection.token, digest: selection.digest, format: format.value, folder: folder.value.trim(),
                      preset: preset.value, files, knowledge };
       if (password.value && format.value === 'archive') body.password = password.value;
+      summary.textContent = lt('exporting');
+      localStorage.setItem('tablerond.libraryExportFolder', folder.value.trim());
       const receipt = await libJob(await libPost('export', body));
-      password.value = '';
+      password.value = ''; selection = null;
       const file = receipt.files ? receipt.files[0] : receipt;
-      summary.textContent = `${lt('saved')}: ${file.path} · ${file.bytes} B · SHA-256 ${file.sha256 || ''}`;
+      summary.textContent = `${lt('saved')}: ${file.path} · ${libSize(file.bytes)} · SHA-256 ${file.sha256 || ''}`;
     }, 'primary'));
+  showPassword();
+  review().catch(libError);
 }
 
 function restoreDialog() {
@@ -317,16 +662,21 @@ function restoreDialog() {
       if (password.value) body.password = password.value;
       const p = await libPost('inspect', body);
       password.value = '';
-      if (p.protected) { out.replaceChildren(h('p', { class: 'muted' }, lt('password'))); return; }
+      if (p.protected) { out.replaceChildren(h('p', { class: 'error' }, lt('protectedArchive'))); password.focus(); return; }
+      const local = (await libGet('tree', { view: 'project' })).nodes.filter(n => n.kind === 'project');
+      const maps = (p.tree?.projects || []).map(ap => [ap, libSelect([['', lt('asNew')], ...local.map(l => [l.id, l.title])],
+        (local.find(l => l.title === ap.name) || {}).id || '')]);
       const choices = p.conflicts.map(c => [c, libSelect([['keep_local', lt('keepLocal')], ['keep_both', lt('keepBoth')], ['add_revision', lt('addRevision')]], 'keep_local')]);
-      out.replaceChildren(h('p', {}, Object.entries(p.counts || {}).map(([k, v]) => `${k}: ${v}`).join(' · ')),
+      out.replaceChildren(h('p', {}, Object.entries(p.counts || {}).filter(([, v]) => v).map(([k, v]) => `${lt('count_' + k)}: ${v}`).join(' · ')),
         p.already_restored ? h('p', { class: 'muted' }, lt('repeated')) : '',
+        ...maps.map(([ap, sel]) => libField(`${lt('mapTo')}: ${ap.name}`, sel)),
         choices.length ? h('h3', {}, lt('conflicts')) : '', ...choices.map(([c, sel]) => libField(c.title || c.id, sel)),
         libBtn(lt('restoreNow'), async () => {
           const conflicts = Object.fromEntries(choices.map(([c, sel]) => [c.id, sel.value]));
-          const r = await libPost('restore', { stage: p.stage, conflicts });
+          const projects = Object.fromEntries(maps.filter(([, sel]) => sel.value).map(([ap, sel]) => [ap.id, sel.value]));
+          const r = await libPost('restore', { stage: p.stage, conflicts, projects });
           out.replaceChildren(h('p', {}, r.repeated ? lt('repeated') : `${lt('done')}: +${r.added} · ${lt('versions')} ${r.revised || 0} · ${lt('skipped')} ${r.skipped || 0}`),
-            r.repeated ? '' : libBtn(lt('rollback'), async () => { const b = await libPost('rollback', { restore: r.restore }); toast(`${lt('done')}: −${b.removed}`); }, 'ghost'));
+            r.repeated ? '' : libBtn(lt('rollback'), async () => { const b = await libPost('rollback', { restore: r.restore }); toast(`${lt('done')}: −${b.removed}`); renderLibrary(); }, 'ghost'));
           renderLibrary();
         }, 'primary'));
     }, 'primary'));
@@ -346,15 +696,19 @@ function packetSummary(p) {
 function continueDialog(scope, projects) {
   const next = h('textarea', { rows: 3 });
   const project = libSelect(projects.map(p => [p.id, p.name]), projects[0]?.id || '');
-  const members = h('input', { type: 'text', value: 'claude, codex' });
+  // Participants as in a new chat: the installed ones, the first two checked.
+  const order = ((S.meta && S.meta.order) || ['claude', 'codex']).filter(a => !S.meta || found(a));
+  const members = order.map((a, i) => { const [box, label] = libCheck(who(a), i < 2); box.value = a; return [box, label]; });
   const out = h('div', {});
-  libDialog(lt('continueHere'), libField(lt('next'), next), libField(lt('project'), project), libField(lt('participants'), members),
+  libDialog(lt('continueHere'), libField(lt('next'), next), libField(lt('project'), project),
+    libField(lt('participants'), h('div', { class: 'lib-checks' }, members.map(m => m[1]))),
     h('p', { class: 'muted' }, lt('noSend')), out,
     libBtn(lt('build'), async () => {
       const p = await buildPacket(scope, next.value);
       out.replaceChildren(packetSummary(p), p.size.too_large ? '' : libBtn(lt('create'), async () => {
-        const r = await libPost('continue', { packet: p.token, digest: p.digest, project: project.value,
-          members: members.value.split(',').map(s => s.trim()).filter(Boolean) });
+        const chosen = members.filter(m => m[0].checked).map(m => m[0].value);
+        if (!chosen.length) { toast(lt('pickParticipants')); return; }
+        const r = await libPost('continue', { packet: p.token, digest: p.digest, project: project.value, members: chosen });
         document.querySelector('.lib-dialog')?.close();
         location.hash = chatHash(r.chat);
       }, 'primary'));

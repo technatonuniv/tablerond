@@ -94,6 +94,9 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_archive` | Portable archive `tablerond.chat-library` v1: ZIP64 writing with a manifest, full inspection into staging, restore with project mapping and conflict choices, repeat detection and rollback. |
 | `library_crypto` | Password protection container `TRLIBENC` v1 (scrypt, AES-256-GCM blocks with counter and final flag) over an optional reviewed backend; refuses without it. |
 | `library_continue` | Continuation packets bound to conversation and copy revisions: labelled rendering, size, offline outline, Continue in Tablerond and Team input. |
+| `packages` | Optional components from the pinned allowlist: status, HTTPS download with resume and Stop, SHA-256 checks, unpacking into `data/packages/`, activation on `sys.path`, rollback and removal. |
+| `optional_lock` | Generated pins (version, file, size, SHA-256, URL) per platform for `encryption`, `desktop` and `semantic`; `tools/lock_optional.py` rewrites it. |
+| `semantic` | multilingual-e5-small on ONNX Runtime: a Unigram tokenizer read from `tokenizer.json`, mean pooling, unit vectors; loaded only when the component is installed. |
 | `library_service` | HTTP handlers for the library: lazy catalogue, adapters from connection options, background jobs, tokens for frozen selections, previews and packets. |
 | `library_open` | Open in Codex, Claude Code, Antigravity, Gemini CLI or Gemini Apps: capability probes, original / branch / context, terminal launch with a manual fallback, approved first send and the launch journal. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
@@ -336,6 +339,17 @@ writes the packet to `library/<mode>/packets/` for the owner to paste; a first r
 an approval bound to the packet digest, through a text-only command with the packet on stdin, and the
 returned conversation ID must be verified before it is opened. `launches` records each step; a launch
 that sent or may have sent is never sent again and must be reconciled.
+
+Optional components (`packages`) are installed only on the owner's action: the Library page lists each
+with its purpose, licenses and download size, and offers it where a feature needs it (a password for an
+archive, search by meaning). `fetch` downloads the pinned files over HTTPS into `data/packages/downloads/`
+with resume and Stop, verifies size and SHA-256, unpacks the wheels into a private staging folder and
+publishes it by rename as `<group>/<lock digest>/`; `active.json` names the active and previous versions,
+so `rollback` returns to the last working one. `activate` runs at startup and after an install, adding the
+active folders to `sys.path`; a component not imported yet works at once, a replaced one after a restart.
+An offline machine installs the same files from a folder (`--install-component NAME FOLDER`). The semantic
+component brings ONNX Runtime and NumPy; `semantic.E5` reads the model's own tokenizer description, so no
+tokenizer package is needed, and the index job builds vectors after text indexing.
 
 `library_service` is the only bridge between HTTP and the library. It opens the catalogue lazily, builds
 adapters from the stored connection options, runs sync, refresh and indexing as background jobs, and keeps

@@ -157,10 +157,27 @@ For each source choose how it is kept. **Index only** stores a pointer and reads
 keeps every earlier version. Copying attached files is a separate choice. Folders, names, pins, Archive
 and Trash change only the library, never the source. The catalogue lives in `data/library/`.
 
-Search finds exact phrases and words. Chats of a source read in place are found by title; their messages
-are searched once you allow a local text index for that source. The results say what was not covered. **Export** saves HTML, Markdown, JSON or a portable archive that **Restore an archive**
-can bring back into new or existing projects. A password-protected archive needs the bundled encryption
-package and is never written without it.
+Search finds exact phrases and words and opens the chat at the matching message. Chats of a source read
+in place are found by title; their messages are searched once you allow a local text index for that
+source. Indexing starts by itself. **Export** saves a chat, a folder, a project, a source, search results
+or the whole library as HTML, Markdown, JSON or a portable archive that **Restore an archive** brings back
+into new or existing projects.
+
+### Optional components
+
+Some features need extra software. Tablerond downloads it itself when you click **Install**, either in
+**Library → Optional components** or right where the feature asks for it:
+
+| Component | What it adds | Download |
+| --- | --- | --- |
+| Password-protected archives | Encrypts portable archives with a password | about 4 MB |
+| Search by meaning | Finds related conversations even when the words differ, on your computer only | about 500 MB |
+| Desktop window (Qt) | Runtime for the native desktop window | about 80 MB |
+
+Files come only from the pinned sources and are checked before use; a broken connection continues where
+it stopped. You can remove a component or return to its previous version. Without internet access, run
+`python run.py --components` to see the files, copy them to the computer and choose **Install from a
+folder**. Search by meaning has no build for Intel Macs.
 
 **Continue in Tablerond** turns selected chats into a new paused chat. The old messages are labelled
 History and nothing is sent until you write. **Open in** offers the original, a branch or a new

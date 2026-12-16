@@ -10,10 +10,14 @@ For people and AI agents (Claude, Codex) working on Tablerond.
   reviewed allowlist (`docs/CHAT_EXCHANGE.md` §15): Qt (PySide6) for the desktop client, archive
   interoperability and the optional local inference and index stack, with justified transitives only.
   Pin every entry by version and hash per platform; document its purpose, license, redistribution,
-  offline installation, update and rollback. The base application runs without the optional semantic
-  package. Nothing is downloaded or loaded from the internet at run time, and standalone builds work
-  without system Python or a network installation. Adding anything outside the allowlist needs a
-  separate decision of the maintainer.
+  offline installation, update and rollback. The base application runs without the optional
+  components. The maintainer decided that the application downloads them itself, so the owner never
+  fetches files by hand: only on the owner's click (Install, or the offer where a feature needs it), over
+  HTTPS from the URLs in `tablerond/optional_lock.py`, resumable, with progress and Stop, and every file
+  verified by size and SHA-256 before it is unpacked into the data folder. Nothing else is downloaded or
+  loaded from the internet at run time, nothing is fetched in the background, and an offline machine can
+  install from a folder with the same files. Standalone builds work without system Python or a network
+  installation. Adding anything outside the allowlist needs a separate decision of the maintainer.
 - **Python 3.14+** everywhere: source, launchers, standalone builds and CI (standard-library
   `compression.zstd` is needed for compressed Codex sessions). `run.py` and the launchers refuse older interpreters.
 - **Structure.** The server is the package `tablerond/` (one module per concern, imports go one way; see the

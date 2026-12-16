@@ -37,6 +37,23 @@
   rollback of untouched objects, and version history for retained copies.
 - Add the protected archive container (scrypt and AES-256-GCM in authenticated blocks); it needs the
   reviewed encryption package and never falls back to plaintext.
+- Add optional components that Tablerond downloads and installs itself when you click Install: password
+  protection for archives (cryptography), the Qt desktop runtime (PySide6) and search by meaning
+  (multilingual-e5-small on ONNX Runtime). Files come from pinned HTTPS sources, resume after an
+  interruption, can be stopped, and are checked by SHA-256 before use; an offline computer can install the
+  same files from a folder. Each component can be removed or rolled back to the previous version.
+- Add search by meaning with the local model: vectors are built after text indexing, Both (hybrid) is the
+  default once the model is installed, and the page offers the install where it is needed.
+- Improve the Library tab: indexing starts by itself after adding chats or allowing a text index; search
+  results show compact passages with the matches marked and open the chat at the matching message; search
+  notes are shown; export counts the selection before saving, remembers the folder, can export a project,
+  folder, source, search results or the whole library, and reports the hash of the protected file itself;
+  restore asks for the password clearly, maps archive projects to local ones and labels every count; Trash
+  has Restore, Restore all and Empty Trash with a confirmation, and moving to Trash can be undone; chats can
+  be moved to a project or folder and folders created from the tree; Details show project, source, dates,
+  versions (each one can be opened) and related chats; disconnecting asks first and a source can be
+  connected again, with a new choice of how chats are kept; project suggestions and suggested links can be
+  reviewed; participants for Continue in Tablerond are chosen from the installed ones.
 - Add the Library tab and its local HTTP API: connect and preview sources, browse By project and By
   source with the special lists, read a chat with its actions, search, keep an opt-in local text index of a
   source read in place (without it such chats are still found by title), export, restore, Continue in Tablerond and Open in. Team input can take a library

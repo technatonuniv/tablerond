@@ -88,6 +88,30 @@ class LibraryApi(Base):
         options = self.post("/api/library/open-options", {"conversations": [chat], "destination": "gemini-apps"})
         self.assertEqual([o["result"] for o in options["options"]], ["original", "branch", "context"])
 
+    def test_components_reconnect_and_opening_at_a_hit(self):
+        groups = {c["group"]: c for c in self.get("/api/library/components")["components"]}
+        self.assertEqual(set(groups), {"encryption", "desktop", "semantic"})
+        self.assertTrue(all(c["files"] or not c["supported"] for c in groups.values()))
+        self.post("/api/library/component", {"op": "install", "group": "nope"}, 200)  # fails inside the job
+        cid = self.post("/api/library/connect", {"connector": "tablerond"})["connection"]
+        plan = self.post("/api/library/preview", {"connection": cid})
+        self.job(self.post("/api/library/apply", {"token": plan["token"], "projects": "all"}))
+        # Indexing starts by itself after a sync; a manual request follows the running job.
+        self.post("/api/library/text-index", {"connection": cid, "enabled": True})
+        self.assertTrue(wait(lambda: self.get("/api/library/search?q=" + quote("Library topic"))["results"]))
+        self.job(self.post("/api/library/index", {}))
+        self.post("/api/library/disconnect", {"connection": cid})
+        self.post("/api/library/reconnect", {"connection": cid, "retention": "mirror"})
+        status = self.get("/api/library/status")
+        self.assertEqual([(c["state"], c["retention"]) for c in status["connections"]], [("connected", "mirror")])
+        chat = status["counts"] and self.get("/api/library/special?name=recent")["rows"][0]["id"]
+        reply = self.get(f"/api/library/chat?id={chat}")["messages"][-1]
+        word = max(reply["text"].split(), key=len).strip(".,:;!?*`")
+        hit = self.get("/api/library/search?q=" + quote(word) + "&mode=exact")["results"][0]
+        self.assertIsNotNone(hit["message"])
+        opened = self.get(f"/api/library/chat?id={hit['conversation']}&message={quote(str(hit['message']))}")
+        self.assertIn(hit["message"], [m["id"] for m in opened["messages"]])
+
     def httpd_lib(self):
         service = self.httpd.services[2]
         return service.lib.read()
