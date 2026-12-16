@@ -1,0 +1,107 @@
+"""Retained copies and their versions (docs/CHAT_EXCHANGE.md §3, §6, §10).
+
+A copy's current messages live in `messages`; replacing them with a revised version first moves the current
+ones to `message_history` under the revision number they had, so nothing retained is ever discarded.
+Identical input is a no-op. All functions here run inside a writer transaction (`conn`).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import time
+
+from .library_sources import SourceMessage, fingerprint
+from .library_store import Library, new_id
+
+COLUMNS = ("seq", "native_id", "parent_id", "author", "role", "kind", "t", "t_precision", "text", "state",
+           "superseded_by", "digest", "usage")
+
+
+def message_digest(m: SourceMessage) -> str:
+    return fingerprint(m.author, m.role, m.kind, m.text)
+
+
+def content_digest(messages: list[SourceMessage]) -> str:
+    """Order-sensitive digest of a timeline; the portable version of a copy."""
+    h = hashlib.sha256()
+    for m in messages:
+        h.update(json.dumps([m.seq, m.native_id, message_digest(m), bool(m.superseded)]).encode())
+    return h.hexdigest()
+
+
+def store_messages(conn, conversation_id: str, messages) -> None:
+    for m in messages:
+        mid = new_id()
+        conn.execute("INSERT INTO messages(id, conversation_id, seq, native_id, parent_id, author, role, kind, t, "
+                     "t_precision, text, state, digest, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                     (mid, conversation_id, m.seq, m.native_id, m.parent, m.author, m.role, m.kind, m.t,
+                      m.t_precision, m.text, m.state, message_digest(m), json.dumps(m.usage) if m.usage else None))
+        if m.superseded:
+            conn.execute("UPDATE messages SET superseded_by = 'source' WHERE id = ?", (mid,))
+        for a in m.attachments:
+            # Descriptors only: bytes are copied when the owner includes files explicitly.
+            conn.execute("INSERT INTO attachments(id, conversation_id, message_id, name, media, size, source, "
+                         "digest, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (new_id(), conversation_id, mid, a.name, a.media, a.size, a.source, a.digest,
+                          a.status if a.status != "local" else "excluded"))
+
+
+def current(conn, conversation_id: str) -> tuple[int, str | None]:
+    row = conn.execute("SELECT revision, digest FROM copy_revisions WHERE conversation_id = ? ORDER BY revision DESC "
+                       "LIMIT 1", (conversation_id,)).fetchone()
+    return (row[0], row[1]) if row else (0, None)
+
+
+def start(conn, conversation_id: str, messages: list[SourceMessage], origin: str) -> None:
+    """First retained version of a conversation."""
+    store_messages(conn, conversation_id, messages)
+    conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) VALUES (?, 1, ?, ?, ?)",
+                 (conversation_id, content_digest(messages), origin, time.time()))
+
+
+def add_revision(conn, conversation_id: str, messages: list[SourceMessage], origin: str) -> int | None:
+    """Make `messages` the current version, keeping the previous one. Returns the new revision or None."""
+    number, digest = current(conn, conversation_id)
+    incoming = content_digest(messages)
+    if digest == incoming:
+        return None
+    if number == 0 and conn.execute("SELECT 1 FROM messages WHERE conversation_id = ? LIMIT 1",
+                                    (conversation_id,)).fetchone():
+        number = 1  # a copy made before revisions were recorded
+        conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) "
+                     "VALUES (?, 1, '', 'unrecorded', ?)", (conversation_id, time.time()))
+    if number:
+        conn.execute(f"INSERT INTO message_history(conversation_id, revision, {', '.join(COLUMNS)}) "
+                     f"SELECT conversation_id, ?, {', '.join(COLUMNS)} FROM messages WHERE conversation_id = ?",
+                     (number, conversation_id))
+        conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+    store_messages(conn, conversation_id, messages)
+    conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) VALUES (?, ?, ?, ?, ?)",
+                 (conversation_id, number + 1, incoming, origin, time.time()))
+    conn.execute("UPDATE conversations SET retention = CASE WHEN retention = 'index' THEN 'snapshot' ELSE retention "
+                 "END, availability = 'readable', revision = revision + 1 WHERE id = ?", (conversation_id,))
+    return number + 1
+
+
+def revisions(lib: Library, conversation_id: str) -> list[dict]:
+    with lib.read() as conn:
+        return [{"revision": r[0], "digest": r[1], "origin": r[2], "created": r[3]} for r in conn.execute(
+            "SELECT revision, digest, origin, created FROM copy_revisions WHERE conversation_id = ? ORDER BY revision",
+            (conversation_id,))]
+
+
+def read_revision(lib: Library, conversation_id: str, revision: int) -> list[dict]:
+    """Messages of an earlier version (or the current one)."""
+    with lib.read() as conn:
+        number, _ = current(conn, conversation_id)
+        if revision == number:
+            rows = conn.execute("SELECT seq, native_id, author, role, kind, t, text, state, superseded_by FROM messages "
+                                "WHERE conversation_id = ? ORDER BY seq", (conversation_id,)).fetchall()
+        else:
+            rows = conn.execute("SELECT seq, native_id, author, role, kind, t, text, state, superseded_by FROM "
+                                "message_history WHERE conversation_id = ? AND revision = ? ORDER BY seq",
+                                (conversation_id, revision)).fetchall()
+            if not rows:
+                raise KeyError("no such revision")
+    return [{"seq": r[0], "id": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": r[6],
+             "state": r[7], "superseded": bool(r[8])} for r in rows]

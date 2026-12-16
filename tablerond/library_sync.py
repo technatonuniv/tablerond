@@ -15,7 +15,7 @@ import json
 import threading
 import time
 
-from . import library_organize, library_projects, library_schema
+from . import library_organize, library_projects, library_schema, library_versions
 from .library_sources import Adapter, Cancelled, Discovery, SourceChat, check, fingerprint
 from .library_store import Library, Priority, new_id
 
@@ -277,7 +277,7 @@ def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
                       chat.last_activity,
                       chat.availability, retention, int(chat.pinned), int(chat.archived), details))
         if messages is not None:
-            _store_messages(conn, local, messages)
+            library_versions.start(conn, local, messages, info["connector"])
     else:
         retention = conn.execute("SELECT retention FROM conversations WHERE id = ?", (local,)).fetchone()[0]
         # A retained copy is never demoted: availability describes the source, the copy stays readable.
@@ -296,24 +296,6 @@ def _upsert_chat(conn, cid, info, chat: SourceChat, messages):
             chat.location, "present" if chat.availability == "readable" else
             "partial" if chat.availability == "partial" else "metadata")
     return local
-
-
-def _store_messages(conn, local, messages):
-    for m in messages:
-        mid = new_id()
-        conn.execute("INSERT INTO messages(id, conversation_id, seq, native_id, parent_id, author, role, kind, t, "
-                     "t_precision, text, state, digest, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (mid, local, m.seq, m.native_id, m.parent, m.author, m.role, m.kind, m.t, m.t_precision,
-                      m.text, m.state, fingerprint(m.author, m.role, m.kind, m.text),
-                      json.dumps(m.usage) if m.usage else None))
-        if m.superseded:
-            conn.execute("UPDATE messages SET superseded_by = 'source' WHERE id = ?", (mid,))
-        for a in m.attachments:
-            # Descriptors only: bytes are copied when the owner includes files explicitly.
-            conn.execute("INSERT INTO attachments(id, conversation_id, message_id, name, media, size, source, "
-                         "digest, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (new_id(), local, mid, a.name, a.media, a.size, a.source, a.digest,
-                          a.status if a.status != "local" else "excluded"))
 
 
 def _link(conn, cid, info, found: Discovery, chosen):

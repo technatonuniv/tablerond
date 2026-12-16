@@ -243,6 +243,48 @@ MIGRATIONS: tuple[str, ...] = (
         created REAL NOT NULL
     );
 
+    -- Retained copies keep every earlier version (§3 mirror, §6 conflict policy, §10 merge): the messages of
+    -- a replaced revision move here, so the current copy stays in `messages`.
+    CREATE TABLE copy_revisions (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        digest TEXT NOT NULL,
+        origin TEXT NOT NULL,
+        created REAL NOT NULL,
+        PRIMARY KEY (conversation_id, revision)
+    );
+    CREATE TABLE message_history (
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL,
+        seq INTEGER NOT NULL,
+        native_id TEXT,
+        parent_id TEXT,
+        author TEXT,
+        role TEXT,
+        kind TEXT NOT NULL,
+        t REAL,
+        t_precision TEXT,
+        text TEXT NOT NULL,
+        state TEXT NOT NULL,
+        superseded_by TEXT,
+        digest TEXT NOT NULL,
+        usage TEXT,
+        PRIMARY KEY (conversation_id, revision, seq)
+    );
+
+    -- Restores (§10): what each restore created, so a repeat adds nothing and rollback touches only
+    -- objects nobody changed since.
+    CREATE TABLE restores (
+        id TEXT PRIMARY KEY,
+        archive TEXT NOT NULL,
+        digest TEXT NOT NULL,
+        connection_id TEXT REFERENCES connections(id) ON DELETE SET NULL,
+        created TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'restored' CHECK (state IN ('restored', 'rolled_back')),
+        at REAL NOT NULL,
+        UNIQUE (archive, digest)
+    );
+
     -- Search fragments (§13): original text and its character range, plus a normalized search key. Full-text
     -- tables over `norm` are created by library_search when the SQLite build has FTS5; without it the same
     -- rows serve the plain Unicode scan.

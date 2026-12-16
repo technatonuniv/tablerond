@@ -200,7 +200,8 @@ def index_conversation(lib: Library, conversation_id: str, messages: Iterable[di
 # itself for a retained copy. Row revisions (bumped by every organization change) are not content.
 CONTENT_REVISION = ("(CASE WHEN c.retention = 'index' THEN (SELECT so.source_revision FROM source_objects so "
                     "WHERE so.local_kind = 'conversation' AND so.local_id = c.id AND so.kind = 'chat') "
-                    "ELSE 'copy' END)")
+                    "ELSE 'copy:' || coalesce((SELECT max(r.revision) FROM copy_revisions r WHERE "
+                    "r.conversation_id = c.id), 0) END)")
 
 
 def _current_revision(conn, conversation_id: str) -> str | None:
@@ -254,19 +255,15 @@ def pending(lib: Library, limit: int = 100) -> list[dict]:
     """Conversations whose text index is missing or older than their content, in an indexable scope."""
     with lib.read() as conn:
         rows = conn.execute(
-            "SELECT c.id, c.retention, so.connection_id, so.source_revision, c.revision, s.revision, cn.state, "
+            f"SELECT c.id, c.retention, so.connection_id, {CONTENT_REVISION}, c.revision, s.revision, cn.state, "
             "cn.options FROM conversations c LEFT JOIN source_objects so ON so.local_kind = 'conversation' AND "
             "so.local_id = c.id AND so.kind = 'chat' LEFT JOIN connections cn ON cn.id = so.connection_id "
             "LEFT JOIN index_state s ON s.conversation_id = c.id WHERE c.trashed IS NULL AND "
             "c.availability != 'excluded' ORDER BY c.last_activity DESC").fetchall()
     out = []
-    for cid, retention, connection, source_revision, revision, indexed, state, options in rows:
-        if retention == "index":
-            if state != "connected" or not json.loads(options or "{}").get("text_index"):
-                continue
-            current = source_revision
-        else:
-            current = "copy"
+    for cid, retention, connection, current, _, indexed, state, options in rows:
+        if retention == "index" and (state != "connected" or not json.loads(options or "{}").get("text_index")):
+            continue
         if indexed != current:
             out.append({"id": cid, "connection": connection, "revision": current})
             if len(out) >= limit:

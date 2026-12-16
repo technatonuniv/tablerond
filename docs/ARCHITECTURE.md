@@ -87,6 +87,12 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_search` | Fragments with original ranges and normalized keys, FTS5 word and trigram tables (created when the build has FTS5), literal Unicode scan, the optional `Embedder` interface with versioned vector spaces, RRF hybrid ranking, filters, coverage. |
 | `library_graph` | Knowledge graph: system facts mirrored from the catalogue, owner nodes and edges with history, AI suggestions with evidence and a review queue, decision and verification states, bounded neighbourhoods, paths and the decision report. |
 | `library_context` | Context selection: retrieval plus eligible graph links, grouped and quoted with origins, budget fitting, per-recipient packets, approval bound to content and revisions, recheck, disclosure receipts. |
+| `library_versions` | Retained copies: message storage, copy revisions and message history, so a revised copy keeps every earlier version. |
+| `library_blobs` | Content-addressed file bytes (`blobs/sha256/<2>/<digest>`) with reference counts, verified before publication. |
+| `library_exchange` | Export scope freezing (counts, switches, digest) and collection into one bundle; audience presets and per-export replacements. |
+| `library_export` | HTML, Markdown and JSON renderers, ZIP with an index, never-overwriting saves verified on disk, receipts. |
+| `library_archive` | Portable archive `tablerond.chat-library` v1: ZIP64 writing with a manifest, full inspection into staging, restore with project mapping and conflict choices, repeat detection and rollback. |
+| `library_crypto` | Password protection container `TRLIBENC` v1 (scrypt, AES-256-GCM blocks with counter and final flag) over an optional reviewed backend; refuses without it. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -271,6 +277,32 @@ quoted with its origin or an explicit uncertainty. Superseded decisions are hist
 contradicted ones are conflicts, suggestions never contribute. Approval stores the digest of the exact
 packets, recipients and budget plus the revision of every quoted source and node; `disclose` rechecks them
 and access immediately before recording a `disclosures` receipt, and blocks with the differences otherwise.
+
+### Export, archive and restore
+
+Every export starts with `library_exchange.freeze`: the scope becomes a fixed list of conversations and
+message ranges with counts, skipped items and reasons, and a digest. `collect` refuses a selection whose
+digest no longer matches, materializes each conversation through `library_sync.timeline` (copy or live
+source), lists every gap, and applies the audience preset and text replacements to the bundle only.
+
+Readable exports (`library_export`) are self-contained: HTML escapes all text, uses inline style and a
+restrictive Content-Security-Policy, and loads nothing remote. A save picks a free name with an exclusive
+create, re-reads the file and reports its SHA-256.
+
+The portable archive keeps the layout of the specification. `inspect` streams each member into
+`library/<mode>/staging/<id>/` under an internal name while checking its declared size and SHA-256, after
+rejecting unsafe names, links, encrypted members, excessive expansion and insufficient space; then it
+checks records, references and folder cycles and compares portable IDs and versions with the library.
+`restore` publishes in units through the writer: projects and folders, then each chat (added, skipped as
+unchanged, kept local, kept both, or added as a new copy revision), then relations and knowledge, and
+records what it created in `restores`. The same archive restored again adds nothing; rollback removes only
+objects whose revision is unchanged and that no owner relation references. Restored chats belong to one
+disconnected `archive` connection and are inert history.
+
+`copy_revisions` and `message_history` give every retained copy a version history; the text index treats
+`copy:<revision>` as the content revision of a copy. `library_crypto` defines the protected container; the
+AES-GCM primitive is loaded from the reviewed optional package, and without it protection is refused rather
+than skipped.
 
 ## Chat — one discussion
 

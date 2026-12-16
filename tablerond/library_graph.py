@@ -17,6 +17,7 @@ import hashlib
 import json
 import time
 
+from . import library_search
 from .library_schema import EDGE_TYPES, NODE_KINDS
 from .library_store import Library, Priority, new_id
 
@@ -133,11 +134,7 @@ def node_for(lib: Library, kind: str, ref: str) -> str | None:
 def _evidence(conn, evidence: list[dict], *, edge=None, node=None) -> None:
     for item in evidence or []:
         conversation = item.get("conversation")
-        revision = None
-        if conversation:
-            row = conn.execute("SELECT so.source_revision FROM source_objects so WHERE so.local_kind = 'conversation' "
-                               "AND so.local_id = ? AND so.kind = 'chat'", (conversation,)).fetchone()
-            revision = row[0] if row else "copy"
+        revision = library_search._current_revision(conn, conversation) if conversation else None
         stance = item.get("stance", "supports")
         if stance not in ("supports", "dissents", "context"):
             raise ValueError("unknown stance")
@@ -335,9 +332,7 @@ def _edge_dict(conn, row) -> dict:
 def _stale(conn, conversation: str | None, revision: str | None) -> bool:
     if not conversation:
         return False
-    row = conn.execute("SELECT so.source_revision FROM source_objects so WHERE so.local_kind = 'conversation' AND "
-                       "so.local_id = ? AND so.kind = 'chat'", (conversation,)).fetchone()
-    return (row[0] if row else "copy") != revision
+    return library_search._current_revision(conn, conversation) != revision
 
 
 def _node_dict(row) -> dict:

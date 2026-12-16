@@ -14,6 +14,16 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add export from the library: frozen and counted selections (messages, chats, branches, folders, projects,
+  sources, search results, the whole library) with switches for archived items, sub-agents, ancestors and
+  descendants; private, sharing and handoff presets; per-export text replacement; static HTML, Markdown and
+  JSON; ZIP with an index; saves that never overwrite and receipts with SHA-256.
+- Add the portable archive `tablerond.chat-library` v1 (ZIP64, manifest with checksums, optional knowledge
+  and file bytes), inspection into private staging before anything is published, restore into new or
+  mapped projects with keep local, keep both or add revision for changed copies, repeat-safe restores,
+  rollback of untouched objects, and version history for retained copies.
+- Add the protected archive container (scrypt and AES-256-GCM in authenticated blocks); it needs the
+  reviewed encryption package and never falls back to plaintext.
 - Add the knowledge graph: catalogue facts, owner-confirmed decisions, tasks, files, commits, releases and
   verification results with history, AI suggestions that need evidence and a review, decision states kept
   apart from link origin, bounded neighbourhoods, path explanations and a decision report that names gaps.
