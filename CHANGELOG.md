@@ -14,6 +14,9 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add the Claude Code connector: projects from the recorded working directory, edited prompts as
+  superseded branches, compaction boundaries, sub-agent and inline side-chain timelines, and fork and
+  continuation links from session lineage records.
 - Require Python 3.14 or later. `run.py`, `Start-Tablerond.ps1` and `start.sh` skip or refuse older
   interpreters with a readable message. CI and standalone builds use 3.14.
 - Keep private storage out of attachments and Git summaries. Scope history to the selected folder,

@@ -99,8 +99,9 @@ def codex_rollout(thread_id: str, cwd: str, *, old_format: bool = False, extra: 
     return out + (extra or [])
 
 
-def write_jsonl(path: Path, records: list[dict], *, compress: bool = False, tail: str = "") -> Path:
-    data = ("\n".join(json.dumps(r) for r in records) + "\n" + tail).encode()
+def write_jsonl(path: Path, records: list, *, compress: bool = False, tail: str = "") -> Path:
+    lines = (r if isinstance(r, str) else json.dumps(r) for r in records)  # a str is written as is (malformed)
+    data = ("\n".join(lines) + "\n" + tail).encode()
     path.parent.mkdir(parents=True, exist_ok=True)
     if compress:
         from compression import zstd
@@ -157,3 +158,60 @@ def codex_home(root: Path, project_dir: Path) -> Path:
     db.commit()
     db.close()
     return home
+
+
+# -- Claude Code ------------------------------------------------------------------------------------
+
+CLAUDE_IDS = ["7c000000-0000-4000-8000-00000000000%d" % i for i in range(1, 4)]
+
+
+def claude_records(session: str, cwd: str) -> list[dict]:
+    """A session with an edited prompt, a compaction boundary, tools, hidden parts and injected text."""
+    def rec(uuid, parent, kind, content, **extra):
+        message = {"role": kind, "content": content}
+        if kind == "assistant":
+            message.update(id=extra.pop("mid", f"m-{uuid}"), model="claude-test",
+                           usage={"input_tokens": 3, "output_tokens": 5})
+        return {"type": kind, "uuid": uuid, "parentUuid": parent, "sessionId": session, "cwd": cwd,
+                "gitBranch": "main", "version": "2.1.87", "timestamp": "2026-06-01T10:00:%02d.000Z" % len(uuid),
+                "isSidechain": False, "message": message, **extra}
+    return [
+        {"type": "custom-title", "customTitle": "Parser review", "sessionId": session},
+        rec("u1", None, "user", "First draft FACT-CLAUDE-OLD"),
+        rec("a1", "u1", "assistant", [{"type": "text", "text": "Reply to the first draft"}]),
+        rec("u1b", None, "user", "Edited prompt FACT-CLAUDE-1 <system-reminder>SECRET-REMINDER</system-reminder>"),
+        rec("meta", "u1b", "user", "<command-name>/clear</command-name>", isMeta=True),
+        rec("a2", "meta", "assistant", [{"type": "thinking", "thinking": "SECRET-THINKING"}], mid="m2"),
+        rec("a3", "a2", "assistant", [{"type": "text", "text": "Part one."}], mid="m2"),
+        rec("a4", "a3", "assistant", [{"type": "text", "text": "Part two."}], mid="m2"),
+        rec("a5", "a4", "assistant", [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"path": "x"}}]),
+        rec("r1", "a5", "user", [{"type": "tool_result", "tool_use_id": "t1", "content": "file body"}]),
+        {"type": "system", "subtype": "compact_boundary", "uuid": "c1", "parentUuid": None,
+         "logicalParentUuid": "r1", "sessionId": session},
+        rec("u2", "c1", "user", "After compaction"),
+        rec("s1", "u2", "user", "inline sidechain SECRET-SIDE", isSidechain=True),
+        rec("a6", "u2", "assistant", [{"type": "text", "text": "Done."}]),
+        {"type": "derived-from", "v": 1, "sessionId": session,
+         "sessions": [{"type": "claude_code_session", "id": CLAUDE_IDS[1], "via": "fork", "started": "x"}]},
+    ]
+
+
+def claude_config(root: Path, project_dir: Path) -> Path:
+    config_dir = root / "claude-config"
+    folder = config_dir / "projects" / "C--hashed-dir-name"
+    cwd = str(project_dir)
+    write_jsonl(folder / f"{CLAUDE_IDS[0]}.jsonl", claude_records(CLAUDE_IDS[0], cwd),
+                tail="{\"type\": \"user\", \"uuid\": \"partial")
+    write_jsonl(folder / f"{CLAUDE_IDS[1]}.jsonl", [
+        {"type": "user", "uuid": "x1", "parentUuid": None, "sessionId": CLAUDE_IDS[1], "cwd": cwd,
+         "timestamp": "2026-05-31T10:00:00Z", "message": {"role": "user", "content": "Original FACT-CLAUDE-PARENT"}},
+        "not json"])
+    agents = folder / CLAUDE_IDS[0] / "subagents"
+    write_jsonl(agents / "agent-abc123.jsonl", [
+        {"type": "user", "uuid": "g1", "parentUuid": None, "isSidechain": True, "agentId": "abc123",
+         "sessionId": CLAUDE_IDS[0], "cwd": cwd, "message": {"role": "user", "content": "Check FACT-AGENT"}},
+        {"type": "assistant", "uuid": "g2", "parentUuid": "g1", "isSidechain": True, "sessionId": CLAUDE_IDS[0],
+         "message": {"role": "assistant", "id": "gm", "content": [{"type": "text", "text": "Checked."}]}}])
+    (agents / "agent-abc123.meta.json").write_text(json.dumps({"agentType": "reviewer", "description": "Review",
+                                                               "toolUseId": "t1"}), encoding="utf-8")
+    return config_dir

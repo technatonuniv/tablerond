@@ -78,6 +78,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_sync` | Connect, preview, confirm, refresh, mark missing, hide, disconnect and stream or read a timeline. |
 | `library_files` | Bounded streaming of plain and Zstandard JSON Lines, deferred partial tails, read-only SQLite, time parsing. |
 | `library_codex` | Codex adapter: home resolution, state catalogue, sessions and archives, identity by `session_meta`, visible decoding. |
+| `library_claude` | Claude Code adapter: sessions and sub-agents, project from recorded `cwd`, branches by `parentUuid`, lineage from `derived-from`. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
