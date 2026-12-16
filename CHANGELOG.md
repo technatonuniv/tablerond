@@ -14,6 +14,11 @@
 - Add the Codex connector: projects, roots, sections, pins, archives and sub-agents from the state
   catalogue; plain and compressed sessions as one thread by recorded identity; visible messages and tool
   records without instructions or hidden reasoning; explicit reports when a decoder is missing.
+- Add library search: exact words and quoted phrases, substrings for paths, code and scripts without
+  spaces, a plain Unicode scan when SQLite has no FTS5, an optional meaning search through a local embedder
+  with versioned vector spaces, hybrid ranking by reciprocal rank fusion, filters (project, source, folder,
+  participant, model, dates, archive, pin, attachments, tools), immediate removal of stale or trashed hits,
+  a reversible local text index for sources indexed in place, and coverage per source.
 - Add logical projects across sources (owner mapping, same source project, or a root confirmed by path and
   volume/file identity; unverified folders, Git worktrees and same-named repositories become suggestions),
   merging with undo, revalidation and bulk remapping of roots on portable drives.

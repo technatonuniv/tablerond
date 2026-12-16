@@ -238,6 +238,54 @@ MIGRATIONS: tuple[str, ...] = (
         created REAL NOT NULL
     );
 
+    -- Search fragments (§13): original text and its character range, plus a normalized search key. Full-text
+    -- tables over `norm` are created by library_search when the SQLite build has FTS5; without it the same
+    -- rows serve the plain Unicode scan.
+    CREATE TABLE fragments (
+        id INTEGER PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message TEXT,
+        seq INTEGER,
+        part INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL,
+        role TEXT,
+        author TEXT,
+        t REAL,
+        start INTEGER NOT NULL,
+        end INTEGER NOT NULL,
+        text TEXT NOT NULL,
+        norm TEXT NOT NULL,
+        digest TEXT NOT NULL
+    );
+    CREATE INDEX fragments_conversation ON fragments(conversation_id, seq, part);
+    CREATE INDEX fragments_digest ON fragments(digest);
+
+    -- What is indexed for each conversation, at which source revision; a mismatch hides stale hits at once.
+    CREATE TABLE index_state (
+        conversation_id TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+        revision TEXT,
+        digest TEXT NOT NULL,
+        fragments INTEGER NOT NULL,
+        updated REAL NOT NULL
+    );
+
+    -- Semantic representations. A space is one model, tokenizer, segmentation, dimension and normalization;
+    -- vectors of different spaces are never compared, and only a published space answers queries.
+    CREATE TABLE vector_spaces (
+        space TEXT PRIMARY KEY,
+        config TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'building' CHECK (state IN ('building', 'published', 'retired')),
+        created REAL NOT NULL,
+        updated REAL NOT NULL
+    );
+    CREATE TABLE vectors (
+        fragment_id INTEGER NOT NULL REFERENCES fragments(id) ON DELETE CASCADE,
+        space TEXT NOT NULL REFERENCES vector_spaces(space) ON DELETE CASCADE,
+        digest TEXT NOT NULL,
+        vector BLOB NOT NULL,
+        PRIMARY KEY (fragment_id, space)
+    );
+
     -- Owner choices of project identity: they win over every automatic rule (§5).
     CREATE TABLE project_mappings (
         connector TEXT NOT NULL,

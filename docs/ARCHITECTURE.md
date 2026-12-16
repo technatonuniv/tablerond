@@ -84,6 +84,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_projects` | Logical projects across sources: owner mapping → same source project → root match by canonical path and volume/file identity; weaker matches (unverified path, Git worktree, repository name) as suggestions; merge, owner mapping, revalidation and bulk remapping of portable roots. |
 | `library_organize` | Local organization (By project only): folders, move and reorder, local names, pin, archive, Trash and Empty Trash with suppression, remove folder (lift or trash), Reset to source layout, owner links, cycle breaking, and the undo journal. |
 | `library_tree` | Paged tree reads for By project and By source, the special lists, `locate` for a selection across views, and Details. |
+| `library_search` | Fragments with original ranges and normalized keys, FTS5 word and trigram tables (created when the build has FTS5), literal Unicode scan, the optional `Embedder` interface with versioned vector spaces, RRF hybrid ranking, filters, coverage. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
@@ -227,6 +228,30 @@ undo restores those columns only (or removes rows the action created) with forei
 Empty Trash is the only removal: it deletes catalogue entries, suppresses their source keys and never touches
 an external conversation. All tree walks (subtrees, `locate`, cycle checks) are iterative, and counts over a
 folder subtree use a recursive CTE, so nesting depth is unlimited.
+
+### Search
+
+`fragments` holds each indexed passage: conversation, message, sequence, role, author, time, the character
+range in the original message, the original text and `norm` (NFKC + case folding). Segmentation follows
+paragraphs and keeps code fences whole; long blocks are split with a bounded overlap. `index_state` records
+the content revision each conversation was indexed at; search only returns fragments whose revision equals
+the current one (the source revision for a chat indexed in place, `copy` for a retained copy), so a changed
+source hides stale hits before the background reindex runs.
+
+The full-text tables are derived data outside the versioned migrations: `library_search.ensure` probes the
+SQLite build and creates `fragments_words` (unicode61, diacritics removed) and `fragments_grams` (trigram)
+as external-content FTS5 tables kept in step by triggers. A build without FTS5 drops the triggers and every
+query falls back to `instr` over `norm`; the next build with FTS5 recreates the triggers and rebuilds. Every
+query term must match: a word term as a whole word or a substring, other terms (paths, code, scripts
+without spaces, phrases) as trigram substrings, and terms shorter than three characters by a literal scan.
+
+Meaning comes from an optional `Embedder` (model, version, tokenizer, dimension, normalization). The
+configuration and segmentation rules name a vector space; vectors are cached by content digest within a
+space, and only a space with a vector for every fragment is published and queried. Hybrid ranking fuses
+the text and meaning lists by reciprocal rank fusion (k = 60), promotes fragments that contain every
+code-like term literally, shows an identical passage once and at most three passages per conversation.
+Access filters (Trash, excluded, disconnected sources without a copy, stale revisions) and the owner's
+filters are part of every query before ranking.
 
 ## Chat — one discussion
 
