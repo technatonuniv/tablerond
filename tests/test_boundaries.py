@@ -186,7 +186,7 @@ class HistoryBoundaries(Base):
               patch.object(launcher, "detect_all"), patch.object(launcher.providers, "reload_profiles"),
               patch.object(launcher.access, "new_key", return_value="sample-value"),
               patch.object(launcher.time, "sleep", side_effect=KeyboardInterrupt), redirect_stdout(stream)):
-            launcher.main(["--demo", "--data", str(config.storage())])
+            launcher.main(["--demo", "--browser", "--data", str(config.storage())])
         self.assertIn("file:", stream.getvalue())
         self.assertNotIn("sample-value", stream.getvalue())
         self.assertNotIn("#key=", stream.getvalue())

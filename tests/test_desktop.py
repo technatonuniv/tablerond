@@ -77,5 +77,20 @@ class Shared(unittest.TestCase):
         self.assertEqual(Text("xx").lang, "en")
 
 
+class Strings(unittest.TestCase):
+    def test_every_literal_key_of_the_window_is_in_the_packs(self):
+        """A key the window asks for but no pack holds would show up raw; the packs hold the same keys everywhere."""
+        from tablerond import languages
+        english = languages.pack("en")
+        groups = {"t": "ui", "lt": "library", "tt": "team", "dt": "desktop", "demo": "teamDemo", "system": "text"}
+        pattern = re.compile(r"\.(t|lt|tt|dt|demo|system)\(\"([^\"]+)\"[,)]")
+        missing = []
+        for path in sorted((config.HOME / "tablerond").glob("desktop_*.py")):
+            for method, key in pattern.findall(path.read_text(encoding="utf-8")):
+                if key not in english[groups[method]]:
+                    missing.append(f"{path.name}: {groups[method]}.{key}")
+        self.assertEqual(missing, [])
+
+
 if __name__ == "__main__":
     unittest.main()

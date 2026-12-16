@@ -81,13 +81,6 @@ class Backend:
 # --- texts --------------------------------------------------------------------------------------------------
 
 _FIELD = re.compile(r"\{(\w+)\}")
-# Strings used only by the desktop client during development; the locale pack's "desktop" group wins.
-_DEV_TEXT: dict[str, tuple[str, str]] = {}
-
-
-def register(table: dict[str, tuple[str, str]]) -> None:
-    """Add (English, Russian) desktop strings that are not in the locale packs yet."""
-    _DEV_TEXT.update(table)
 
 
 def fill(template: str, args: dict | None = None) -> str:
@@ -107,8 +100,6 @@ class Text:
 
     def _get(self, group: str, key: str, args: dict | None) -> str:
         value = self.pack.get(group, {}).get(key) or self.english.get(group, {}).get(key)
-        if value is None and group == "desktop" and key in _DEV_TEXT:
-            value = _DEV_TEXT[key][1 if self.lang == "ru" else 0]
         return fill(value if isinstance(value, str) else key, args)
 
     def ui(self, key: str, **args) -> str:
@@ -134,7 +125,7 @@ class Text:
         message = error.args[0] if isinstance(error, BaseException) and error.args else str(error)
         message = str(message)
         for group in ("library", "team", "ui", "desktop"):
-            if message in self.pack.get(group, {}) or message in self.english.get(group, {}):
+            if message in self.pack.get(group, {}) or self.has(group, message):
                 return self._get(group, message, None)
         return self.ui("errorPrefix", e=message) if "errorPrefix" in self.english["ui"] else message
 

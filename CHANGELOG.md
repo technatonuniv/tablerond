@@ -37,6 +37,15 @@
   rollback of untouched objects, and version history for retained copies.
 - Add the protected archive container (scrypt and AES-256-GCM in authenticated blocks); it needs the
   reviewed encryption package and never falls back to plaintext.
+- Add the native desktop window (Qt) as the main client, with every action of the page: chats with the
+  composer, controls, attachments, search, export, tasks, Git and work-mode review; participants, sign-in,
+  release checks and API providers with keys, access and consent; the Library; Teams with setup, live
+  view, owner decisions, batches, amendments, policy, reports, inbox, memory, archives and encrypted
+  backups readable by the page; working copies; and the demo team simulation. The window calls the same
+  handlers in process and opens no port. It has documents in tabs, split view and separate windows,
+  Ctrl+K search, zoom, light and dark themes, tray notifications (off by default) and a saved layout, and
+  mirrors for Arabic and Hebrew. Its labels are translated into all 18 languages. `--browser` keeps the
+  page, and the builds fall back to it when Qt cannot start.
 - Translate the Library, Teams and the team simulation into all 18 interface languages. Their labels moved
   from en/ru tables in the scripts into the shared locale packs, and a team now accepts any interface language
   for its reports (demo answers included).

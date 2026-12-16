@@ -103,6 +103,14 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
 | `access` | The run key: generated, stored for the launcher, checked on every request. |
 | `__main__` | Command line. |
+| `desktop_core` | The window's base: `Backend` calls the HTTP handlers in process with JSON copies, `Requests` runs them on a bounded pool and drops stale answers per view slot, `ChangeWatcher` follows room changes, `Text` reads the locale packs, icons and colours shared with the page. |
+| `desktop_widgets` | Shared Qt pieces: sections and documents, dialogs, Markdown views without HTML, folds, meters, job progress, cards and start-side borders for right-to-left languages. |
+| `desktop_app` | `MainWindow`: navigator dock with section tabs, documents in tabs with split view and separate windows, Details dock, menus, zoom, theme, language, tray, notifications, single instance per data folder, saved layout and quitting with running work. |
+| `desktop_chats`, `desktop_chat_tools` | Chats: project tree, the chat view, composer, controls, message actions, new chat, attachments, search, export, tasks, Git, work-mode review and API consent. |
+| `desktop_participants`, `desktop_settings` | Participants (CLIs, sign-in, paths, limits, release checks, API providers, keys and access) and the settings pages in priority order. |
+| `desktop_library`, `desktop_library_dialogs` | The Library tab: sources, navigator tree, search, Details, organization, Trash, export, archives, Continue in Tablerond, Open in and optional components. |
+| `desktop_teams`, `desktop_team_tools`, `desktop_team_controls`, `desktop_team_records` | Teams: the list, setup and preflight, the live team view, seats, meetings, reports, owner decisions, batches, amendments, policy, insights, inbox, memory, archives and encrypted backups in the page's format, and the demo simulation. |
+| `desktop_copies` | Working copies of a chat or team: setup, manual and model turns, review, repeat, inspection, merge and artifact download. |
 
 The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (authentication, transfers and drafts),
 `web/app.js` (core views and polling), `web/features.js` (dialogs and tools) and `web/providers.js`
@@ -113,12 +121,21 @@ The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (
 and `web/team-records.js` handles memory, archive selection and browser encryption.
 These are deferred scripts in a shared scope. The page starts on `DOMContentLoaded`.
 
+The desktop window (`desktop_*`, Qt through the optional PySide6 component) is the second client of the same
+handlers. `python run.py` starts it when the component can be imported and `--browser` keeps the page. It
+opens no port: `desktop_core.Backend` calls `server.routes()` in process with JSON copies, so the validation,
+policy and evidence are the ones the page gets. Long calls run on a worker pool. Each answer comes back
+on the GUI thread and is dropped when a newer request for the same view slot has started. Text from chats
+and files is shown as plain labels or Markdown with HTML switched off. Every action of the page has its
+native form (`docs/PARITY.md`). The window's own labels are the `desktop` group of the locale packs. Tests
+drive the window offscreen with stand-in participants (`tests/test_desktop*.py`) and skip without PySide6.
+
 ## Localization
 
 The allowlist in `languages.py` maps 17 languages to 18 BCP 47 tags. Chinese has simplified and traditional
 variants. The UI loads one authenticated `web/locales/<tag>.json` bundle and sets the document language and
-direction. Each pack holds translated UI strings, server text, control markers and the Library, Teams and
-team-simulation labels (`languages.GROUPS`); every pack has the same keys. The ten chapters in
+direction. Each pack holds translated UI strings, server text, control markers, the Library, Teams and
+team-simulation labels and the desktop window's own labels (`languages.GROUPS`); every pack has the same keys. The ten chapters in
 `guides/<tag>.md` are also readable offline. Both routes restrict filenames to the allowlist. Arabic and
 Hebrew mirror the layout. Code and paths retain their direction. A chat's saved language controls its
 responses, protocol markers, task heading and exported HTML independently of the current UI.

@@ -20,65 +20,11 @@ from PySide6.QtWidgets import (QApplication, QDockWidget, QHBoxLayout, QLabel, Q
 
 from . import config, languages
 from .config import CFG, VERSION
-from .desktop_core import Backend, ChangeWatcher, Requests, Text, icon, register, storage_file
+from .desktop_core import Backend, ChangeWatcher, Requests, Text, icon, storage_file
 from .desktop_widgets import (Context, Dialog, Document, MarkdownView, Section, button, column, confirm, heading,
                               label)
 from .room import Room
 
-register({
-    "chats": ("Chats", "Чаты"),
-    "navigator": ("Navigator", "Навигатор"),
-    "details": ("Details", "Подробности"),
-    "file": ("File", "Файл"),
-    "view": ("View", "Вид"),
-    "help": ("Help", "Справка"),
-    "settings": ("Settings", "Настройки"),
-    "quit": ("Quit", "Выйти"),
-    "show": ("Show Tablerond", "Показать Tablerond"),
-    "splitView": ("Split view", "Разделить окно"),
-    "moveOther": ("Move to the other side", "Переместить на другую сторону"),
-    "newWindow": ("Open in a new window", "Открыть в новом окне"),
-    "closeTab": ("Close tab", "Закрыть вкладку"),
-    "closeOthers": ("Close other tabs", "Закрыть остальные вкладки"),
-    "resetLayout": ("Reset layout", "Сбросить расположение"),
-    "zoomIn": ("Zoom in", "Крупнее"),
-    "zoomOut": ("Zoom out", "Мельче"),
-    "zoomReset": ("Actual size", "Обычный размер"),
-    "theme": ("Theme", "Тема"),
-    "themeSystem": ("As in the system", "Как в системе"),
-    "themeLight": ("Light", "Светлая"),
-    "themeDark": ("Dark", "Тёмная"),
-    "language": ("Language", "Язык"),
-    "languageAuto": ("As in the system", "Как в системе"),
-    "languageRestart": ("The language changes after a restart of Tablerond.", "Язык сменится после перезапуска Tablerond."),
-    "guide": ("Guide", "Руководство"),
-    "about": ("About Tablerond", "О Tablerond"),
-    "aboutText": ("Tablerond {version}\nAI participants discuss your project; you moderate.\nData folder: {data}",
-                  "Tablerond {version}\nИИ-участники обсуждают ваш проект, вы ведёте обсуждение.\nПапка данных: {data}"),
-    "openBrowser": ("Open the browser version", "Открыть версию для браузера"),
-    "openBrowserHint": ("Starts the page version of Tablerond next to this window, for actions not yet in the window.",
-                        "Запускает версию Tablerond для браузера рядом с этим окном."),
-    "searchAll": ("Search all conversations…  (Ctrl+K)", "Поиск по всем беседам…  (Ctrl+K)"),
-    "welcome": ("Welcome to Tablerond", "Добро пожаловать в Tablerond"),
-    "welcomeLead": ("Start a discussion about a project, or open the Library to find an earlier conversation.",
-                    "Начните обсуждение проекта или откройте Библиотеку, чтобы найти прежнюю беседу."),
-    "start": ("Start", "Начало"),
-    "workRunning": ("{n} task(s) are still running.", "Ещё выполняется задач: {n}."),
-    "keepRunning": ("Keep running in the background", "Продолжить в фоне"),
-    "stopQuit": ("Stop and quit", "Остановить и выйти"),
-    "backgroundNote": ("Tablerond keeps working. Open it again from the tray icon.",
-                       "Tablerond продолжает работу. Откройте его снова из значка в трее."),
-    "notifications": ("Notifications", "Уведомления"),
-    "notifyOff": ("Off", "Выключены"),
-    "notifyPlain": ("Without message text", "Без текста сообщений"),
-    "notifyFull": ("With message text", "С текстом сообщений"),
-    "noDesktop": ("The desktop window needs the Desktop window (Qt) component. Install it in Library → Optional components, or start with --browser.",
-                  "Для окна программы нужен компонент «Настольное окно (Qt)». Установите его в разделе Библиотека → Дополнительные компоненты или запустите с --browser."),
-    "jobs": ("{n} running", "Выполняется: {n}"),
-    "general": ("General", "Общие"),
-    "settingsLead": ("The most used settings come first. Changes apply at once.",
-                     "Сначала самые нужные настройки. Изменения применяются сразу."),
-})
 
 SECTIONS = ("desktop_chats", "desktop_library", "desktop_teams", "desktop_settings")
 
@@ -112,6 +58,32 @@ class Tabs(QTabWidget):
         menu.addAction(icon("split"), ctx.dt("moveOther"), lambda: self.area.move_other(doc))
         menu.addAction(icon("window"), ctx.dt("newWindow"), lambda: self.area.detach(doc))
         menu.exec(self.tabBar().mapToGlobal(pos))
+
+
+class NavTabs(QTabBar):
+    """Section tabs that show their titles while they fit and only icons (titles in tooltips) when the navigator is
+    narrow, instead of scroll arrows that hide a section."""
+
+    def __init__(self):
+        super().__init__()
+        self.setExpanding(True)
+        self.setUsesScrollButtons(False)
+        self.titles: list[str] = []
+
+    def add(self, tab_icon, title: str) -> int:
+        index = self.addTab(tab_icon, title)
+        self.setTabToolTip(index, title)
+        self.titles.append(title)
+        return index
+
+    def resizeEvent(self, event):  # noqa: N802 (Qt name)
+        super().resizeEvent(event)
+        metrics = self.fontMetrics()
+        compact = sum(metrics.horizontalAdvance(t) + 52 for t in self.titles) > self.width()
+        for index, title in enumerate(self.titles):
+            wanted = "" if compact else title
+            if self.tabText(index) != wanted:
+                self.setTabText(index, wanted)
 
 
 class Detached(QMainWindow):
@@ -446,15 +418,14 @@ class MainWindow(QMainWindow):
         box = QWidget()
         layout = QVBoxLayout(box)
         layout.setContentsMargins(4, 4, 4, 4)
-        self.nav_tabs = QTabBar()
-        self.nav_tabs.setExpanding(True)
+        self.nav_tabs = NavTabs()
         self.nav_stack = QStackedWidget()
         for section in self.sections:
             try:
                 page = section.navigator()
             except NotImplementedError:
                 continue
-            self.nav_tabs.addTab(icon(section.icon_name), section.title())
+            self.nav_tabs.add(icon(section.icon_name), section.title())
             self.nav_tabs.setTabData(self.nav_tabs.count() - 1, section.key)
             self.nav_stack.addWidget(page)
         self.nav_tabs.currentChanged.connect(self.nav_stack.setCurrentIndex)
@@ -595,7 +566,8 @@ class MainWindow(QMainWindow):
 
     def settings_pages(self) -> list:
         pages = []
-        for section in self.sections:
+        # The setup pages (participants, providers) lead; then the sections' own pages in navigator order.
+        for section in sorted(self.sections, key=lambda s: s.key != "settings"):
             pages.extend(section.settings_pages())
         pages.insert(min(1, len(pages)), general_page(self))
         return pages
@@ -638,9 +610,11 @@ class MainWindow(QMainWindow):
 
     def notify(self, title: str, message: str) -> None:
         mode = self.prefs.value("notifications", "off")
-        if mode == "off" or self.isActiveWindow() or not self.tray:
+        if mode == "off" or self.isActiveWindow():
             return
-        self.tray.showMessage(title, message if mode == "full" else "", app_icon(), 6000)
+        QApplication.beep()  # the page plays a short tone too; the system sound is the native equivalent
+        if self.tray:
+            self.tray.showMessage(title, message if mode == "full" else "", app_icon(), 6000)
 
     def bring_up(self) -> None:
         self.show()
@@ -665,6 +639,8 @@ class MainWindow(QMainWindow):
         state = self.prefs.value("state")
         if isinstance(state, QByteArray) and not state.isEmpty():
             self.restoreState(state)
+        else:  # first start: room for chat titles on the left and for the Details panel on the right
+            self.resizeDocks([self.nav_dock, self.details_dock], [300, 360], Qt.Orientation.Horizontal)
         try:
             groups = json.loads(self.prefs.value("documents", "[]"))
         except (TypeError, ValueError):
@@ -710,7 +686,7 @@ class MainWindow(QMainWindow):
         for dock in (self.nav_dock, self.details_dock):
             dock.setFloating(False)
             dock.show()
-        self.resizeDocks([self.nav_dock, self.details_dock], [300, 320], Qt.Orientation.Horizontal)
+        self.resizeDocks([self.nav_dock, self.details_dock], [300, 360], Qt.Orientation.Horizontal)
         screen = self.screen().availableGeometry()
         self.resize(min(1280, screen.width() - 40), min(820, screen.height() - 40))
         self.move(screen.center() - self.rect().center())
@@ -837,6 +813,17 @@ def handover(name: str) -> bool:
     return True
 
 
+def qt_translations(app, lang: str) -> None:
+    """Qt's own strings (standard dialog buttons, file dialogs, context menus) in the interface language, from the
+    translations shipped with PySide6. A language Qt does not ship stays in English."""
+    from PySide6.QtCore import QLibraryInfo, QLocale, QTranslator
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    translator = QTranslator(app)
+    if translator.load(QLocale(lang.replace("-", "_")), "qtbase", "_", folder):
+        app.installTranslator(translator)
+    QLocale.setDefault(QLocale(lang.replace("-", "_")))
+
+
 def create(room: Room, *, single: bool = True, detect: bool = True):
     """Build the application and its window; returns (app, window, close) or None when another window of the
     same data folder took over. `close()` stops the services after the event loop ends."""
@@ -865,6 +852,7 @@ def create(room: Room, *, single: bool = True, detect: bool = True):
     apply_zoom(int(prefs.value("zoom", 0, type=int)))
     app.setLayoutDirection(Qt.LayoutDirection.RightToLeft if text.rtl else Qt.LayoutDirection.LeftToRight)
     app.setWindowIcon(app_icon())
+    qt_translations(app, lang)
 
     def no_picker(title, *, file=False):
         raise ValueError("use the dialog")

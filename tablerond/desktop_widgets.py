@@ -15,17 +15,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QDialogButtonBo
                                QLabel, QLineEdit, QMessageBox, QProgressBar, QPushButton, QSizePolicy, QTextBrowser,
                                QToolButton, QVBoxLayout, QWidget)
 
-from .desktop_core import Backend, ChangeWatcher, Requests, Text, icon, register
-
-register({
-    "ok": ("OK", "OK"),
-    "cancel": ("Cancel", "Отмена"),
-    "close": ("Close", "Закрыть"),
-    "stop": ("Stop", "Остановить"),
-    "working": ("Working…", "Выполняется…"),
-    "copied": ("Copied", "Скопировано"),
-    "openLink": ("Open this link in your browser?\n{url}", "Открыть эту ссылку в браузере?\n{url}"),
-})
+from .desktop_core import Backend, ChangeWatcher, Requests, Text, icon
 
 
 class Context(QObject):
@@ -177,6 +167,9 @@ class MarkdownView(QTextBrowser):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         if fit:
+            # Inside a message or card: no own background or scroll bar, the height follows the text.
+            self.viewport().setAutoFillBackground(False)
+            self.setStyleSheet("QTextBrowser { background: transparent; }")
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
             self.document().documentLayout().documentSizeChanged.connect(lambda _: self.updateGeometry())
@@ -542,3 +535,185 @@ def ago(ctx: Context, ts: float) -> str:
 def copy_text(ctx: Context, text: str) -> None:
     QApplication.clipboard().setText(text)
     ctx.toast(ctx.dt("copied"), 1500)
+
+
+# --- shared composite widgets ---------------------------------------------------------------------------------
+
+def start_side() -> str:
+    """'left' or 'right': where a line begins. Style sheets are not mirrored for right-to-left languages."""
+    return "right" if QApplication.layoutDirection() == Qt.LayoutDirection.RightToLeft else "left"
+
+
+def closed_arrow() -> Qt.ArrowType:
+    """The arrow of a closed group points along the reading direction (arrow types are not mirrored)."""
+    rtl = QApplication.layoutDirection() == Qt.LayoutDirection.RightToLeft
+    return Qt.ArrowType.LeftArrow if rtl else Qt.ArrowType.RightArrow
+
+
+class Fold(QWidget):
+    """A titled group that opens on click: rare options stay one click away instead of always on screen."""
+
+    def __init__(self, title: str, content: QWidget | None = None, *, open: bool = False, parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.head = QToolButton()
+        self.head.setText(title)
+        self.head.setCheckable(True)
+        self.head.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.head.setAutoRaise(True)
+        self.head.toggled.connect(self._toggle)
+        layout.addWidget(self.head)
+        self.body = content or QWidget()
+        layout.addWidget(self.body)
+        self.head.setChecked(open)
+        self._toggle(open)
+
+    def _toggle(self, on: bool) -> None:
+        self.head.setArrowType(Qt.ArrowType.DownArrow if on else closed_arrow())
+        self.body.setVisible(on)
+
+    def set_open(self, on: bool) -> None:
+        self.head.setChecked(on)
+
+
+class Meter(QWidget):
+    """Label, value, a thin bar that turns amber at 75 % and red at 90 %, and an optional note below."""
+
+    def __init__(self, title: str, value: str, percent: float | None, note: str = "", parent=None):
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 2, 0, 2)
+        layout.setSpacing(2)
+        layout.addWidget(row(label(title, wrap=False), "stretch", label(value, wrap=False, bold=True)))
+        bar = QProgressBar()
+        bar.setTextVisible(False)
+        bar.setFixedHeight(5)
+        bar.setRange(0, 100)
+        bar.setValue(int(max(0, min(100, percent or 0))))
+        if percent is not None and percent >= 75:
+            bar.setStyleSheet("QProgressBar::chunk { background: %s; }" % ("#c62828" if percent >= 90 else "#d08a00"))
+        bar.setEnabled(percent is not None)
+        layout.addWidget(bar)
+        if note:
+            layout.addWidget(label(note, muted=True))
+
+
+def size_text(n: int) -> str:
+    """Bytes as the Library shows them (KiB, MiB, GiB)."""
+    n = int(n or 0)
+    if n >= 1 << 30:
+        return f"{n / (1 << 30):.1f} GiB"
+    if n >= 1 << 20:
+        return f"{round(n / (1 << 20))} MiB"
+    return f"{max(1, round(n / 1024))} KiB"
+
+
+class JobWatch(QObject):
+    """Follows a background job of the library service (sync, index, export, component install) until it ends.
+    `progress(info)` gets {"done", "total", "label"}; `done(report)` or `fail(error)` runs once at the end."""
+
+    def __init__(self, ctx: Context, job: str, done: Callable | None = None, fail: Callable | None = None,
+                 progress: Callable | None = None, owner: QObject | None = None):
+        super().__init__(owner)
+        self.ctx, self.job, self.done, self.fail, self.progress = ctx, job, done, fail, progress
+        self.timer = QTimer(self)
+        self.timer.setInterval(500)
+        self.timer.timeout.connect(self._check)
+        self.timer.start()
+
+    def stop(self) -> None:
+        """Ask the job to stop; the final state still arrives through `done`/`fail`."""
+        self.ctx.call("/api/library/job-cancel", {"job": self.job}, lambda r: None)
+
+    def _check(self) -> None:
+        self.ctx.call("/api/library/status", {}, self._status, lambda e: None, owner=self, slot="job:" + self.job)
+
+    def _status(self, status: dict) -> None:
+        info = (status.get("jobs") or {}).get(self.job)
+        if not info:
+            return
+        if info.get("progress") and self.progress:
+            self.progress(info["progress"])
+        if info.get("state") == "running":
+            return
+        self.timer.stop()
+        if info.get("state") == "failed":
+            error = ValueError((info.get("report") or {}).get("error") or "failed")
+            (self.fail or self.ctx.error)(error)
+        elif self.done:
+            self.done(info.get("report") or {})
+        self.deleteLater()
+
+
+def combo(items, current=None, handler: Callable | None = None):
+    """A QComboBox of (value, text) pairs; `handler(value)` on change."""
+    from PySide6.QtWidgets import QComboBox
+    box = QComboBox()
+    for value, text in items:
+        box.addItem(str(text), value)
+    if current is not None:
+        index = box.findData(current)
+        if index >= 0:
+            box.setCurrentIndex(index)
+    if handler:
+        box.currentIndexChanged.connect(lambda _: handler(box.currentData()))
+    return box
+
+
+class Scroll(QWidget):
+    """A vertical scroll area whose `layout` holds the content (side panels, settings pages)."""
+
+    def __init__(self, parent=None, margins: int = 8):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QScrollArea
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.Shape.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)  # content wraps instead
+        self.inner = QWidget()
+        self.layout_ = QVBoxLayout(self.inner)
+        self.layout_.setContentsMargins(margins, margins, margins, margins)
+        self.layout_.setSpacing(10)
+        self.area.setWidget(self.inner)
+        outer.addWidget(self.area)
+
+    def clear(self) -> None:
+        while self.layout_.count():
+            item = self.layout_.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+    def add(self, widget) -> None:
+        if widget is not None:
+            self.layout_.addWidget(widget)
+
+    def finish(self) -> None:
+        self.layout_.addStretch(1)
+
+
+def card(*widgets, accent: str | None = None) -> QFrame:
+    """A framed block for one participant, connection or component."""
+    frame = QFrame()
+    frame.setFrameShape(QFrame.Shape.StyledPanel)
+    frame.setProperty("card", True)
+    if accent:
+        frame.setStyleSheet("QFrame[card=\"true\"] { border-%s: 3px solid %s; }" % (start_side(), accent))
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(10, 8, 10, 8)
+    layout.setSpacing(6)
+    for widget in widgets:
+        if widget is not None:
+            layout.addWidget(widget)
+    return frame
+
+
+def has_focus_inside(widget: QWidget) -> bool:
+    """True while the user edits a field inside `widget`: a refresh must not replace it then."""
+    focus = QApplication.focusWidget()
+    from PySide6.QtWidgets import QAbstractSpinBox, QComboBox, QLineEdit, QPlainTextEdit, QTextEdit
+    return bool(focus and widget.isAncestorOf(focus) and
+                isinstance(focus, (QLineEdit, QComboBox, QAbstractSpinBox, QPlainTextEdit, QTextEdit)))

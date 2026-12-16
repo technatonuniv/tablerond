@@ -182,7 +182,7 @@ function testLanguages() {
   for (const [id, data] of Object.entries(catalogs)) {
     sandbox.tag = id;
     assert.equal(run("preferredLanguage(tag)"), id);
-    for (const group of ['ui', 'library', 'team', 'teamDemo']) {
+    for (const group of ['ui', 'library', 'team', 'teamDemo', 'desktop']) {
       assert.deepEqual(Object.keys(data[group] || {}).sort(), Object.keys(catalogs.en[group]).sort(), id + ' ' + group);
     }
     assert.equal(run("decisionPattern().exec(packs[tag].marks.decision + '：example')[1]"), 'example');

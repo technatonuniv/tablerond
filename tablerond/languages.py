@@ -26,8 +26,8 @@ LANGUAGES = {
 }
 RTL = {"ar", "he"}
 # Every pack holds the same keys in these groups: page labels, saved system lines, chat control markers,
-# then the Library, Teams and team-demo labels.
-GROUPS = ("ui", "text", "marks", "library", "team", "teamDemo")
+# then the Library, Teams and team-demo labels, and the labels of the desktop window.
+GROUPS = ("ui", "text", "marks", "library", "team", "teamDemo", "desktop")
 
 
 def normalize(tag) -> str:

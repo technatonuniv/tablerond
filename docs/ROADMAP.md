@@ -28,8 +28,9 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
   Tablerond, Codex, Claude Code, Gemini CLI, Gemini Apps and Antigravity connectors, projects and
   organization, exact search with the optional meaning interface, the knowledge graph and context
   selection, export, the portable archive and restore, copies and mirrors, Continue in Tablerond, Open in
-  and the Library tab. Left: the pinned optional packages (encryption, the local embedding model), the
-  PySide6 desktop client, the §15 performance runs and the 0.10.0 parity pass in the new client.
+  and the Library tab, the pinned optional components (encryption, the desktop runtime, the local embedding
+  model) and the PySide6 desktop window with every page action. Left: the §15 performance runs, and the
+  desktop window's tests on macOS and Linux to mark the parity rows verified (`docs/PARITY.md`).
 - Extend project test and build profiles only where process, file, network and resource
   isolation can be enforced and termination verified on the target operating system.
 - Improve project file selection while typing and role changes in an ordinary chat.

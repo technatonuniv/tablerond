@@ -24,9 +24,16 @@ the desktop downloads. Choose the file for your computer or take one portable ZI
 | Linux x64 | Make the AppImage executable and run it. If your system lacks FUSE, use the ZIP instead. |
 | Portable ZIP | Extract the whole folder. Open `Tablerond.exe`, `Tablerond-macOS.command` or `Tablerond-Linux`. Keep the `runtime` folder with them. |
 
-The browser opens automatically. Choose **+** to add a folder, open **New chat** and write your question.
-Use the small launcher window to reopen the page or quit. When running from source, open the
-local HTML file printed in the terminal. Keep the launcher file and the data folder private.
+The Tablerond window opens. Choose **Add project**, pick a folder, then **New chat** and write your
+question. Chats, the Library, Teams and Settings are tabs at the top of the left panel; **Details** on the
+right holds the participants and tools of the open chat. Press Ctrl+K to search all conversations. Choose
+**View → Split view** to see two chats at once, or right-click a tab to open it in a new window. If work is
+still running when you close the window, Tablerond asks whether to keep it running in the tray.
+
+The same app also works as a page in your browser: start it with `--browser`, or choose **File → Open the
+browser version**. The builds fall back to the page when the window cannot start, for example on a Linux
+system without the Qt libraries. Use the small launcher window to reopen the page or quit. When running from
+source, open the local HTML file printed in the terminal. Keep the launcher file and the data folder private.
 
 **Taking the ZIP to another computer?** Quit before moving it. Your `data` folder contains private
 settings and drafts. Saved keys can require re-entry after a move. Project folders and models travel separately.
@@ -40,6 +47,8 @@ and follow your organization's software policy.
 
 For the source checkout, use [Python 3.14 or later](https://www.python.org/downloads/).
 Run `python run.py --open` or use `Start-Tablerond.cmd` on Windows and `./start.sh` on macOS and Linux.
+From source the page opens until you install the desktop window component (below); after that the window
+starts and `--browser` keeps the page.
 
 Run `python run.py --demo --open` from source or pass `--demo` to a desktop launcher.
 The demo simulates replies without an API key or model calls. File operations and web page downloads are real.
@@ -173,7 +182,7 @@ Some features need extra software. Tablerond downloads it itself when you click 
 | --- | --- | --- |
 | Password-protected archives | Encrypts portable archives with a password | about 4 MB |
 | Search by meaning | Finds related conversations even when the words differ, on your computer only | about 500 MB |
-| Desktop window (Qt) | Runtime for the native desktop window | about 80 MB |
+| Desktop window (Qt) | The Tablerond window when you run from source (the downloads already include it) | about 80 MB |
 
 Files come only from the pinned sources and are checked before use; a broken connection continues where
 it stopped. You can remove a component or return to its previous version. Without internet access, run

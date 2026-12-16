@@ -26,10 +26,16 @@ skip = unittest.skipUnless(HAVE_QT, "PySide6 (the desktop component) is not inst
 
 class DesktopCase(Base):
     """`self.window` and `self.ctx` are a real main window on the test room. `pump(cond)` runs the event loop
-    until `cond()` is true (background results arrive through it)."""
+    until `cond()` is true (background results arrive through it). `demo = True` builds the window in demo
+    mode: stand-in Team connections and the in-memory simulation, never a model call."""
+
+    demo = False
 
     def setUp(self):
         super().setUp()
+        if self.demo:
+            from tablerond import config
+            config.CFG["demo"] = True
         from PySide6.QtCore import QSettings
         from tablerond import desktop_app
         self.app = QApplication.instance() or QApplication([])
