@@ -1,0 +1,93 @@
+"""The library over HTTP: access checks, reviewed tokens, background jobs and the main owner flows."""
+import http.client
+import json
+import socket
+import time
+from urllib.parse import quote
+
+from test_tablerond import Base, wait
+from test_transport import post_json
+from tablerond import access, server
+
+
+class LibraryApi(Base):
+    def setUp(self):
+        super().setUp()
+        self.source = self.room.new_chat(self.pid, "Library topic", members=["claude", "codex"])
+        self.assertTrue(wait(lambda: len(self.source.state["messages"]) >= 3))
+        self.source.set_paused(True)
+        self.httpd = server.serve(self.room, 0)
+        self.port = self.httpd.server_port
+        self.proof = {"Cookie": access.set_cookie(self.port, self.httpd.key).split(";")[0],
+                      access.HEADER: access.api_token(self.httpd.key)}
+
+    def tearDown(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        super().tearDown()
+
+    def post(self, path, data, code=200):
+        status, raw = post_json(self.port, path, self.proof, data)
+        self.assertEqual(status, code, raw[:300])
+        return json.loads(raw or b"{}")
+
+    def get(self, path, code=200):
+        with socket.create_connection(("127.0.0.1", self.port), timeout=4) as conn:
+            head = {"Host": f"127.0.0.1:{self.port}", **self.proof}
+            conn.sendall((f"GET {path} HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in head.items()) + "\r\n")
+                         .encode("ascii"))
+            with http.client.HTTPResponse(conn) as response:
+                response.begin()
+                raw = response.read()
+        self.assertEqual(response.status, code, raw[:300])
+        return json.loads(raw)
+
+    def job(self, started):
+        job = started["job"]
+        self.assertTrue(wait(lambda: self.get("/api/library/status")["jobs"][job]["state"] != "running"))
+        info = self.get("/api/library/status")["jobs"][job]
+        self.assertEqual(info["state"], "done", info)
+        return info["report"]
+
+    def test_requires_the_run_key(self):
+        self.assertEqual(post_json(self.port, "/api/library/connect", {}, {"connector": "tablerond"})[0], 403)
+
+    def test_connect_sync_browse_search_export_and_continue(self):
+        connected = self.post("/api/library/connect", {"connector": "tablerond", "retention": "snapshot"})
+        plan = self.post("/api/library/preview", {"connection": connected["connection"]})
+        self.assertEqual(plan["counts"]["add"], 1)
+        self.assertEqual(self.post("/api/library/apply", {"token": "forged", "projects": "all"}, 400)["error"],
+                         "libraryExpired")
+        report = self.job(self.post("/api/library/apply", {"token": plan["token"], "projects": "all"}))
+        self.assertEqual(report["added"], 1)
+        roots = self.get("/api/library/tree?view=project")["nodes"]
+        self.assertTrue(roots)
+        with self.httpd_lib() as conn:
+            chat = conn.execute("SELECT id FROM conversations").fetchone()[0]
+        detail = self.get(f"/api/library/chat?id={chat}")
+        self.assertGreaterEqual(detail["total"], 3)
+        self.job(self.post("/api/library/index", {}))
+        found = self.get("/api/library/search?q=" + quote("Library topic") + "&mode=exact")
+        self.assertEqual(found["results"][0]["conversation"], chat)
+        selection = self.post("/api/library/select", {"scope": {"conversations": [chat]}})
+        self.post("/api/library/export", {"selection": selection["token"], "digest": "stale", "format": "html",
+                                          "folder": str(self.project.parent / "out")}, 400)
+        receipt = self.job(self.post("/api/library/export", {
+            "selection": selection["token"], "digest": selection["digest"], "format": "markdown",
+            "folder": str(self.project.parent / "out")}))
+        self.assertEqual(receipt["files"][0]["state"], "verified")
+        packet = self.post("/api/library/packet", {"selection": selection["token"], "digest": selection["digest"],
+                                                   "next": "What next?"})
+        self.assertIn("REFERENCE HISTORY", packet["text"])
+        calls = len(self.calls)
+        made = self.post("/api/library/continue", {"packet": packet["token"], "digest": packet["digest"],
+                                                   "project": self.pid, "members": ["claude", "codex"]})
+        time.sleep(0.3)
+        self.assertEqual(len(self.calls), calls)  # paused until the owner writes
+        self.assertIn(made["chat"], {f"{self.pid}/{c.name}" for c in self.room.chat_folders(self.pid)})
+        options = self.post("/api/library/open-options", {"conversations": [chat], "destination": "gemini-apps"})
+        self.assertEqual([o["result"] for o in options["options"]], ["original", "branch", "context"])
+
+    def httpd_lib(self):
+        service = self.httpd.services[2]
+        return service.lib.read()

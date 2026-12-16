@@ -9,6 +9,7 @@ const t = (k, a) => fill((I18N[LANG] && I18N[LANG][k]) ?? I18N.en[k] ?? k, a);
 function who(w) {
   if (Array.isArray(w)) return w.map(who).join(', ');
   if (w === 'owner' || w === 'system') return t(w);
+  if (w === 'history') return lt('historySpeaker');  // quoted library history: a label, never a participant
   if (S.chat && S.chat.names && S.chat.names[w]) return S.chat.names[w];
   const [base, seat] = String(w || '').split('~');  // 'claude~2' is a second seat of Claude: "Claude 2"
   const name = (S.meta && S.meta.agents[base] && S.meta.agents[base].name) || base;
@@ -177,6 +178,7 @@ const S = {
 function routeFromHash() {
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
   if (parts[0] === 'teams') return { kind:'teams', id:parts[1] || '', run:parts[2] || '' };
+  if (parts[0] === 'library') return { kind: 'library', id: parts[1] || '' };
   if (parts[0] === 'c' && parts[1] && parts[2]) return { kind: 'chat', key: `${parts[1]}/${parts[2]}`, pid: parts[1], focus: parts[3] };
   if (parts[0] === 'search' && parts[1]) return { kind: 'search', q: parts[1] };
   if (parts[0] === 'new' && parts[1]) return { kind: 'new', pid: parts[1] };
@@ -192,6 +194,7 @@ function renderStatic() {
   $('side-close').replaceChildren(icon('x'));
   $('new-chat').replaceChildren(icon('plus'), t('newChat'));
   $('teams').replaceChildren(icon('branch'), tt('teams'));
+  $('library').replaceChildren(icon('list'), lt('library'));
   $('team-demo').hidden = !S.meta?.demo;
   $('team-demo').replaceChildren(icon('branch'), teamDemoText().title);
   $('add-project').replaceChildren(icon('folder'), t('addProject'));
@@ -249,7 +252,7 @@ function renderBar() {
   const menu = h('button', { class: 'icon-btn hide-wide', type: 'button', title: t('menu'), 'aria-label': t('menu'), onclick: () => toggleDrawer('side-open') }, icon('menu'));
   const panelBtn = iconBtn('panel', t('panel'), () => toggleDrawer('panel-open'), 'show-panel-btn tool-control');
   if (S.route.kind !== 'chat' || !S.chat) {
-    const title = S.route.kind === 'teams' ? tt('teams') : S.route.kind === 'search' ? t('searchTitle', { q: S.route.q }) : S.route.kind === 'chat' ? '' : t('newTitle');
+    const title = S.route.kind === 'teams' ? tt('teams') : S.route.kind === 'library' ? lt('library') : S.route.kind === 'search' ? t('searchTitle', { q: S.route.q }) : S.route.kind === 'chat' ? '' : t('newTitle');
     bar.replaceChildren(menu, h('div', { class: 'bar-title' }, h('h1', {}, title)), iconBtn('help', t('guide'), () => openGuide(), 'tool-control'), panelBtn);
     return;
   }
@@ -431,7 +434,7 @@ function messageEl(m) {
     m.superseded ? h('span', { class: 'badge muted' }, t('superseded')) : null,
     m.addressed && m.addressed.length ? h('span', { class: 'badge' }, '→ ' + who(m.addressed)) : null];
   return h('article', { class: `msg ${tone(m.who)}${m.kind === 'summary' || m.kind === 'verdict' ? ' summary' : ''}${m.superseded ? ' superseded' : ''}${pinned ? ' pinned' : ''}`, id: 'm-' + m.id },
-    h('div', { class: 'msg-head' }, h('span', { class: 'who' }, who(m.who)), badges, h('time', {}, when(m.t)), actions),
+    h('div', { class: 'msg-head' }, h('span', { class: 'who' }, who(m.who) + (m.history?.author ? ' · ' + m.history.author : '')), badges, h('time', {}, when(m.t)), actions),
     mdEl(m.text), attachmentsEl(m));
 }
 function renderStrip() {
@@ -1003,6 +1006,7 @@ function onRoute() {
   S.chat = null; S.since = 0; S.msgs = []; S.extrasSig = ''; S.panelSig = '';
   if (S.route.kind === 'chat') { renderChatShell(); stickToBottom = true; }
   else if (S.route.kind === 'teams') renderTeams();
+  else if (S.route.kind === 'library') renderLibrary();
   else if (S.route.kind === 'search') renderSearch();
   else renderNew();
   $('search').value = S.route.kind === 'search' ? S.route.q : '';
@@ -1071,6 +1075,7 @@ async function boot() {
   }
   $('new-chat').addEventListener('click', () => { go('#/new/' + (S.newForm.project || '')); });
   $('teams').addEventListener('click', () => go('#/teams'));
+  $('library').addEventListener('click', () => go('#/library'));
   $('team-demo').addEventListener('click', openTeamDemo);
   $('add-project').addEventListener('click', openProjectDialog);
   $('help-guide').addEventListener('click', () => openGuide());

@@ -45,7 +45,7 @@ function fixture() {
     }
   });
   const run = script => vm.runInContext(script, sandbox);
-  for (const name of ['i18n.js', 'session.js', 'app.js', 'features.js', 'updates.js', 'teams.js', 'workspaces.js', 'team-controls.js', 'team-records.js', 'team-insights.js', 'team-governance.js', 'providers.js', 'guide.js']) {
+  for (const name of ['i18n.js', 'session.js', 'app.js', 'features.js', 'updates.js', 'teams.js', 'library.js', 'workspaces.js', 'team-controls.js', 'team-records.js', 'team-insights.js', 'team-governance.js', 'providers.js', 'guide.js']) {
     run(fs.readFileSync(path.join(__dirname, '../web', name), 'utf8'));
   }
   for (const id of ['en', 'ru']) {

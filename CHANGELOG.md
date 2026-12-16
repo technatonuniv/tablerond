@@ -37,6 +37,10 @@
   rollback of untouched objects, and version history for retained copies.
 - Add the protected archive container (scrypt and AES-256-GCM in authenticated blocks); it needs the
   reviewed encryption package and never falls back to plaintext.
+- Add the Library tab and its local HTTP API: connect and preview sources, browse By project and By
+  source with the special lists, read a chat with its actions, search, keep an opt-in local text index of a
+  source read in place, export, restore, Continue in Tablerond and Open in. Team input can take a library
+  packet. Quoted library history is labelled History and its author in the chat view.
 - Add the knowledge graph: catalogue facts, owner-confirmed decisions, tasks, files, commits, releases and
   verification results with history, AI suggestions that need evidence and a review, decision states kept
   apart from link origin, bounded neighbourhoods, path explanations and a decision report that names gaps.

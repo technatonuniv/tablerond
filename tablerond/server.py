@@ -38,13 +38,14 @@ from .room import Room, project_id
 from .team_service import Teams
 from . import team_archive, team_management, team_memory, team_scheduler, workspace_merge, workspace_review, workspace_turns
 from .workspaces import Workspaces
+from .library_service import LibraryService
 from . import team_actions, team_continuity, team_probe
 from .runners import test_agent
 from .usage import QUOTAS, calls_today, limit_of
 
 JS = "text/javascript; charset=utf-8"
 STATIC = {"/": ("index.html", "text/html; charset=utf-8"), "/i18n.js": ("i18n.js", JS), "/app.js": ("app.js", JS),
-          "/teams.js": ("teams.js", JS), "/updates.js": ("updates.js", JS), "/workspaces.js": ("workspaces.js", JS),
+          "/teams.js": ("teams.js", JS), "/library.js": ("library.js", JS), "/updates.js": ("updates.js", JS), "/workspaces.js": ("workspaces.js", JS),
           "/team-controls.js": ("team-controls.js", JS), "/team-records.js": ("team-records.js", JS),
           "/team-insights.js": ("team-insights.js", JS),
           "/team-governance.js": ("team-governance.js", JS),
@@ -137,11 +138,13 @@ def builtin(data: dict) -> str:
     return who
 
 
-def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None) -> tuple[dict, dict]:
+def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None, library=None) -> tuple[dict, dict]:
     """GET and POST handlers. A handler raising KeyError/ValueError answers 4xx with the message."""
     updates = updates or Updates(demo=bool(CFG.get("demo")))
     teams = teams or Teams(room, updates)
     copies = copies or Workspaces(teams)
+    library = library or LibraryService(room)
+    teams.library = library
 
     def defaults(data):
         if "work_mode" in data:
@@ -337,6 +340,9 @@ def routes(room: Room, *, picker=None, updates=None, teams=None, copies=None) ->
     post.update({"/api/team/preflight": teams.preflight, "/api/team/launch": teams.launch,
                  "/api/team/preview": teams.preview, "/api/team/dispatch": teams.dispatch,
                  "/api/team/control": teams.control})
+    library_get, library_post = library.routes()
+    get.update(library_get)
+    post.update(library_post)
     if CFG.get("demo"):
         from .team_demo import simulate
         post["/api/team/simulate"] = simulate
@@ -389,7 +395,8 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
     updates = Updates(demo=bool(CFG.get("demo")))
     teams = Teams(room, updates)
     copies = Workspaces(teams)
-    get_routes, post_routes = routes(room, picker=picker, updates=updates, teams=teams, copies=copies)
+    library = LibraryService(room)
+    get_routes, post_routes = routes(room, picker=picker, updates=updates, teams=teams, copies=copies, library=library)
     key = key or access.new_key()
 
     demo = bool(CFG.get("demo"))
@@ -568,7 +575,7 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
 
     server = LocalServer((host, port), Handler)
     server.key = key
-    server.services = (updates, teams)
+    server.services = (updates, teams, library)
     threading.Thread(target=updates.automatic, daemon=True).start()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

@@ -54,12 +54,12 @@ class Packets(ExchangeBase):
         items = cont.team_choices(self.lib, [self.chat["main"]], {})
         self.assertEqual((items[0]["label"], items[0]["source"]), ("Main chat", "codex"))
         packet = cont.packet(self.lib, self.frozen(), {})
-        [entry] = cont.team_selected(self.lib, packet, ["claude"])
+        [entry] = cont.team_selected(self.lib, packet)
         self.assertEqual((entry["category"], entry["version"]), ("derived", packet["digest"]))
         self.lib.write(lambda conn: conn.execute("UPDATE conversations SET revision = revision + 1 WHERE id = ?",
                                                  (self.chat["main"],)))
         with self.assertRaises(ValueError):
-            cont.team_selected(self.lib, packet, ["claude"])
+            cont.team_selected(self.lib, packet)
 
 
 class ContinueHere(RoomBase):

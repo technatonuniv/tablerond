@@ -30,8 +30,8 @@ DESTINATIONS = {
     "codex": {"connector": "codex", "label": "Codex"},
     "claude": {"connector": "claude", "label": "Claude Code"},
     "antigravity": {"connector": "antigravity", "label": "Antigravity"},
-    "gemini": {"connector": "gemini-cli", "label": "Gemini CLI"},
-    "gemini-apps": {"connector": "gemini-apps", "label": "Gemini Apps"},
+    "gemini": {"connector": "gemini_cli", "label": "Gemini CLI"},
+    "gemini-apps": {"connector": "gemini_apps", "label": "Gemini Apps"},
 }
 GEMINI_APPS = "https://gemini.google.com/app"
 NATIVE_ID = re.compile(r"[0-9A-Za-z][0-9A-Za-z_-]{7,127}")

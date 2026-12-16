@@ -117,7 +117,7 @@ class Teams:
                     allowance=config.CFG.get("max_run", 10))
 
     def _prepare(self, data):
-        fields(data, "name roster project brief", "team revision discussion mandate")
+        fields(data, "name roster project brief", "team revision discussion mandate library")
         name, members = reports.text(data["name"], 80), reports.roster(data["roster"])
         project = connections.project_path(self.room, data["project"])
         scope = api_access.scope(project) if project else ""
@@ -130,6 +130,11 @@ class Teams:
                 require(team["name"] == name and members == team["roster"], "teamRoster")
                 prior = team["runs"]
         imported = team_inputs.selected(self.room, data["project"], data.get("discussion"))
+        library = getattr(self, "library", None)
+        if data.get("library") is not None:
+            # A reviewed library packet: derived material, rechecked against its source revisions.
+            require(library is not None, "teamChanged")
+            imported += library.team_input(data["library"])
         run, preview = reports.brief(data["brief"], members, project, demo=self.demo, imported=imported)
         if imported:
             run["discussion"] = data["discussion"]["chat"]

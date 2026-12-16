@@ -195,7 +195,7 @@ def team_choices(lib: Library, conversations: list[str], adapters: dict) -> list
              "kind": "library", "version": f"{revisions[cid]}"} for cid in frozen["conversations"] if cid in rows]
 
 
-def team_selected(lib: Library, packet_: dict, recipients: list[str]) -> list[dict]:
+def team_selected(lib: Library, packet_: dict) -> list[dict]:
     """Snapshot a reviewed packet into Team brief inputs. Library history may quote files or diffs, so it is
     derived material for every downstream permission check; a changed source is rejected."""
     if verify(lib, packet_):
@@ -204,5 +204,4 @@ def team_selected(lib: Library, packet_: dict, recipients: list[str]) -> list[di
     if len(text.encode("utf-8")) > TEAM_BYTES:
         raise ValueError("teamContext")
     return [{"name": "library-context.md", "text": text, "category": "derived", "version": packet_["digest"],
-             "source": "library:" + ",".join(t["conversation"] for t in packet_["threads"])[:200],
-             "recipients": list(recipients)}]
+             "source": "library:" + ",".join(t["conversation"] for t in packet_["threads"])[:200]}]

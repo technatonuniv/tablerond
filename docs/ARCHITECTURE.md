@@ -94,6 +94,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 | `library_archive` | Portable archive `tablerond.chat-library` v1: ZIP64 writing with a manifest, full inspection into staging, restore with project mapping and conflict choices, repeat detection and rollback. |
 | `library_crypto` | Password protection container `TRLIBENC` v1 (scrypt, AES-256-GCM blocks with counter and final flag) over an optional reviewed backend; refuses without it. |
 | `library_continue` | Continuation packets bound to conversation and copy revisions: labelled rendering, size, offline outline, Continue in Tablerond and Team input. |
+| `library_service` | HTTP handlers for the library: lazy catalogue, adapters from connection options, background jobs, tokens for frozen selections, previews and packets. |
 | `library_open` | Open in Codex, Claude Code, Antigravity, Gemini CLI or Gemini Apps: capability probes, original / branch / context, terminal launch with a manual fallback, approved first send and the launch journal. |
 | `room` | `Room`: projects, saved and running chats, search, fork, rename, delete. |
 | `server` | HTTP: the page, `routes()` (tables of GET and POST handlers), security checks. |
@@ -103,7 +104,7 @@ Lower-level modules do not import the application layer. The runner imports Chat
 The page loads `web/i18n.js` (locale loading and formatting), `web/session.js` (authentication, transfers and drafts),
 `web/app.js` (core views and polling), `web/features.js` (dialogs and tools) and `web/providers.js`
 (API profiles, controls and consent), plus `web/guide.js` (chapter navigation and folded settings) and `web/app.css`.
-`web/teams.js` renders Teams. `web/workspaces.js` handles working copies. `web/updates.js` renders release checks.
+`web/library.js` renders the Library tab. `web/teams.js` renders Teams. `web/workspaces.js` handles working copies. `web/updates.js` renders release checks.
 `web/team-controls.js` handles batches and amendments. `web/team-governance.js` edits the mandate and owner decisions.
 `web/team-insights.js` renders local reports
 and `web/team-records.js` handles memory, archive selection and browser encryption.
@@ -332,6 +333,13 @@ writes the packet to `library/<mode>/packets/` for the owner to paste; a first r
 an approval bound to the packet digest, through a text-only command with the packet on stdin, and the
 returned conversation ID must be verified before it is opened. `launches` records each step; a launch
 that sent or may have sent is never sent again and must be reconciled.
+
+`library_service` is the only bridge between HTTP and the library. It opens the catalogue lazily, builds
+adapters from the stored connection options, runs sync, refresh and indexing as background jobs, and keeps
+frozen selections, previews and packets behind short-lived tokens so the page never sends back a scope it
+could have changed. Every handler turns library errors into 400 answers; nothing here reads a source
+without the owner's action. The page side is `web/library.js` (the Library tab: views, special lists,
+the tree, Details, search, connections, export, restore, Continue in Tablerond and Open in).
 
 ## Chat — one discussion
 
