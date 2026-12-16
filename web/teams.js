@@ -16,7 +16,7 @@ const teamBtn = (label, run, cls = '') => h('button', { type:'button', class:'bt
   }
   finally { button.disabled = false; }
 }}, label);
-const teamError = error => Object.hasOwn(TEAM_TEXT, error.message) ? tt(error.message) : tt('teamError');
+const teamError = error => Object.hasOwn(PACKS[LANG]?.team || {}, error.message) ? tt(error.message) : tt('teamError');
 const teamRow = (...parts) => h('div', {class:'field-row wrap'}, parts);
 const teamLabel = (label, control) => h('label', {class:'team-label'}, h('span', {}, label), control);
 const teamSelect = (pairs, selected) => h('select', {}, pairs.map(([key, title]) =>
@@ -266,7 +266,7 @@ function teamSetup(root, catalog, prior=null, reuse=false) {
         brief:{objective:objective.value, exclusions:exclusions.value, criteria:teamList(criteria.value),
           assignments:members.map(s => s.task || ''), files:teamList(files.value), allowance:unlimited.checked ? null : +allowance.value,
           review:{level:+level.value, rule:rule.value, threshold:rule.value === 'fixed' ? +threshold.value : null},
-          language:LANG === 'ru' ? 'ru' : 'en'}};
+          language:LANG}};
       if (reuse) Object.assign(data, {team:prior.id, revision:prior.revision});
       policy.apply(data);
       if (!data.brief.review.level && members.some(m => m.grade === 'auditor')) data.brief.review.rule = 'advisory';

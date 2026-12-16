@@ -140,7 +140,8 @@ Demo runs use `teams-demo/` and stand-in participants. See the [reference](docs/
 from recorded usage. **Checkpoints and backups** saves selected data locally or downloads an
 encrypted archive. Store the password separately. Local data stays unencrypted. Imported
 snapshots can be reconstructed in a new copy after you select and review the destination.
-Team controls are available in English and Russian. The offline guide covers all 18 languages.
+Team controls, the Library and the offline guide are available in all 18 languages, and a team writes its
+reports in the language of the interface.
 
 In **Participants → Check for CLI updates**, check one installation or all recognized copies.
 Automatic public metadata checks are off by default. Tablerond never installs updates or changes

@@ -25,6 +25,9 @@ LANGUAGES = {
     "zh-Hant": ("繁體中文", "Chinese in traditional characters"),
 }
 RTL = {"ar", "he"}
+# Every pack holds the same keys in these groups: page labels, saved system lines, chat control markers,
+# then the Library, Teams and team-demo labels.
+GROUPS = ("ui", "text", "marks", "library", "team", "teamDemo")
 
 
 def normalize(tag) -> str:
@@ -62,8 +65,8 @@ def system_language() -> str:
 def pack(code: str) -> dict:
     if code not in LANGUAGES:
         raise ValueError("unsupported language")
-    data = json.loads(safeio.read_bytes(WEB / "locales" / (code + ".json"), 250_000, root=WEB))
-    if not all(isinstance(data.get(k), dict) for k in ("ui", "text", "marks")):
+    data = json.loads(safeio.read_bytes(WEB / "locales" / (code + ".json"), 600_000, root=WEB))
+    if not all(isinstance(data.get(k), dict) for k in GROUPS):
         raise ValueError("invalid translation")
     return data
 

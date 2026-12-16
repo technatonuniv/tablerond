@@ -48,9 +48,10 @@ function fixture() {
   for (const name of ['i18n.js', 'session.js', 'app.js', 'features.js', 'updates.js', 'teams.js', 'library.js', 'workspaces.js', 'team-controls.js', 'team-records.js', 'team-insights.js', 'team-governance.js', 'providers.js', 'guide.js']) {
     run(fs.readFileSync(path.join(__dirname, '../web', name), 'utf8'));
   }
-  for (const id of ['en', 'ru']) {
+  for (const id of ['en', 'ru', 'fr']) {
     sandbox.pack = JSON.parse(fs.readFileSync(path.join(__dirname, '../web/locales', id + '.json'), 'utf8'));
-    run("I18N['" + id + "']=pack.ui; SYS_KEYS['" + id + "']=pack.text");
+    run("I18N['" + id + "']=pack.ui; SYS_KEYS['" + id + "']=pack.text; " +
+      "PACKS['" + id + "']={library:pack.library, team:pack.team, teamDemo:nest(pack.teamDemo)}");
   }
   assert.equal(location.hash, '');
   assert.equal(sandbox.sessionStorage.getItem('tablerond.key'), key);
@@ -157,13 +158,13 @@ function testReviewAndRendering() {
 
 function testLanguages() {
   const {run, sandbox} = fixture();
-  assert.equal(run("Object.keys(TEAM_DEMO.en).sort().join()"), run("Object.keys(TEAM_DEMO.ru).sort().join()"));
-  assert.equal(run("Object.keys(TEAM_DEMO.en.steps).sort().join()"), run("Object.keys(TEAM_DEMO.ru.steps).sort().join()"));
   assert.equal(run("LANG='ru'; teamDemoText().title"), 'Симуляция команды');
-  assert.equal(run("LANG='ar'; teamDemoText().title"), 'Team simulation');
-  assert.equal(run("Object.values(TEAM_TEXT).every(v=>v.length===2 && v.every(x=>typeof x==='string' && x.length))"),true);
+  assert.equal(run("LANG='ru'; teamDemoText().levels.length"), 4);
+  assert.equal(run("LANG='ru'; typeof teamDemoText().steps.build"), 'string');
   assert.equal(run("LANG='ru';tt('teams')"),'Команды');
-  assert.equal(run("LANG='fr';tt('teams')"),'Teams');
+  assert.notEqual(run("LANG='fr';tt('teams')"),'teams');
+  assert.equal(run("LANG='ru';lt('library')"),'Библиотека');
+  assert.equal(run("LANG='en'"),'en');
   assert.equal(run("releaseSummary({status:'update',latest:'1.0.0',stale:true})"),'Update available · v1.0.0 · Stale data');
   assert.equal(run("location.hash='#/teams/abc/123';routeFromHash().run"),'123');
   assert.equal(run("S.route=routeFromHash();S.newForm.project='unrelated';currentProject()"),'');
@@ -181,7 +182,9 @@ function testLanguages() {
   for (const [id, data] of Object.entries(catalogs)) {
     sandbox.tag = id;
     assert.equal(run("preferredLanguage(tag)"), id);
-    assert.deepEqual(Object.keys(data.ui).sort(), Object.keys(catalogs.en.ui).sort());
+    for (const group of ['ui', 'library', 'team', 'teamDemo']) {
+      assert.deepEqual(Object.keys(data[group] || {}).sort(), Object.keys(catalogs.en[group]).sort(), id + ' ' + group);
+    }
     assert.equal(run("decisionPattern().exec(packs[tag].marks.decision + '：example')[1]"), 'example');
   }
   assert.equal(run("preferredLanguage('zh-TW')"), 'zh-Hant');

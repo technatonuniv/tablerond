@@ -37,6 +37,9 @@
   rollback of untouched objects, and version history for retained copies.
 - Add the protected archive container (scrypt and AES-256-GCM in authenticated blocks); it needs the
   reviewed encryption package and never falls back to plaintext.
+- Translate the Library, Teams and the team simulation into all 18 interface languages. Their labels moved
+  from en/ru tables in the scripts into the shared locale packs, and a team now accepts any interface language
+  for its reports (demo answers included).
 - Add optional components that Tablerond downloads and installs itself when you click Install: password
   protection for archives (cryptography), the Qt desktop runtime (PySide6) and search by meaning
   (multilingual-e5-small on ONNX Runtime). Files come from pinned HTTPS sources, resume after an

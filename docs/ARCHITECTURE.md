@@ -117,7 +117,8 @@ These are deferred scripts in a shared scope. The page starts on `DOMContentLoad
 
 The allowlist in `languages.py` maps 17 languages to 18 BCP 47 tags. Chinese has simplified and traditional
 variants. The UI loads one authenticated `web/locales/<tag>.json` bundle and sets the document language and
-direction. Each pack holds translated UI strings, server text and control markers. The ten chapters in
+direction. Each pack holds translated UI strings, server text, control markers and the Library, Teams and
+team-simulation labels (`languages.GROUPS`); every pack has the same keys. The ten chapters in
 `guides/<tag>.md` are also readable offline. Both routes restrict filenames to the allowlist. Arabic and
 Hebrew mirror the layout. Code and paths retain their direction. A chat's saved language controls its
 responses, protocol markers, task heading and exported HTML independently of the current UI.
@@ -547,8 +548,8 @@ The browser sends policy choices, a scenario and up to 32 ordered decision label
 The server reconstructs a fresh simulation and validates each label at the corresponding
 decision point. The endpoint accepts no participant messages, paths, commands, real
 profiles, credentials or grants. No state persists across requests. Never use replay of
-this walkthrough to drive an external effect. The dialog uses English and Russian labels
-in `web/i18n.js` with English fallback for other locales.
+this walkthrough to drive an external effect. The dialog labels come from the `teamDemo` group of
+the locale packs.
 
 The harness owns the roster, clock, scope, profile catalog, material provenance and job
 fixtures. Only a response to an admitted dispatch can enter the participant parser.

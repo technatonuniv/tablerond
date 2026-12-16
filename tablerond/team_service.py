@@ -5,7 +5,7 @@ import json
 import threading
 import time
 
-from . import api_access, config, providers, team_connections as connections, team_inputs, team_memory, team_reports as reports
+from . import api_access, config, languages, providers, team_connections as connections, team_inputs, team_memory, team_reports as reports
 from .team_policy import OWNER, number, require
 from .team_protocol import fields
 from .team_store import Store, digest, record, uid, valid_id
@@ -21,23 +21,23 @@ ACTIONS = {"pause": "", "stop": "", "resume": "", "continue": "amount", "recover
 
 def sample(run, seat, mode):
     """Fixed demo responses exercise the same parser and review gates as a live connection."""
-    ru = run["language"] == "ru"
+    text = languages.pack(run["language"] if run["language"] in languages.LANGUAGES else "en")["text"]
     if mode == "manage":
         return json.dumps(dict(report="Demo", requests=[]))
     if mode == "audit":
-        result = dict(verdict="approve", evidence="Учебная проверка" if ru else "Sample review", critical={})
+        result = dict(verdict="approve", evidence=text["teamSampleReview"], critical={})
         result["checks"] = {k: dict(status="pass", evidence=result["evidence"]) for k in run["criteria"]}
     elif mode == "arbitrate":
         result = dict(decision="approved", reason="Demo")
     elif mode == "recheck":
         result = dict(report="Demo", resolved={})
     elif mode == "report":
-        result = dict(report=("Учебный отчёт" if ru else "Sample report") + "\n\n" + run["objective"],
-                      evidence={key: ("Учебный пример" if ru else "Simulated evidence") for key in run["criteria"]})
+        result = dict(report=text["teamSampleReport"] + "\n\n" + run["objective"],
+                      evidence={key: text["teamSampleEvidence"] for key in run["criteria"]})
     elif mode == "plan":
-        result = dict(report="Собрать ответы и сверить критерии." if ru else "Collect inputs and check the criteria.")
+        result = dict(report=text["teamSamplePlan"])
     else:
-        result = dict(report=("Учебный ответ · " if ru else "Sample response · ") + run["seats"][seat]["task"])
+        result = dict(report=text["teamSampleResponse"].format(task=run["seats"][seat]["task"]))
     return json.dumps(result, ensure_ascii=False)
 
 

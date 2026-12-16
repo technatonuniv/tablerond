@@ -4,8 +4,10 @@ For people and AI agents (Claude, Codex) working on Tablerond.
 
 - **Language.** Talk to the maintainer in the language they write in. Code identifiers, commit messages and
   developer docs (`docs/`, `CHANGELOG.md`, this file) are in English. User docs exist in two languages:
-  `README.md` and `README.ru.md` — change both. Interface strings exist in both languages (`web/i18n.js`;
-  `tablerond/i18n.py` `TEXT`, `RULES`, `EXTRA`, `ROLES`) — add both.
+  `README.md` and `README.ru.md` — change both. Interface strings exist in all 18 languages: the locale packs
+  `web/locales/*.json` (groups `ui`, `text`, `marks`, `library`, `team`, `teamDemo`, shared by the
+  page and the desktop client) and `tablerond/i18n.py` `TEXT`, `RULES`, `EXTRA`, `ROLES` — add every language;
+  the tests require the same keys and placeholders everywhere.
 - **Dependencies.** Use the standard library where it is sufficient. From 0.11.0 the maintainer allows a
   reviewed allowlist (`docs/CHAT_EXCHANGE.md` §15): Qt (PySide6) for the desktop client, archive
   interoperability and the optional local inference and index stack, with justified transitives only.
