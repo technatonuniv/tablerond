@@ -10,18 +10,23 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import marshal
 import os
 from pathlib import Path
 import secrets
 import sqlite3
+import tempfile
 import threading
 import time
+import unicodedata
 import uuid
+import zlib
 
 from . import config, library_schema, safeio
 from .library_writer import Priority, Writer
 
-__all__ = ["Library", "Busy", "Priority", "library_dir", "new_id", "backup", "verify_backup"]
+__all__ = ["Spool", "Library", "Busy", "Priority", "library_dir", "new_id", "backup", "verify_backup", "pack_text",
+           "unpack_text"]
 
 CATALOG = "catalog.sqlite"
 BUSY_MS = 5_000
@@ -44,9 +49,120 @@ def library_dir(demo: bool | None = None) -> Path:
     return config.storage() / "library" / ("demo" if demo else "live")
 
 
+# Message text in a retained copy: short text stays plain TEXT; longer text is stored as a zlib BLOB when that
+# saves at least a tenth. zlib is in every Python build, so a catalogue stays readable wherever it is opened.
+PACK_MIN = 512
+
+
+def pack_text(text: str) -> str | bytes:
+    data = text.encode()
+    if len(data) < PACK_MIN:
+        return text
+    packed = zlib.compress(data, 6)
+    return packed if len(packed) <= len(data) * 0.9 else text
+
+
+def unpack_text(value) -> str:
+    if isinstance(value, bytes):
+        return zlib.decompress(value).decode()
+    return value or ""
+
+
+def _norm(text):
+    return None if text is None else unicodedata.normalize("NFKC", text).casefold()
+
+
+class _Slices:
+    """`tr_slice(text, start, end)`: a search passage read from its message. The last few decompressed
+    messages are kept, because consecutive passages usually come from the same long message."""
+
+    def __init__(self):
+        self.cache: dict[bytes, str] = {}
+
+    def __call__(self, value, start, end):
+        if value is None:
+            return None
+        if isinstance(value, bytes):
+            text = self.cache.get(value)
+            if text is None:
+                text = unpack_text(value)
+                if len(self.cache) >= 8:
+                    self.cache.pop(next(iter(self.cache)))
+                self.cache[value] = text
+            value = text
+        return value[start:end]
+
+
 def _configure(conn: sqlite3.Connection) -> None:
     conn.execute(f"PRAGMA busy_timeout = {BUSY_MS}")
     conn.execute("PRAGMA foreign_keys = ON")
+    # Search reads passages from the stored messages instead of keeping second and third copies of the text.
+    conn.create_function("tr_norm", 1, _norm, deterministic=True)
+    conn.create_function("tr_slice", 3, _Slices(), deterministic=True)
+
+
+SPOOL_MEMORY = 16 * 2**20
+
+
+class Spool:
+    """Rows of one write, prepared outside it in bounded memory: kept in a list up to `memory` bytes, then
+    spilled to a temporary file in the library's spool folder. A transcript of hundreds of MiB is read,
+    digested and packed with little memory and still stored in one transaction. The file holds `marshal`
+    values (plain data, no code runs on load), is written and read by this process only, and is removed on
+    close; leftovers of a crash are removed when the library is next opened for writing."""
+
+    def __init__(self, folder=None, memory: int = SPOOL_MEMORY):
+        self.folder, self.memory = folder, memory  # folder: a callable returning the spool folder, or None
+        self.rows: list = []
+        self.size = self.count = 0
+        self.file = None
+        self.path: Path | None = None
+
+    def add(self, row: tuple, size: int) -> None:
+        self.count += 1
+        if self.file is not None:
+            marshal.dump(row, self.file)
+            return
+        self.rows.append(row)
+        self.size += size
+        if self.folder is not None and self.size > self.memory:
+            fd, name = tempfile.mkstemp(dir=self.folder(), suffix=".spool")
+            self.path = Path(name)
+            self.file = open(fd, "w+b")
+            for kept in self.rows:
+                marshal.dump(kept, self.file)
+            self.rows = []
+
+    @property
+    def spilled(self) -> bool:
+        return self.file is not None
+
+    def __iter__(self):
+        if self.file is None:
+            yield from self.rows
+            return
+        self.file.flush()
+        self.file.seek(0)
+        while True:
+            try:
+                yield marshal.load(self.file)
+            except EOFError:
+                return
+
+    def close(self) -> None:
+        if self.file is not None:
+            self.file.close()
+            self.file = None
+        if self.path is not None:
+            self.path.unlink(missing_ok=True)
+            self.path = None
+        self.rows = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
 
 
 class Library:
@@ -72,6 +188,10 @@ class Library:
                     raise Busy("the library is open for writing in another process") from exc
                 self._write_owner()
                 self.writer = Writer(self._connect_writer, on_open=self._prepare, **writer_options)
+                spool = self.folder / "spool"
+                if spool.is_dir() and not spool.is_symlink():
+                    for old in spool.glob("*.spool"):  # left by a process that ended inside a large write
+                        old.unlink(missing_ok=True)
             else:
                 if not self.path.exists():
                     raise FileNotFoundError(self.path)
@@ -89,6 +209,10 @@ class Library:
     def read_only(self) -> bool:
         return self.writer is None
 
+    def spool(self) -> Spool:
+        """A bounded-memory buffer for one large write (see `Spool`)."""
+        return Spool(lambda: safeio.directory(self.folder / "spool", root=self.folder, create=True))
+
     def _write_owner(self):
         record = {"pid": os.getpid(), "token": secrets.token_hex(8), "started": time.time()}
         safeio.write_bytes(self.folder / "owner.json", json.dumps(record).encode(), root=self.folder)
@@ -102,6 +226,8 @@ class Library:
             raise RuntimeError(f"the library needs WAL journaling, got {mode}")
         # FULL makes every acknowledged commit survive power loss, not only a process crash.
         conn.execute("PRAGMA synchronous = FULL")
+        # A checkpoint returns the WAL file to this size, so one large import does not leave gigabytes behind.
+        conn.execute("PRAGMA journal_size_limit = 67108864")
         return conn
 
     def _prepare(self, conn: sqlite3.Connection):
@@ -110,6 +236,22 @@ class Library:
         self.reconciled = library_schema.reconcile(conn)
         from . import library_archive  # late import: the archive module builds on this one
         self.reconciled["staging_removed"] = library_archive.clean_staging(self)
+
+    def checkpoint(self) -> bool:
+        """Copy the WAL into the catalogue and shrink it, after a large import or index pass. It runs on its
+        own short connection (never inside a write transaction) and simply gives up while readers are busy."""
+        if self.writer is None:
+            return False
+        try:
+            conn = sqlite3.connect(self.path, isolation_level=None, timeout=1)
+            try:
+                conn.execute("PRAGMA journal_size_limit = 67108864")
+                busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            return False
+        return not busy
 
     # -- reading ---------------------------------------------------------------------------------
 

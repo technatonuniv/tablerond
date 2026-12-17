@@ -40,11 +40,26 @@ function libProgress() {
   let stop = null;
   const el = h('div', { class: 'lib-progress' }, meter, ' ', text);
   const update = (p, job) => {
-    meter.max = p.total || 1; meter.value = p.done;
-    text.textContent = lt('downloadOf', { file: p.label, done: libSize(p.done), total: libSize(p.total) });
+    // Without a total (a source scan, indexing) the bar is indeterminate and the count alone shows progress.
+    if (p.total) { meter.max = p.total; meter.value = p.done; } else meter.removeAttribute('value');
+    text.textContent = p.unit === 'items' ? [p.total ? `${p.done} / ${p.total}` : String(p.done), p.label].filter(Boolean).join(' · ')
+      : lt('downloadOf', { file: p.label, done: libSize(p.done), total: libSize(p.total) });
     if (!stop) { stop = libBtn(lt('stop'), () => libPost('job-cancel', { job }), 'ghost'); el.append(' ', stop); }
   };
   return [el, update];
+}
+
+// Runs a started library job in a small dialog with progress and Stop; resolves with its report, or null when the
+// owner stopped it or closed the dialog (the job then stops too).
+async function libJobDialog(title, started) {
+  const [el, bar] = libProgress();
+  const dialog = libDialog(title, el);
+  let open = true;
+  dialog.addEventListener('close', () => { if (open) libPost('job-cancel', { job: started.job }).catch(() => {}); open = false; });
+  try {
+    const report = await libJob(started, bar);
+    return report?.cancelled && !('added' in report) ? null : report;  // a stopped sync still reports what it added
+  } finally { if (open) { open = false; dialog.close(); } }
 }
 
 function libDialog(title, ...body) {
@@ -304,7 +319,7 @@ async function renderLibraryHome(body, status) {
         ' ', lt('textIndex')) : '',
       live ? h('div', { class: 'field-row wrap' },
         libBtn(lt('previewSync'), () => syncPreview(c.id)),
-        libBtn(lt('refresh'), async () => { const r = await libJob(await libPost('refresh', { connection: c.id })); toast(`${lt('done')}: +${r.added} · ${r.updated}`); renderLibrary(); }),
+        libBtn(lt('refresh'), async () => { const r = await libJobDialog(lt('syncing'), await libPost('refresh', { connection: c.id })); if (r) toast(`${lt('done')}: +${r.added} · ${r.updated}`); renderLibrary(); }),
         libBtn(lt('exportThis'), () => exportDialog({ connections: [c.id] })),
         libBtn(lt('disconnect'), async () => {
           if (!await libConfirm(lt('disconnectAsk', { name: c.label }), lt('disconnect'))) return;
@@ -377,7 +392,8 @@ function connectDialog() {
 }
 
 async function syncPreview(connection) {
-  const plan = await libPost('preview', { connection });
+  const plan = await libJobDialog(lt('previewSync'), await libPost('preview', { connection, job: true }));
+  if (!plan) return;
   // On a first connection nothing is chosen yet: offer every project found rather than an empty choice.
   const fresh = !plan.projects.some(p => p.selected);
   const boxes = plan.projects.map(p => { const [box, label] = libCheck(`${p.name || p.native_id} (${p.chats ?? 0} ${lt('chatsWord')})`, fresh || !!p.selected); box.value = p.native_id; return [box, label]; });
@@ -388,8 +404,10 @@ async function syncPreview(connection) {
       : [p.item || p.path || p.kind, p.reason || p.problem || p.message].filter(Boolean).join(': '))))) : '';
   const apply = libBtn(lt('apply'), async () => {
     const projects = all.checked ? 'all' : boxes.filter(b => b[0].checked).map(b => b[0].value);
-    const report = await libJob(await libPost('apply', { token: plan.token, projects }));
-    dialog.close(); toast(`${lt('done')}: +${report.added} · ${report.updated}`); renderLibrary();
+    dialog.close();
+    const report = await libJobDialog(lt('syncing'), await libPost('apply', { token: plan.token, projects }));
+    if (report) toast(`${lt('done')}: +${report.added} · ${report.updated}`);
+    renderLibrary();
   }, 'primary');
   // Adding nothing is never what the owner meant: the button waits for a choice.
   const ready = () => { apply.disabled = !all.checked && !boxes.some(b => b[0].checked); };

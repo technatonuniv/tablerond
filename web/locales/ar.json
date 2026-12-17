@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "استُخدمت مطابقة النص فقط: فهرس المعنى قيد الإنشاء.",
     "Quoted phrases need Exact or Hybrid": "العبارات بين علامات الاقتباس تتطلب «مطابق» أو «الاثنان».",
     "Some chats matched by title only: their messages are not indexed": "تطابقت بعض المحادثات بالعنوان فقط: رسائلها غير مفهرسة.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "كلمات شائعة جدًا: رُتّبت ضمن أحدث النتائج المطابقة. أضف كلمة أو عامل تصفية لتضييق البحث.",
     "indexing": "جارٍ الفهرسة للبحث…",
     "syncing": "جارٍ إضافة المحادثات…",
     "exporting": "جارٍ التصدير…",

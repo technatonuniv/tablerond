@@ -1,8 +1,11 @@
 """Search over the library: exact text, meaning and hybrid ranking (docs/CHAT_EXCHANGE.md §6, §13).
 
-Fragments keep the original text and its character range in the message; `norm` (NFKC, case-folded) is the
-search key. With FTS5 there are two full-text tables over `norm`: words (unicode61, diacritics removed) and
-trigrams (substrings, file paths, code punctuation and languages written without spaces). A query part that
+A fragment is a character range of a stored message (only a passage without a stored message, from a source
+indexed in place or a title, keeps its own text), so the text is kept once. The search key is the passage
+normalized with NFKC and case folding. With FTS5 there are two contentless full-text tables over that key:
+words (unicode61, diacritics removed, with positions for phrases and bm25) and trigrams without positions
+(substrings, file paths, code punctuation and languages written without spaces). A trigram lookup only
+narrows the candidates; every substring match is confirmed on the passage itself. A query part that
 neither can represent, such as a one- or two-character substring, uses a literal scan; without FTS5 the
 literal scan answers everything, and `status()` says so.
 
@@ -19,13 +22,14 @@ import hashlib
 import json
 import math
 import re
+import sqlite3
 import threading
 import time
 import unicodedata
-from typing import Iterable, Protocol
+from typing import Iterable, Iterator, Protocol
 
 from .library_sources import check
-from .library_store import Library, Priority
+from .library_store import Library, Priority, Spool, unpack_text
 
 MODES = ("exact", "meaning", "hybrid")
 RRF_K = 60
@@ -54,14 +58,61 @@ _ENSURED: dict[str, dict] = {}
 _ENSURE_LOCK = threading.Lock()
 
 
-def _probe(conn, tokenize: str | None) -> bool:
+# The passage of a fragment: its own text, or the range of the stored message (decompressed when packed).
+PASSAGE_JOIN = ("LEFT JOIN messages m ON fr.body IS NULL AND m.conversation_id = fr.conversation_id AND "
+                "m.seq = fr.seq")
+PASSAGE = "coalesce(fr.body, tr_slice(m.text, fr.start, fr.end))"
+TABLES = {"fragments_words": "tokenize='unicode61 remove_diacritics 2'",
+          "fragments_grams": "tokenize='trigram', detail='none'"}
+MAX_GRAMS = 16
+
+
+def _probe(conn, options: str = "") -> bool:
     try:
-        options = f", tokenize='{tokenize}'" if tokenize else ""
         conn.execute(f"CREATE VIRTUAL TABLE temp.tr_probe USING fts5(a{options})")
         conn.execute("DROP TABLE temp.tr_probe")
         return True
     except Exception:
         return False
+
+
+def _create(conn, name: str, delete: bool) -> None:
+    """A contentless table: the index only, no copy of the text. With `contentless_delete` (SQLite 3.43+)
+    removed fragments leave the index at once; older builds keep their entries as orphans that never match
+    a fragment (identities are never reused) until `compact` rebuilds the table."""
+    options = "content='', " + ("contentless_delete=1, " if delete else "") + TABLES[name]
+    conn.execute(f"CREATE VIRTUAL TABLE {name} USING fts5(norm, {options})")
+    if delete:
+        _quiet_deletes(conn, name)
+        conn.execute(f"CREATE TRIGGER {name}_ad AFTER DELETE ON fragments BEGIN "
+                     f"DELETE FROM {name} WHERE rowid = old.id; END")
+    batch = []
+    for fid, text in conn.execute(f"SELECT fr.id, {PASSAGE} FROM fragments fr {PASSAGE_JOIN}"):
+        batch.append((fid, norm(text)))
+        if len(batch) >= 5000:
+            conn.executemany(f"INSERT INTO {name}(rowid, norm) VALUES (?, ?)", batch)
+            batch = []
+    conn.executemany(f"INSERT INTO {name}(rowid, norm) VALUES (?, ?)", batch)
+
+
+def _quiet_deletes(conn, name: str) -> None:
+    """By default FTS5 rewrites a whole segment once a tenth of it is deleted. Replacing the passages of a
+    large transcript deletes far more than that, batch after batch, and every batch rewrote the same large
+    segments again (seconds growing to a minute per batch). With 0, deleted rows wait as tombstones until
+    the ordinary merges that inserts cause, which drop them along the way. Stored in the table itself."""
+    conn.execute(f"INSERT INTO {name}({name}, rank) VALUES ('deletemerge', 0)")
+
+
+def _drop(conn, name: str) -> None:
+    conn.execute(f"DROP TRIGGER IF EXISTS {name}_ad")
+    try:
+        conn.execute(f"DROP TABLE IF EXISTS {name}")
+    except sqlite3.DatabaseError:
+        # Written by a build with options this one cannot read: remove its shadow tables directly.
+        conn.execute("PRAGMA writable_schema = ON")
+        conn.executemany("DELETE FROM sqlite_master WHERE name = ?",
+                         [(name + suffix,) for suffix in ("", "_data", "_idx", "_docsize", "_config", "_content")])
+        conn.execute("PRAGMA writable_schema = OFF")
 
 
 def ensure(lib: Library) -> dict:
@@ -72,31 +123,19 @@ def ensure(lib: Library) -> dict:
             return _ENSURED[key]
 
     def op(conn):
-        state = {"fts5": _probe(conn, None), "trigram": _probe(conn, "trigram")}
-        tables = (("fragments_words", "unicode61 remove_diacritics 2", state["fts5"]),
-                  ("fragments_grams", "trigram", state["fts5"] and state["trigram"]))
-        for name, tokenize, usable in tables:
-            present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name IN (?, ?, ?)",
-                                                  (name, f"{name}_ai", f"{name}_ad"))}
-            if not usable:
-                # A build without the module cannot run the triggers; drop them so writes keep working.
-                # The table becomes stale and is rebuilt when a build with FTS5 opens the catalogue again.
-                for trigger in (f"{name}_ai", f"{name}_ad"):
-                    if trigger in present:
-                        conn.execute(f"DROP TRIGGER {trigger}")
-                continue
-            if len(present) == 3:
-                continue
-            if name not in present:
-                conn.execute(f"CREATE VIRTUAL TABLE {name} USING fts5(norm, content='fragments', "
-                             f"content_rowid='id', tokenize='{tokenize}')")
-            if f"{name}_ai" not in present:
-                conn.execute(f"CREATE TRIGGER {name}_ai AFTER INSERT ON fragments BEGIN "
-                             f"INSERT INTO {name}(rowid, norm) VALUES (new.id, new.norm); END")
-            if f"{name}_ad" not in present:
-                conn.execute(f"CREATE TRIGGER {name}_ad AFTER DELETE ON fragments BEGIN "
-                             f"INSERT INTO {name}({name}, rowid, norm) VALUES ('delete', old.id, old.norm); END")
-            conn.execute(f"INSERT INTO {name}({name}) VALUES ('rebuild')")
+        state = {"fts5": _probe(conn), "trigram": _probe(conn, ", " + TABLES["fragments_grams"]),
+                 "delete": _probe(conn, ", content='', contentless_delete=1")}
+        row = conn.execute("SELECT value FROM meta WHERE key = 'search'").fetchone()
+        before = json.loads(row[0]) if row else {}
+        for name, usable in (("fragments_words", state["fts5"]), ("fragments_grams", state["fts5"] and state["trigram"])):
+            present = conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone()
+            if present and (not usable or before.get("delete") != state["delete"]):
+                _drop(conn, name)  # this build cannot keep it in step: rebuild it in a form it can
+                present = None
+            if usable and not present:
+                _create(conn, name, state["delete"])
+            elif present and state["delete"]:
+                _quiet_deletes(conn, name)  # a table made before the setting; idempotent
         conn.execute("INSERT INTO meta(key, value) VALUES ('search', ?) ON CONFLICT(key) DO UPDATE SET "
                      "value = excluded.value", (json.dumps(state),))
         return state
@@ -104,6 +143,26 @@ def ensure(lib: Library) -> dict:
     with _ENSURE_LOCK:
         _ENSURED[key] = state
     return state
+
+
+def compact(lib: Library) -> bool:
+    """On a build without contentless deletes: rebuild the full-text tables once orphans outnumber half of
+    the live fragments, so the index does not keep growing with every reindex."""
+    state = ensure(lib)
+    if not state["fts5"] or state["delete"]:
+        return False
+
+    def op(conn):
+        live = conn.execute("SELECT count(*) FROM fragments").fetchone()[0]
+        total = conn.execute("SELECT count(*) FROM fragments_words_docsize").fetchone()[0]
+        if total - live <= max(20000, live // 2):
+            return False
+        for name in TABLES:
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone():
+                _drop(conn, name)
+                _create(conn, name, False)
+        return True
+    return lib.write(op, priority=Priority.BACKGROUND)
 
 
 # -- segmentation and indexing ------------------------------------------------------------------------------
@@ -150,50 +209,163 @@ def segments(text: str, limit: int = SEGMENT, overlap: int = OVERLAP) -> list[tu
     return ranges
 
 
-def _fragments(title: str, messages: Iterable[dict]) -> list[tuple]:
-    rows = []
+def _fragments(title: str, messages: Iterable[dict]) -> Iterator[tuple]:
+    """Passages of a conversation in order, one at a time."""
     if title.strip():
-        rows.append((None, None, 0, "title", None, None, None, 0, len(title), title))
+        yield (None, None, 0, "title", None, None, None, 0, len(title), title)
     for m in messages:
         if m.get("superseded") or not (m.get("text") or "").strip():
             continue  # replaced alternatives are shown on demand, not searched
         kind = "tool" if str(m.get("kind", "")).startswith("tool") else "message"
         for part, (a, b) in enumerate(segments(m["text"])):
-            rows.append((m.get("id"), m.get("seq"), part, kind, m.get("role"), m.get("author"), m.get("t"), a, b,
-                         m["text"][a:b]))
-    return rows
+            yield (m.get("id"), m.get("seq"), part, kind, m.get("role"), m.get("author"), m.get("t"), a, b,
+                   m["text"][a:b])
 
 
-def index_conversation(lib: Library, conversation_id: str, messages: Iterable[dict], revision: str | None) -> bool:
-    """Replace the conversation's fragments when its content changed. Identical input is a no-op."""
+class _Stored:
+    """The stored text of a copy's messages, read along with passages that arrive in sequence order: one
+    cursor over the copy, one message decompressed at a time."""
+
+    def __init__(self, conn, conversation_id: str, start: int = -1):
+        self.conn, self.conversation_id = conn, conversation_id
+        self.rows = conn.execute("SELECT seq, text FROM messages WHERE conversation_id = ? AND seq >= ? ORDER BY seq",
+                                 (conversation_id, start))
+        self.seq, self.text = -1, None
+
+    def get(self, seq: int) -> str | None:
+        if seq == self.seq:
+            return self.text
+        if seq < self.seq:  # out of order: look it up directly
+            row = self.conn.execute("SELECT text FROM messages WHERE conversation_id = ? AND seq = ?",
+                                    (self.conversation_id, seq)).fetchone()
+            return unpack_text(row[0]) if row else None
+        for found, text in self.rows:
+            if found >= seq:
+                self.seq, self.text = found, unpack_text(text)
+                return self.text if found == seq else None
+        self.seq, self.text = seq, None
+        return None
+
+
+FTS_BATCH = 2000
+DELETE_BATCH = 500  # about a tenth of a second per transaction
+INDEX_SLICE = 0.25  # seconds of writing per transaction while a large transcript is replaced
+
+
+def index_conversation(lib: Library, conversation_id: str, messages: Iterable[dict], revision: str | None,
+                       cancel: threading.Event | None = None) -> bool:
+    """Replace the conversation's fragments when its content changed. Identical input is a no-op.
+
+    Passages are cut, normalized and digested before the write, into a spool (bounded memory, spilled to
+    disk for a large transcript); the write then replaces the conversation's fragments in one transaction."""
     with lib.read() as conn:
-        row = conn.execute("SELECT title FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+        row = conn.execute("SELECT title, retention FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
         if not row:
             raise KeyError("unknown conversation")
-    rows = _fragments(row[0], messages)
-    digest = hashlib.sha256(json.dumps([r[:9] + (hashlib.sha256(r[9].encode()).hexdigest(),) for r in rows],
-                                       default=str).encode()).hexdigest()
+    spool = lib.spool() if not lib.read_only else None
+    try:
+        return _index(lib, conversation_id, row, messages, revision, spool, cancel)
+    finally:
+        if spool is not None:
+            spool.close()
 
-    def op(conn):
+
+def _index(lib, conversation_id, row, messages, revision, spool, cancel=None) -> bool:
+    spool = spool if spool is not None else Spool()
+    h = hashlib.sha256()
+    for r in _fragments(row[0], messages):
+        key = norm(r[9])
+        h.update(json.dumps(r[:9] + (hashlib.sha256(r[9].encode()).hexdigest(),), default=str).encode())
+        spool.add((*r, key, hashlib.sha256(key.encode()).digest()[:16]), 2 * len(r[9]) + 160)
+    digest = h.hexdigest()
+    count = spool.count
+
+    tables: list[str] = []
+
+    def unchanged(conn) -> bool:
         state = conn.execute("SELECT revision, digest FROM index_state WHERE conversation_id = ?",
                              (conversation_id,)).fetchone()
         if state and state[1] == digest:
             if state[0] != revision:
                 conn.execute("UPDATE index_state SET revision = ?, updated = ? WHERE conversation_id = ?",
                              (revision, time.time(), conversation_id))
-            return False
-        conn.execute("DELETE FROM fragments WHERE conversation_id = ?", (conversation_id,))
-        conn.executemany(
-            "INSERT INTO fragments(conversation_id, message, seq, part, kind, role, author, t, start, end, text, norm, "
-            "digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(conversation_id, *r, norm(r[9]), hashlib.sha256(norm(r[9]).encode()).hexdigest()) for r in rows])
+            return True
+        tables[:] = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE name IN (?, ?)",
+                                                tuple(TABLES))]
+        return False
+
+    def insert(conn, rows, stored) -> None:
+        keys = []
+        for r in rows:
+            # Only a range that really is the stored message's text points into it; anything else keeps its own.
+            body = r[9]
+            if stored is not None and r[3] != "title" and r[1] is not None:
+                text = stored.get(r[1])
+                if text is not None and text[r[7]:r[8]] == r[9]:
+                    body = None
+            fid = conn.execute(
+                "INSERT INTO fragments(conversation_id, message, seq, part, kind, role, author, t, start, end, body, "
+                "digest) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (conversation_id, *r[:9], body, r[11])).lastrowid
+            keys.append((fid, r[10]))
+        for name in tables:
+            conn.executemany(f"INSERT INTO {name}(rowid, norm) VALUES (?, ?)", keys)
+
+    def publish(conn) -> None:
         conn.execute("INSERT INTO index_state(conversation_id, revision, digest, fragments, updated) VALUES "
                      "(?, ?, ?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET revision = excluded.revision, "
                      "digest = excluded.digest, fragments = excluded.fragments, updated = excluded.updated",
-                     (conversation_id, revision, digest, len(rows), time.time()))
-        return True
+                     (conversation_id, revision, digest, count, time.time()))
+
     ensure(lib)
-    return lib.write(op, priority=Priority.BACKGROUND, key=f"index:{conversation_id}")
+    key = f"index:{conversation_id}"
+    if count <= FTS_BATCH:
+        def op(conn):
+            if unchanged(conn):
+                return False
+            conn.execute("DELETE FROM fragments WHERE conversation_id = ?", (conversation_id,))
+            # A retained copy holds every message: its passages are ranges of the stored text, not copies of it.
+            insert(conn, spool, _Stored(conn, conversation_id) if row[1] != "index" else None)
+            publish(conn)
+            return True
+        return lib.write(op, priority=Priority.BACKGROUND, key=key)
+    # A large transcript is replaced in batches, each its own short transaction, so the owner's own changes
+    # are never queued behind it. Search leaves the conversation out meanwhile: its index state is removed
+    # first and written last, and only a current index state makes passages searchable (`_filters`). An
+    # interrupted pass leaves no state, so the next pass starts over and clears what was written.
+
+    def begin(conn):
+        if unchanged(conn):
+            return False
+        conn.execute("DELETE FROM index_state WHERE conversation_id = ?", (conversation_id,))
+        return True
+    if not lib.write(begin, priority=Priority.BACKGROUND, key=key):
+        return False
+    while lib.write(lambda conn: conn.execute(
+            "DELETE FROM fragments WHERE id IN (SELECT id FROM fragments WHERE conversation_id = ? LIMIT ?)",
+            (conversation_id, DELETE_BATCH)).rowcount, priority=Priority.BACKGROUND, key=key):
+        pass
+    rows = iter(spool)
+
+    def step(conn) -> bool:
+        """Write passages for about INDEX_SLICE seconds; True once all are written and published."""
+        deadline = time.monotonic() + INDEX_SLICE
+        taken, stored = [], None
+        for r in rows:
+            if stored is None and row[1] != "index":
+                stored = _Stored(conn, conversation_id, r[1] if r[1] is not None else -1)
+            taken.append(r)
+            if len(taken) >= 50:
+                insert(conn, taken, stored)
+                taken = []
+                if time.monotonic() > deadline:
+                    return False
+        insert(conn, taken, stored)
+        publish(conn)
+        return True
+    while not lib.write(step, priority=Priority.BACKGROUND, key=key):
+        check(cancel)
+    return True
 
 
 # The content revision a text index must match: the source revision for a chat indexed in place, the copy
@@ -277,10 +449,10 @@ def index_pending(lib: Library, read, cancel: threading.Event | None = None, lim
     for item in pending(lib, limit):
         check(cancel)
         try:
-            messages = read(item["id"])
+            # `read` may stream: a source that turns unreadable midway surfaces here, not before.
+            index_conversation(lib, item["id"], read(item["id"]), item["revision"], cancel)
         except (LookupError, PermissionError, OSError, ValueError):
             continue  # unreadable now; coverage shows it as pending
-        index_conversation(lib, item["id"], messages, item["revision"])
         done += 1
     return done
 
@@ -317,10 +489,10 @@ def embed_pending(lib: Library, embedder: Embedder, cancel: threading.Event | No
     while done < limit:
         check(cancel)
         with lib.read() as conn:
-            todo = conn.execute("SELECT f.id, f.text, f.digest, (SELECT v.vector FROM vectors v JOIN fragments g ON "
-                                "g.id = v.fragment_id WHERE v.space = ? AND v.digest = f.digest LIMIT 1) FROM fragments f "
-                                "WHERE NOT EXISTS (SELECT 1 FROM vectors v WHERE v.fragment_id = f.id AND v.space = ?) "
-                                "LIMIT ?", (space, space, batch)).fetchall()
+            todo = conn.execute(f"SELECT fr.id, coalesce({PASSAGE}, ''), fr.digest, (SELECT v.vector FROM vectors v "
+                                "JOIN fragments g ON g.id = v.fragment_id WHERE v.space = ? AND v.digest = fr.digest "
+                                f"LIMIT 1) FROM fragments fr {PASSAGE_JOIN} WHERE NOT EXISTS (SELECT 1 FROM vectors v "
+                                "WHERE v.fragment_id = fr.id AND v.space = ?) LIMIT ?", (space, space, batch)).fetchall()
         if not todo:
             break
         fresh = [r for r in todo if r[3] is None]
@@ -404,6 +576,35 @@ def _filters(f: dict, indexed: bool = True) -> tuple[str, list]:
     return " AND ".join(where), args
 
 
+COMMON = "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search."
+WINDOW = 20000
+
+
+def _word_hits(conn, words: list[str], where: str, args: list, limit: int,
+               any_term: bool) -> tuple[list[int] | None, bool]:
+    """Fast path for a query of whole words. FTS5 returns matches newest first and stops early, so only a
+    window of them is scored with bm25, joined and filtered; the window grows while filters reject too many.
+    Words found in most of the library would otherwise cost a bm25 score for every passage (seconds for a
+    million). Returns the ranked IDs and whether the window was cut short (the search says so), or None
+    when every whole-word match was considered and too few qualified (the full query decides then)."""
+    match = (" OR " if any_term else " AND ").join(_quote(w) for w in words)
+    window = WINDOW
+    while True:
+        top = conn.execute("SELECT rowid, bm25(fragments_words) FROM fragments_words WHERE fragments_words MATCH ? "
+                           "ORDER BY rowid DESC LIMIT ?", (match, window)).fetchall()
+        cut = len(top) >= window
+        rows = conn.execute(
+            "WITH top(rid, score) AS MATERIALIZED (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') "
+            "FROM json_each(?)) SELECT fr.id FROM top JOIN fragments fr ON fr.id = top.rid JOIN conversations c ON "
+            f"c.id = fr.conversation_id WHERE {where} ORDER BY top.score, c.last_activity DESC, fr.id LIMIT ?",
+            (json.dumps(top), *args, limit)).fetchall()
+        if len(rows) >= limit:
+            return [r[0] for r in rows], cut
+        if not cut:
+            return None, False  # every whole-word match was considered; substring matches may still add more
+        window *= 4
+
+
 def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int,
                any_term: bool = False) -> tuple[list[int], list[str]]:
     """Fragment IDs ranked by the text methods, and the methods used. Every term must match (or any, for
@@ -412,28 +613,44 @@ def _text_hits(conn, q: dict, where: str, args: list, fts: dict, limit: int,
     words_table, grams_table = fts.get("fts5"), fts.get("fts5") and fts.get("trigram")
 
     def literal(term):
+        check_text = f"instr(tr_norm({PASSAGE}), ?) > 0"
         if grams_table and len(term) >= 3:
             methods.add("substring")
-            return "fr.id IN (SELECT rowid FROM fragments_grams WHERE fragments_grams MATCH ?)", _quote(term)
+            # Trigrams without positions find candidates; the passage itself confirms the substring.
+            grams = sorted({term[i:i + 3] for i in range(len(term) - 2)})
+            if len(grams) > MAX_GRAMS:
+                grams = [grams[round(i * (len(grams) - 1) / (MAX_GRAMS - 1))] for i in range(MAX_GRAMS)]
+            return (f"(fr.id IN (SELECT rowid FROM fragments_grams WHERE fragments_grams MATCH ?) AND {check_text})",
+                    [" AND ".join(_quote(g) for g in grams), term])
         methods.add("literal")
-        return "instr(fr.norm, ?) > 0", term
+        return check_text, [term]
 
     words = [t for t in q["terms"] if TOKEN.fullmatch(t) and not NO_SPACES.search(t)]
+    if words_table and words and len(words) == len(q["terms"]) and not q["phrases"]:
+        # Enough whole-word matches rank ahead of any substring-only match anyway (those have no score).
+        fast, cut = _word_hits(conn, words, where, args, limit, any_term)
+        if fast is not None:
+            return fast, ["words", "window"] if cut else ["words"]
     for term in q["terms"] + q["phrases"]:
         options = []
         if term in words and words_table:
             methods.add("words")
-            options.append(("fr.id IN (SELECT rowid FROM fragments_words WHERE fragments_words MATCH ?)", _quote(term)))
+            options.append(("fr.id IN (SELECT rowid FROM fragments_words WHERE fragments_words MATCH ?)",
+                            [_quote(term)]))
         options.append(literal(term))
         conditions.append("(" + " OR ".join(o[0] for o in options) + ")")
-        values += [o[1] for o in options]
-    rank, rank_args = "NULL", []
+        values += [v for o in options for v in o[1]]
+    ranked, rank, rank_args = "", "NULL", []
     if words_table and words:
-        rank = ("(SELECT bm25(fragments_words) FROM fragments_words WHERE fragments_words MATCH ? "
-                "AND rowid = fr.id)")
+        # One full-text pass ranks every match. A per-row subquery would repeat the whole MATCH for each
+        # fragment found, which is quadratic for common words (seconds on a few thousand messages).
+        ranked = ("WITH ranked(rid, score) AS MATERIALIZED (SELECT rowid, bm25(fragments_words) FROM "
+                  "fragments_words WHERE fragments_words MATCH ?) ")
+        rank = "ranked.score"
         rank_args = [" OR ".join(_quote(w) for w in words)]
     rows = conn.execute(
-        f"SELECT fr.id, {rank} AS score FROM fragments fr JOIN conversations c ON c.id = fr.conversation_id "
+        f"{ranked}SELECT fr.id, {rank} AS score FROM fragments fr JOIN conversations c ON c.id = fr.conversation_id "
+        f"{'LEFT JOIN ranked ON ranked.rid = fr.id ' if ranked else ''}{PASSAGE_JOIN} "
         f"WHERE {where} AND ({(' OR ' if any_term else ' AND ').join(conditions)}) "
         f"ORDER BY score IS NULL, score, c.last_activity DESC, fr.id "
         f"LIMIT ?", (*rank_args, *args, *values, limit)).fetchall()
@@ -520,11 +737,12 @@ def _excerpt(text: str, needles: list[str], width: int = 160) -> tuple[str, list
         start += 1
     while end < len(text) and not text[end].isspace() and end - start < width + 20:
         end += 1
-    out, mapping, space = [], {}, False
+    out, mapping, space, size = [], {}, False, 0
     if start > 0:
         out.append("… ")
+        size = 2
     for i in range(start, end):
-        mapping[i] = sum(len(o) for o in out)
+        mapping[i] = size  # running length: recounting the output for every character was quadratic
         # Markdown emphasis, code ticks, table bars and rules are noise in a one-line preview.
         if text[i] in "*`":
             continue
@@ -532,11 +750,13 @@ def _excerpt(text: str, needles: list[str], width: int = 160) -> tuple[str, list
         if text[i] == "|" or rule or text[i].isspace():
             if not space and out and not out[-1].endswith(" "):
                 out.append(" ")
+                size += 1
             space = True
             continue
         space = False
         out.append(text[i])
-    mapping[end] = sum(len(o) for o in out)
+        size += 1
+    mapping[end] = size
     excerpt = "".join(out).rstrip()
     if end < len(text):
         excerpt += " …"
@@ -558,6 +778,9 @@ def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | No
         text, methods, notes = [], [], []
         if mode in ("exact", "hybrid"):
             text, methods = _text_hits(conn, q, where, args, fts, MAX_RESULTS * 2, any_term)
+            if "window" in methods:
+                methods.remove("window")
+                notes.append(COMMON)
         meaning = []
         if mode in ("meaning", "hybrid"):
             meaning, note = _meaning_hits(conn, query, embedder, where, args, MAX_RESULTS * 2)
@@ -580,12 +803,13 @@ def search(lib: Library, query: str, *, mode: str = "hybrid", filters: dict | No
         if ids:
             for r in conn.execute(
                     "SELECT fr.id, fr.conversation_id, fr.message, fr.seq, fr.kind, fr.role, fr.author, fr.t, "
-                    "fr.start, fr.end, fr.text, fr.norm, fr.digest, coalesce(c.local_title, c.title), c.origin, "
+                    f"fr.start, fr.end, {PASSAGE}, NULL, fr.digest, coalesce(c.local_title, c.title), c.origin, "
                     "c.project_id, (SELECT so.source_revision FROM source_objects so WHERE so.local_kind = "
                     "'conversation' AND so.local_id = c.id AND so.kind = 'chat') FROM fragments fr JOIN "
-                    "conversations c ON c.id = fr.conversation_id WHERE fr.id IN (%s)" % ",".join("?" * len(ids)),
-                    ids):
-                rows[r[0]] = r
+                    f"conversations c ON c.id = fr.conversation_id {PASSAGE_JOIN} WHERE fr.id IN (%s)"
+                    % ",".join("?" * len(ids)), ids):
+                if r[10] is not None:  # a passage whose stored message is gone is stale and hidden anyway
+                    rows[r[0]] = r[:11] + (norm(r[10]),) + r[12:]
         # Exact code and filename matches come first; then fused rank.
         for fid in ids:
             if q["code"] and rows.get(fid) and all(code in rows[fid][11] for code in q["code"]):
@@ -637,9 +861,16 @@ def status(lib: Library) -> dict:
     return {**state, "spaces": spaces}
 
 
+_COVERAGE: dict[tuple, list[dict]] = {}
+
+
 def coverage(lib: Library) -> list[dict]:
-    """Per connection (and independent copies): how much is searchable and what was skipped."""
+    """Per connection (and independent copies): how much is searchable and what was skipped. Kept until the
+    catalogue changes: `data_version` of a reading connection moves with every commit of another one."""
     with lib.read() as conn:
+        key = (str(lib.path), id(conn), conn.execute("PRAGMA data_version").fetchone()[0])
+        if key in _COVERAGE:
+            return [dict(c) for c in _COVERAGE[key]]
         out = []
         for cid, label, state, options in conn.execute("SELECT id, label, state, options FROM connections"):
             total, copies, indexed = conn.execute(
@@ -652,4 +883,7 @@ def coverage(lib: Library) -> list[dict]:
             out.append({"connection": cid, "label": label, "state": state, "total": total or 0,
                         "copies": copies or 0, "indexed": indexed or 0, "text_index": enabled,
                         "skipped": state != "connected" and (total or 0) > (copies or 0)})
-        return out
+        if len(_COVERAGE) > 32:
+            _COVERAGE.clear()
+        _COVERAGE[key] = out
+        return [dict(c) for c in out]

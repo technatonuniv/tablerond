@@ -20,8 +20,14 @@ class Cancelled(Exception):
 
 
 def check(cancel: threading.Event | None) -> None:
-    if cancel is not None and cancel.is_set():
-        raise Cancelled()
+    """The checkpoint every reader passes per item: stop when asked, and count the item for progress when the
+    event can (a library job's `JobStop`)."""
+    if cancel is not None:
+        if cancel.is_set():
+            raise Cancelled()
+        tick = getattr(cancel, "tick", None)
+        if tick is not None:
+            tick()
 
 
 def capabilities(**available) -> dict:

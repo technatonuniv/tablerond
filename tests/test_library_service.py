@@ -2,12 +2,13 @@
 import http.client
 import json
 import socket
+import threading
 import time
 from urllib.parse import quote
 
 from test_tablerond import Base, wait
 from test_transport import post_json
-from tablerond import access, server
+from tablerond import access, library_sources, server
 
 
 class LibraryApi(Base):
@@ -87,6 +88,30 @@ class LibraryApi(Base):
         self.assertIn(made["chat"], {f"{self.pid}/{c.name}" for c in self.room.chat_folders(self.pid)})
         options = self.post("/api/library/open-options", {"conversations": [chat], "destination": "gemini-apps"})
         self.assertEqual([o["result"] for o in options["options"]], ["original", "branch", "context"])
+
+    def test_a_scan_runs_as_a_job_with_a_count_and_stops_when_asked(self):
+        cid = self.post("/api/library/connect", {"connector": "tablerond"})["connection"]
+        plan = self.job(self.post("/api/library/preview", {"connection": cid, "job": True}))
+        self.assertEqual(plan["counts"]["add"], 1)
+        report = self.job(self.post("/api/library/apply", {"token": plan["token"], "projects": "all"}))
+        self.assertEqual(report["added"], 1)
+        service = self.httpd.services[2]
+        # A reader that only passes checkpoints still shows a count, and Stop ends the job without a failure.
+        gate = threading.Event()
+
+        def slow(progress, cancel):
+            for _ in range(10000):
+                library_sources.check(cancel)
+                gate.set()
+                time.sleep(0.001)
+            return {"never": True}
+        job = service._job("scan", slow, steps=True)
+        self.assertTrue(gate.wait(5))
+        self.assertTrue(wait(lambda: (self.get("/api/library/status")["jobs"][job].get("progress") or {})
+                             .get("done", 0) > 0))
+        self.assertEqual(self.get("/api/library/status")["jobs"][job]["progress"]["unit"], "items")
+        self.assertTrue(self.post("/api/library/job-cancel", {"job": job})["cancelled"])
+        self.assertEqual(self.job({"job": job}), {"cancelled": True})
 
     def test_components_reconnect_and_opening_at_a_hit(self):
         groups = {c["group"]: c for c in self.get("/api/library/components")["components"]}

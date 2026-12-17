@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "सिर्फ़ टेक्स्ट मिलान हुआ: अर्थ का इंडेक्स अभी बन रहा है।",
     "Quoted phrases need Exact or Hybrid": "उद्धरण चिह्नों वाले वाक्यांशों के लिए “सटीक” या “दोनों” चुनें।",
     "Some chats matched by title only: their messages are not indexed": "कुछ चैट सिर्फ़ शीर्षक से मिलीं: उनके संदेश इंडेक्स में नहीं हैं।",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "बहुत आम शब्द: सबसे नए मिलानों में से क्रमबद्ध किए गए। खोज सीमित करने के लिए कोई शब्द या फ़िल्टर जोड़ें।",
     "indexing": "खोज के लिए इंडेक्स बन रहा है…",
     "syncing": "चैट जोड़ी जा रही हैं…",
     "exporting": "एक्सपोर्ट हो रहा है…",

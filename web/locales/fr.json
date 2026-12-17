@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Seule la correspondance de texte a été utilisée : l’index sémantique est encore en construction.",
     "Quoted phrases need Exact or Hybrid": "Les expressions entre guillemets nécessitent le mode Exacte ou Les deux.",
     "Some chats matched by title only: their messages are not indexed": "Certaines conversations ne correspondent que par le titre : leurs messages ne sont pas indexés.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Mots très fréquents : classés parmi les correspondances les plus récentes. Ajoutez un mot ou un filtre pour affiner la recherche.",
     "indexing": "Indexation pour la recherche…",
     "syncing": "Ajout des conversations…",
     "exporting": "Export en cours…",

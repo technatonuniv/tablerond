@@ -11,7 +11,7 @@ import json
 import time
 
 from .library_sources import SourceMessage, fingerprint
-from .library_store import Library, new_id
+from .library_store import Library, Spool, new_id, pack_text, unpack_text
 
 COLUMNS = ("seq", "native_id", "parent_id", "author", "role", "kind", "t", "t_precision", "text", "state",
            "superseded_by", "digest", "usage")
@@ -21,29 +21,58 @@ def message_digest(m: SourceMessage) -> str:
     return fingerprint(m.author, m.role, m.kind, m.text)
 
 
-def content_digest(messages: list[SourceMessage]) -> str:
+def _entry(m: SourceMessage) -> str:
+    message = message_digest(m)
+    return json.dumps([m.seq, m.native_id, message, bool(m.superseded)]), message
+
+
+def content_digest(messages) -> str:
     """Order-sensitive digest of a timeline; the portable version of a copy."""
+    if isinstance(messages, Prepared):
+        return messages.digest
     h = hashlib.sha256()
     for m in messages:
-        h.update(json.dumps([m.seq, m.native_id, message_digest(m), bool(m.superseded)]).encode())
+        h.update(_entry(m)[0].encode())
     return h.hexdigest()
 
 
+class Prepared:
+    """A timeline made ready for storage before the write: text packed, digests computed, rows kept in a
+    `Spool` (bounded memory when it has a folder). Built from a stream of messages, read once."""
+
+    def __init__(self, messages, spool: Spool | None = None):
+        self.spool = spool if spool is not None else Spool()
+        h = hashlib.sha256()
+        for m in messages:
+            entry, message = _entry(m)
+            h.update(entry.encode())
+            self.spool.add((m.seq, m.native_id, m.parent, m.author, m.role, m.kind, m.t, m.t_precision,
+                            pack_text(m.text), m.state, message, json.dumps(m.usage) if m.usage else None,
+                            "source" if m.superseded else None,
+                            tuple((a.name, a.media, a.size, a.source, a.digest, a.status) for a in m.attachments)),
+                           len(m.text) + 200)
+        self.digest = h.hexdigest()
+
+    def close(self) -> None:
+        self.spool.close()
+
+
+def prepare(messages, spool: Spool | None = None) -> Prepared:
+    return messages if isinstance(messages, Prepared) else Prepared(messages, spool)
+
+
 def store_messages(conn, conversation_id: str, messages) -> None:
-    for m in messages:
+    for row in prepare(messages).spool:
         mid = new_id()
         conn.execute("INSERT INTO messages(id, conversation_id, seq, native_id, parent_id, author, role, kind, t, "
-                     "t_precision, text, state, digest, usage) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                     (mid, conversation_id, m.seq, m.native_id, m.parent, m.author, m.role, m.kind, m.t,
-                      m.t_precision, m.text, m.state, message_digest(m), json.dumps(m.usage) if m.usage else None))
-        if m.superseded:
-            conn.execute("UPDATE messages SET superseded_by = 'source' WHERE id = ?", (mid,))
-        for a in m.attachments:
+                     "t_precision, text, state, digest, usage, superseded_by) "
+                     "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (mid, conversation_id, *row[:13]))
+        for name, media, size, source, digest, status in row[13]:
             # Descriptors only: bytes are copied when the owner includes files explicitly.
             conn.execute("INSERT INTO attachments(id, conversation_id, message_id, name, media, size, source, "
                          "digest, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                         (new_id(), conversation_id, mid, a.name, a.media, a.size, a.source, a.digest,
-                          a.status if a.status != "local" else "excluded"))
+                         (new_id(), conversation_id, mid, name, media, size, source, digest,
+                          status if status != "local" else "excluded"))
 
 
 def current(conn, conversation_id: str) -> tuple[int, str | None]:
@@ -52,15 +81,17 @@ def current(conn, conversation_id: str) -> tuple[int, str | None]:
     return (row[0], row[1]) if row else (0, None)
 
 
-def start(conn, conversation_id: str, messages: list[SourceMessage], origin: str) -> None:
-    """First retained version of a conversation."""
+def start(conn, conversation_id: str, messages, origin: str) -> None:
+    """First retained version of a conversation. `messages`: a list, or `Prepared` before the write."""
+    messages = prepare(messages)
     store_messages(conn, conversation_id, messages)
     conn.execute("INSERT INTO copy_revisions(conversation_id, revision, digest, origin, created) VALUES (?, 1, ?, ?, ?)",
                  (conversation_id, content_digest(messages), origin, time.time()))
 
 
-def add_revision(conn, conversation_id: str, messages: list[SourceMessage], origin: str) -> int | None:
+def add_revision(conn, conversation_id: str, messages, origin: str) -> int | None:
     """Make `messages` the current version, keeping the previous one. Returns the new revision or None."""
+    messages = prepare(messages)
     number, digest = current(conn, conversation_id)
     incoming = content_digest(messages)
     if digest == incoming:
@@ -116,5 +147,5 @@ def read_revision(lib: Library, conversation_id: str, revision: int) -> list[dic
                                 (conversation_id, revision)).fetchall()
             if not rows:
                 raise KeyError("no such revision")
-    return [{"seq": r[0], "id": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": r[6],
+    return [{"seq": r[0], "id": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": unpack_text(r[6]),
              "state": r[7], "superseded": bool(r[8])} for r in rows]

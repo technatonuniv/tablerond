@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "テキスト一致のみを使用しました：意味のインデックスを作成中です。",
     "Quoted phrases need Exact or Hybrid": "引用符で囲んだフレーズには、完全一致または両方が必要です。",
     "Some chats matched by title only: their messages are not indexed": "一部のチャットはタイトルのみで一致しました：メッセージはインデックスされていません。",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "非常によく使われる語です。最新の一致の中で順位付けしました。語やフィルターを追加して絞り込んでください。",
     "indexing": "検索用にインデックス作成中…",
     "syncing": "チャットを追加中…",
     "exporting": "エクスポート中…",

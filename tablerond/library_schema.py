@@ -520,6 +520,39 @@ MIGRATIONS: tuple[str, ...] = (
         state TEXT NOT NULL DEFAULT 'done' CHECK (state IN ('done', 'undone'))
     );
     """,
+    # 2: compact search data. A passage is a range of its stored message; only a passage without a stored
+    # message (a source indexed in place, a title) keeps its own text. The full-text tables become
+    # contentless and are rebuilt by library_search; fragments and vectors are derived and are rebuilt too.
+    """
+    DROP TRIGGER IF EXISTS fragments_words_ai;
+    DROP TRIGGER IF EXISTS fragments_words_ad;
+    DROP TRIGGER IF EXISTS fragments_grams_ai;
+    DROP TRIGGER IF EXISTS fragments_grams_ad;
+    DROP TABLE IF EXISTS fragments_words;
+    DROP TABLE IF EXISTS fragments_grams;
+    DELETE FROM vectors;
+    UPDATE vector_spaces SET state = 'building' WHERE state = 'published';
+    DROP TABLE fragments;
+    CREATE TABLE fragments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+        message TEXT,
+        seq INTEGER,
+        part INTEGER NOT NULL DEFAULT 0,
+        kind TEXT NOT NULL,
+        role TEXT,
+        author TEXT,
+        t REAL,
+        start INTEGER NOT NULL,
+        end INTEGER NOT NULL,
+        body TEXT,
+        digest BLOB NOT NULL
+    );
+    CREATE INDEX fragments_conversation ON fragments(conversation_id, seq, part);
+    CREATE INDEX fragments_digest ON fragments(digest);
+    DELETE FROM index_state;
+    DELETE FROM meta WHERE key IN ('search', 'search_orphans');
+    """,
 )
 
 SCHEMA_VERSION = len(MIGRATIONS)

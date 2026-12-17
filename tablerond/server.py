@@ -549,14 +549,29 @@ def serve(room: Room, port: int, host: str = "127.0.0.1", key: str | None = None
                 return self.send_json({"error": str(error)}, 404)
             self.reply(404, b"", "text/plain")
 
+        def refuse(self) -> None:
+            """Before refusing a POST without reading it: take a small unread body off the socket. Closing a
+            socket with unread data makes Windows reset the connection, and the client then loses the
+            refusal itself. A larger body is not read; the connection just closes."""
+            self.close_connection = True
+            lengths = self.headers.get_all("Content-Length", [])
+            if len(lengths) == 1 and re.fullmatch(r"[0-9]{1,5}", lengths[0]) and int(lengths[0]) <= 65536:
+                try:
+                    self.rfile.read(int(lengths[0]))
+                except (OSError, ValueError):
+                    pass
+
         def do_POST(self):
             if not self.own_request():
+                self.refuse()
                 return self.reply(403, b"", "text/plain")
             if not self.allowed():
+                self.refuse()
                 return self.send_json({"error": "locked"}, 403)
             route = urlparse(self.path).path
             handler = post_routes.get(route)
             if not handler:
+                self.refuse()
                 return self.send_json({"error": "unknown action"}, 404)
             try:
                 lengths = self.headers.get_all("Content-Length", [])

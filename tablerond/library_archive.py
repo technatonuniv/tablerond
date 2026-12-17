@@ -26,7 +26,7 @@ from .config import VERSION
 from .library_export import html_export
 from .library_schema import NODE_KINDS
 from .library_sources import SourceMessage
-from .library_store import Library, Priority, new_id
+from .library_store import Library, Priority, new_id, unpack_text
 
 FORMAT = "tablerond.chat-library"
 SCHEMA = 1
@@ -377,8 +377,8 @@ def _version(conn, local: str) -> str | None:
                        (local,)).fetchone()
     if row and row[0]:
         return row[0]
-    rows = conn.execute("SELECT seq, text, author, role FROM messages WHERE conversation_id = ? ORDER BY seq",
-                        (local,)).fetchall()
+    rows = [(r[0], unpack_text(r[1]), r[2], r[3]) for r in conn.execute(
+        "SELECT seq, text, author, role FROM messages WHERE conversation_id = ? ORDER BY seq", (local,))]
     return message_version(rows) if rows else None
 
 

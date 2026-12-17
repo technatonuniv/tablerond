@@ -37,8 +37,9 @@ def error_label() -> QWidget:
 
 def run_job(ctx: Context, parent, started: dict, done, slot: QVBoxLayout | None = None, fail=None) -> None:
     """Follow a library job with a progress bar and Stop in `slot` (or a small dialog)."""
-    progress = Progress(ctx, ctx.lt({"index": "indexing", "sync": "syncing", "export": "exporting"}.get(
-        started.get("kind", ""), "running")))
+    title = ctx.lt({"index": "indexing", "sync": "syncing", "export": "exporting", "scan": "previewSync"}.get(
+        started.get("kind", ""), "running"))
+    progress = Progress(ctx, title)
     holder = None
     if slot is not None:
         slot.addWidget(progress)
@@ -53,10 +54,20 @@ def run_job(ctx: Context, parent, started: dict, done, slot: QVBoxLayout | None 
             holder.close()
 
     def update(p):
-        progress.set(p.get("done", 0), p.get("total", 0), p.get("label") or None)
-    watch = JobWatch(ctx, started["job"], lambda r: (end(), done(r)), lambda e: (end(), (fail or ctx.error)(e)), update,
-                     owner=progress)
+        if p.get("unit") == "items":  # a count of chats or passages; without a total the bar is busy
+            count = f"{p.get('done', 0)}" + (f" / {p['total']}" if p.get("total") else "")
+            progress.set(p.get("done", 0), p.get("total", 0), " · ".join(x for x in (title, count, p.get("label")) if x))
+        else:
+            progress.set(p.get("done", 0), p.get("total", 0), p.get("label") or None)
+
+    def finished(r):
+        end()
+        if not (r or {}).get("cancelled") or "added" in (r or {}):  # a stopped scan has nothing to show
+            done(r)
+    watch = JobWatch(ctx, started["job"], finished, lambda e: (end(), (fail or ctx.error)(e)), update, owner=progress)
     progress.stopped.connect(watch.stop)
+    if holder:
+        holder.rejected.connect(watch.stop)  # closing the small dialog stops the job as Stop does
 
 
 # --- connect and sync -----------------------------------------------------------------------------------------------
@@ -156,7 +167,7 @@ def sync_preview(ctx: Context, parent, connection: str, refresh) -> None:
                                         lambda e: (dialog.ok_button.setEnabled(True), ctx.error(e))), owner=dialog)
         dialog.box.accepted.connect(apply)
         dialog.exec()
-    lib(ctx, "preview", {"connection": connection}, show)
+    lib(ctx, "preview", {"connection": connection, "job": True}, lambda started: run_job(ctx, parent, started, show))
 
 
 # --- move ---------------------------------------------------------------------------------------------------------

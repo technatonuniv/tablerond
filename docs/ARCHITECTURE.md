@@ -263,8 +263,11 @@ folder subtree use a recursive CTE, so nesting depth is unlimited.
 
 ### Search
 
-`fragments` holds each indexed passage: conversation, message, sequence, role, author, time, the character
-range in the original message, the original text and `norm` (NFKC + case folding). Segmentation follows
+`fragments` holds each indexed passage: conversation, message, sequence, role, author, time and the character
+range in the message. The text is stored once: a passage of a retained copy is read from its stored message
+(`tr_slice`), and only a passage without a stored message (a source indexed in place, a title) keeps its own
+`body`. The search key is the passage under NFKC and case folding (`tr_norm`), computed when indexing and
+when confirming a match, never stored. The fragment digest is 16 bytes of SHA-256 over that key. Segmentation follows
 paragraphs and keeps code fences whole; long blocks are split with a bounded overlap. `index_state` records
 the content revision each conversation was indexed at; search only returns fragments whose revision equals
 the current one (the source revision for a chat indexed in place, `copy` for a retained copy), so a changed
@@ -274,11 +277,42 @@ Chats without a current text index (a source read in place without the owner's o
 by the catalogue title only, marked `title`, and never by message text.
 
 The full-text tables are derived data outside the versioned migrations: `library_search.ensure` probes the
-SQLite build and creates `fragments_words` (unicode61, diacritics removed) and `fragments_grams` (trigram)
-as external-content FTS5 tables kept in step by triggers. A build without FTS5 drops the triggers and every
-query falls back to `instr` over `norm`; the next build with FTS5 recreates the triggers and rebuilds. Every
-query term must match: a word term as a whole word or a substring, other terms (paths, code, scripts
-without spaces, phrases) as trigram substrings, and terms shorter than three characters by a literal scan.
+SQLite build and creates contentless FTS5 tables, which hold the index only: `fragments_words` (unicode61,
+diacritics removed, with positions for phrases and bm25) and `fragments_grams` (trigrams without positions,
+`detail=none`, about a quarter of the size). A substring query asks the trigram table for fragments that
+contain all of its trigrams (at most 16, spread over the term) and confirms each candidate with `instr`
+over the normalized passage, so a candidate made of the right trigrams in the wrong order never matches.
+With SQLite 3.43 or later (`contentless_delete`) a removed fragment leaves the index through a trigger. An
+older build cannot delete from a contentless table: its entries stay as orphans that can never match,
+because fragment identities are `AUTOINCREMENT` and never reused, and `compact` rebuilds both tables after
+an index pass once orphans outnumber half of the live fragments. A build without FTS5 answers every query
+with the literal scan. Every query term must match: a word term as a whole word or a substring, other terms
+(paths, code, scripts without spaces, phrases) as confirmed trigram substrings, and terms shorter than three
+characters by a literal scan. A query of whole words scores a window of the newest 20,000 whole-word
+matches with bm25 and joins and filters only that window, growing it while filters reject too many; when
+the window was cut short the result says so and suggests narrowing, so a word found in most of the
+library costs a bounded amount instead of a score for every passage.
+The word rank (bm25) comes from one full-text pass materialized for the query and joined by row id; a
+per-row rank subquery would repeat the whole match for every hit and is quadratic for common words.
+
+Message text in a retained copy is stored as plain text below 512 bytes and as a zlib BLOB above it when that
+saves at least a tenth (`pack_text`, `unpack_text`; zlib is in every Python build). Opening a retained copy
+reads one page of messages from the catalogue (`copy_page`), never the whole transcript. The writer keeps
+the WAL to 64 MiB after a checkpoint (`journal_size_limit`), and every index pass ends with a truncating
+checkpoint on its own short connection, so a large import does not leave a large journal behind.
+
+Large transcripts are streamed. A connector yields messages as it reads them (the Codex decoder holds
+records only until the first dialog response decides which copy of a turn is authoritative). Before a
+write, `library_versions.Prepared` digests and packs a timeline into a `Spool`: up to 16 MiB in memory,
+then a temporary `marshal` file in `spool/` of the library folder, removed on close and on the next open
+after a crash. The write stays one transaction. Indexing reads a copy in pages of 256 messages
+(`library_sync.stream`) and spools its passages the same way. A conversation with more passages than one
+batch is replaced in background transactions of about a quarter of a second each (`INDEX_SLICE`), so the
+owner's own writes wait at most that long: its `index_state` is removed first and written last,
+so search leaves it out until the new index is complete and an interrupted pass starts over.
+
+Library jobs (`LibraryService._job`) each get their own `JobStop`: Stop sets it, closing the service
+sets every one, and readers that only pass `check(cancel)` per item still publish a count through it.
 
 Meaning comes from an optional `Embedder` (model, version, tokenizer, dimension, normalization). The
 configuration and segmentation rules name a vector space; vectors are cached by content digest within a
@@ -839,6 +873,11 @@ Claude's stream and Codex's session file; seats and roles, budget, context reset
 rename, delete, HTML export, tasks and `PLAN.md`, project files kept inside the project, Git changes and bad
 revisions, commits since the last run, a custom CLI with sessions; work mode off by default, work in a
 worktree outside the project, apply, keep, drop, delete, no-change and who may work. Git tests are skipped when git is missing.
+
+`python tools/bench_library.py <new-folder>` is the library performance run (§15 of the specification): it
+builds synthetic Tablerond projects, a deep folder tree and a large Codex transcript, drives the same
+handlers as the clients and prints timings, memory and sizes as JSON. Results are kept in
+[PERFORMANCE.md](PERFORMANCE.md).
 
 Security tests cover malformed histories, file and directory links, interrupted jobs, stale approvals,
 failed Git operations, binary patches, concurrent quota reservations, loopback authentication, draft

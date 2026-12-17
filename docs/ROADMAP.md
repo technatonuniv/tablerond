@@ -24,13 +24,10 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
 
 ## Next
 
-- 0.11.0, one release ([specification](CHAT_EXCHANGE.md)). Done: the library catalogue and writer, the
-  Tablerond, Codex, Claude Code, Gemini CLI, Gemini Apps and Antigravity connectors, projects and
-  organization, exact search with the optional meaning interface, the knowledge graph and context
-  selection, export, the portable archive and restore, copies and mirrors, Continue in Tablerond, Open in
-  and the Library tab, the pinned optional components (encryption, the desktop runtime, the local embedding
-  model) and the PySide6 desktop window with every page action. Left: the §15 performance runs, and the
-  desktop window's tests on macOS and Linux to mark the parity rows verified (`docs/PARITY.md`).
+- After 0.11.0 ([specification](CHAT_EXCHANGE.md), [performance](PERFORMANCE.md)): mark the parity rows
+  verified once the desktop window's tests pass on macOS and Linux (`docs/PARITY.md`); repeat the
+  performance run on macOS and Linux; store a very large transcript without holding the writer for
+  seconds, while keeping a copy from ever being half-written.
 - Extend project test and build profiles only where process, file, network and resource
   isolation can be enforced and termination verified on the target operating system.
 - Improve project file selection while typing and role changes in an ordinary chat.

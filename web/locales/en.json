@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Only text matching was used: the meaning index is still being built.",
     "Quoted phrases need Exact or Hybrid": "Quoted phrases need Exact or Both.",
     "Some chats matched by title only: their messages are not indexed": "Some chats matched by title only: their messages are not indexed.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.",
     "indexing": "Indexing for search…",
     "syncing": "Adding chats…",
     "exporting": "Exporting…",

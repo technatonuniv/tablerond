@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Alleen tekstovereenkomst is gebruikt: de betekenisindex wordt nog opgebouwd.",
     "Quoted phrases need Exact or Hybrid": "Zinnen tussen aanhalingstekens vereisen Exact of Beide.",
     "Some chats matched by title only: their messages are not indexed": "Sommige chats kwamen alleen overeen op titel: hun berichten zijn niet geïndexeerd.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Zeer veelvoorkomende woorden: gerangschikt binnen de nieuwste treffers. Voeg een woord of filter toe om de zoekopdracht te verfijnen.",
     "indexing": "Indexeren voor zoeken…",
     "syncing": "Chats toevoegen…",
     "exporting": "Exporteren…",

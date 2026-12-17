@@ -19,6 +19,7 @@ import time
 from . import (config, library_archive, library_continue, library_crypto, library_exchange, library_export,
                library_graph, library_open, library_organize, library_projects, library_search, library_sync,
                library_tree, library_versions, packages, semantic)
+from .library_sources import Cancelled
 from .library_store import Library, Priority
 
 TOKEN_TTL = 3600
@@ -49,6 +50,25 @@ def _folder(value) -> Path:
     return path
 
 
+class JobStop(threading.Event):
+    """A job's Stop, and its progress for readers that only pass a checkpoint per item (`check`): each item
+    counts, and the count is published at most five times a second."""
+
+    def __init__(self, progress):
+        super().__init__()
+        self.progress, self.count, self.shown = progress, 0, 0.0
+        self.explicit = False  # set once the job reports its own progress (chats of a sync): that one wins
+
+    def tick(self) -> None:
+        self.count += 1
+        if self.explicit:
+            return
+        now = time.monotonic()
+        if now - self.shown > 0.2:
+            self.shown = now
+            self.progress(self.count, 0, "", "items")
+
+
 class LibraryService:
     def __init__(self, room):
         self.room = room
@@ -74,6 +94,9 @@ class LibraryService:
 
     def close(self) -> None:
         self.cancel.set()
+        with self.lock:
+            for stop in self._job_cancel.values():
+                stop.set()  # every running job stops at its next checkpoint
         with self.lock:
             if self._lib is not None:
                 self._lib.close()
@@ -106,7 +129,7 @@ class LibraryService:
                 self._embedder = semantic.load(packages.model_dir())
             return self._embedder
 
-    def _index_all(self, limit: int = 100000) -> dict:
+    def _index_all(self, limit: int = 100000, progress=None, cancel=None) -> dict:
         """Text index for everything pending, then vectors when the model is installed. Repeats while a
         sync asked for another pass during this one."""
         readers = self.readers()
@@ -116,22 +139,28 @@ class LibraryService:
                 self._reindex = False
             while report["indexed"] < limit:
                 done = library_search.index_pending(
-                    self.lib, lambda cid: library_sync.timeline(self.lib, cid, readers, self.cancel), self.cancel, 200)
+                    self.lib, lambda cid: library_sync.stream(self.lib, cid, readers, cancel), cancel, 200)
                 report["indexed"] += done
+                if progress:
+                    progress(report["indexed"], 0, "", "items")
                 if not done:
                     break
             if self.embedder is not None:
-                report["embedded"] += library_search.embed_pending(self.lib, self.embedder, self.cancel,
+                report["embedded"] += library_search.embed_pending(self.lib, self.embedder, cancel,
                                                                    limit=limit).get("encoded", 0)
             with self.lock:
                 if not self._reindex:
-                    return report
+                    break
+        library_search.compact(self.lib)
+        # Give the space of a large pass back: the WAL returns to its size limit once nothing reads it.
+        self.lib.checkpoint()
+        return report
 
     def _schedule_index(self) -> None:
         """Called after a change that adds searchable text: start indexing, or ask the running job for one
         more pass. Indexing never needs a separate click."""
         try:
-            self._job("index", self._index_all)
+            self._job("index", lambda progress, cancel: self._index_all(progress=progress, cancel=cancel), steps=True)
         except ValueError:
             with self.lock:
                 self._reindex = True
@@ -144,16 +173,27 @@ class LibraryService:
                 raise ValueError("libraryBusy")
             job = secrets.token_hex(8)
             self.jobs[job] = {"kind": kind, "state": "running", "started": time.time(), "report": None}
-            stop = self._job_cancel[job] = threading.Event()
 
-        def progress(done, total, label=""):
+        def publish(done, total, label="", unit="bytes"):
             with self.lock:
-                self.jobs[job]["progress"] = {"done": done, "total": total, "label": str(label)[:200]}
+                self.jobs[job]["progress"] = {"done": done, "total": total, "label": str(label)[:200], "unit": unit}
+
+        def progress(done, total, label="", unit="bytes"):
+            stop.explicit = True
+            publish(done, total, label, unit)
+
+        stop = JobStop(publish)
+        with self.lock:
+            self._job_cancel[job] = stop
+            if self.cancel.is_set():
+                stop.set()
 
         def run():
             try:
                 report = work(progress, stop) if steps else work()
                 state = "done"
+            except Cancelled:  # the owner pressed Stop: nothing failed, the library stays as it was
+                report, state = {"cancelled": True}, "done"
             except Exception as exc:  # reported to the page; the library itself stays consistent
                 report, state = {"error": str(exc)[:300]}, "failed"
             with self.lock:
@@ -282,11 +322,19 @@ class LibraryService:
         self.adapters.pop(d["connection"], None)
 
     def preview(self, d):
-        _take(d, "connection")
-        plan = library_sync.preview(self.lib, d["connection"], self.adapter(d["connection"]), self.cancel)
-        token = self._keep("plan", plan)
-        return {"token": token, "counts": plan.counts, "projects": plan.projects, "items": plan.items[:500],
-                "problems": plan.discovery.problems[:100], "complete": plan.discovery.complete}
+        """The plan of a sync. With `job`, the scan runs as a job with progress and Stop, and its report is the
+        plan: a large source takes a while to read."""
+        _take(d, "connection", "job")
+        adapter = self.adapter(d["connection"])
+
+        def scan(cancel):
+            plan = library_sync.preview(self.lib, d["connection"], adapter, cancel)
+            token = self._keep("plan", plan)
+            return {"token": token, "counts": plan.counts, "projects": plan.projects, "items": plan.items[:500],
+                    "problems": plan.discovery.problems[:100], "complete": plan.discovery.complete}
+        if d.get("job"):
+            return {"job": self._job("scan", lambda progress, cancel: scan(cancel), steps=True)}
+        return scan(self.cancel)
 
     def apply(self, d):
         _take(d, "token projects")
@@ -294,11 +342,11 @@ class LibraryService:
         chosen = "all" if d["projects"] == "all" else _ids(d["projects"])
         adapter = self.adapter(plan.connection_id)
         return {"job": self._job("sync", self._then_index(
-            lambda: library_sync.apply(self.lib, plan, adapter, chosen, self.cancel)))}
+            lambda progress, cancel: library_sync.apply(self.lib, plan, adapter, chosen, cancel, progress)), steps=True)}
 
     def _then_index(self, work):
-        def run():
-            report = work()
+        def run(progress, cancel):
+            report = work(progress, cancel)
             self._schedule_index()
             return report
         return run
@@ -307,7 +355,8 @@ class LibraryService:
         _take(d, "connection")
         adapter = self.adapter(d["connection"])
         return {"job": self._job("sync", self._then_index(
-            lambda: library_sync.refresh(self.lib, d["connection"], adapter, self.cancel)))}
+            lambda progress, cancel: library_sync.refresh(self.lib, d["connection"], adapter, cancel, progress)),
+            steps=True)}
 
     def text_index(self, d):
         """The owner's reversible choice to keep a local text index of a source read in place."""
@@ -320,7 +369,8 @@ class LibraryService:
         _take(d, "", "limit")
         limit = max(1, min(100000, int(d.get("limit") or 100000)))
         try:
-            return {"job": self._job("index", lambda: self._index_all(limit))}
+            return {"job": self._job("index", lambda progress, cancel: self._index_all(limit, progress, cancel),
+                                     steps=True)}
         except ValueError:
             # Already indexing (sync starts it by itself): ask that job for one more pass and follow it.
             with self.lock:
@@ -360,22 +410,29 @@ class LibraryService:
     def chat(self, q):
         cid = q.get("id", "")
         info = library_tree.details(self.lib, cid)
+        offset = max(0, int(q.get("offset", 0) or 0))
+        focus = q.get("message")
+        page = None
         try:
             if q.get("revision"):
                 messages = library_versions.read_revision(self.lib, cid, int(q["revision"]))
             else:
-                messages = library_sync.timeline(self.lib, cid, self.readers(), self.cancel)
+                page = library_sync.copy_page(self.lib, cid, offset, 200, focus)
+                messages = page[0] if page else library_sync.timeline(self.lib, cid, self.readers(), self.cancel)
             problem = None
         except (LookupError, PermissionError, OSError, ValueError) as exc:
             messages, problem = [], str(exc)
-        offset = max(0, int(q.get("offset", 0) or 0))
-        focus = q.get("message")
-        if focus:
-            # Open at a search hit: the page holding it, with some messages of context before it.
-            at = next((i for i, m in enumerate(messages) if m.get("id") == focus), None)
-            if at is not None:
-                offset = max(0, at - 20)
-        return {"details": info, "messages": messages[offset:offset + 200], "total": len(messages), "offset": offset,
+        if page:
+            messages, total, offset = page
+        else:
+            if focus:
+                # Open at a search hit: the page holding it, with some messages of context before it.
+                at = next((i for i, m in enumerate(messages) if m.get("id") == focus), None)
+                if at is not None:
+                    offset = max(0, at - 20)
+            total = len(messages)
+            messages = messages[offset:offset + 200]
+        return {"details": info, "messages": messages, "total": total, "offset": offset,
                 "problem": problem, "revisions": library_versions.revisions(self.lib, cid),
                 "path": library_tree.locate(self.lib, q.get("view", "project"), cid)}
 

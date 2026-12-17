@@ -334,21 +334,49 @@ def decode(path: Path, cancel: threading.Event | None = None) -> Iterator[Source
     Newer rollouts carry each turn twice: as `response_item` and as an `event_msg` summary. When response
     items with user or assistant messages exist they are authoritative and the event copies are ignored;
     older rollouts that only have events are decoded from them. Equal text is never merged across turns.
+
+    Every response item is always part of the result; event copies only when no dialog response exists.
+    So until the first dialog response both are held in order, and from then on responses stream out as
+    they are read: a 350 MiB rollout is decoded without being held in memory.
     """
-    responses: list[SourceMessage] = []
-    events: list[SourceMessage] = []
+    held: list[tuple[str, SourceMessage]] = []
+    out: list[SourceMessage] = []  # ready to yield, drained after every record
     calls: dict[str, str] = {}
     model = None
     seq = 0
+    order = 0
     gaps = 0
+    dialog = False
+    responses, events = "response", "event"
+
+    def emit(message):
+        nonlocal order
+        out.append(dataclasses.replace(message, seq=order))
+        order += 1
 
     def add(target, **fields):
-        nonlocal seq
-        target.append(SourceMessage(seq=seq, **fields))
+        nonlocal seq, dialog
+        message = SourceMessage(seq=seq, **fields)
         seq += 1
+        if dialog:
+            if target is responses:
+                emit(message)
+            return
+        if target is responses and message.role in ("user", "assistant") and message.kind == "message":
+            dialog = True  # responses are authoritative: drop held events, release held responses in order
+            for kind, kept in held:
+                if kind is responses:
+                    emit(kept)
+            held.clear()
+            emit(message)
+            return
+        held.append((target, message))
 
     for index, record in enumerate(lf.records(path)):
         check(cancel)
+        if out:
+            yield from out
+            out.clear()
         if record.get("__invalid__") or record.get("__oversized__"):
             gaps += 1
             continue
@@ -393,11 +421,9 @@ def decode(path: Path, cancel: threading.Event | None = None) -> Iterator[Source
                 role = "user" if item_type == "user_message" else "assistant"
                 add(events, native_id=f"event-{index}", text=text, role=role, t=t,
                     author="owner" if role == "user" else f"codex:{model or ''}")
-    has_dialog = any(m.role in ("user", "assistant") and m.kind == "message" for m in responses)
-    chosen = responses if has_dialog else events + [m for m in responses if m.kind != "message"]
-    chosen.sort(key=lambda m: m.seq)
-    for order, message in enumerate(chosen):
-        yield dataclasses.replace(message, seq=order)
+    for _, message in held:  # no dialog response: events and the other responses, in source order
+        emit(message)
+    yield from out
     if gaps:
-        yield SourceMessage(f"gap-{gaps}", len(chosen), f"{gaps} unreadable records were skipped", author="system",
+        yield SourceMessage(f"gap-{gaps}", order, f"{gaps} unreadable records were skipped", author="system",
                             role="system", kind="gap", state="unknown")

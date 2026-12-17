@@ -145,6 +145,126 @@ class Search(Base):
             self.assertTrue(any("FTS5" in note for note in found["notes"]))
             self.assertFalse(search.status(lib)["fts5"])
 
+    def test_text_is_stored_once_and_long_messages_are_packed(self):
+        long = ("The parser keeps every record in order. " * 60) + "NEEDLE-LONG-7 at the end."
+        src = Messages("codex", "c3", [], [SourceChat("code-9", None, "Packed", revision="1")])
+        src.read = lambda chat, cancel=None: iter([SourceMessage("q", 0, long, author="owner", role="user")])
+        cid = library_sync.connect(self.lib, src, "Packed", retention="snapshot")
+        library_sync.apply(self.lib, library_sync.preview(self.lib, cid, src), src, "all")
+        self.index()
+        with self.lib.read() as conn:
+            kind, size = conn.execute("SELECT typeof(text), length(text) FROM messages WHERE text IS NOT NULL "
+                                      "ORDER BY length(CAST(text AS BLOB)) DESC LIMIT 1").fetchone()
+            bodies = conn.execute("SELECT count(*) FROM fragments WHERE body IS NOT NULL AND kind != 'title'"
+                                  ).fetchone()[0]
+        self.assertEqual(kind, "blob")              # packed: far smaller than the text
+        self.assertLess(size, len(long) // 5)
+        self.assertEqual(bodies, 0)                 # every passage of a copy points into its message
+        found = self.titles("needle-long-7")[1]["results"]
+        self.assertEqual([r["title"] for r in found], ["Packed"])
+        self.assertIn("NEEDLE-LONG-7", found[0]["excerpt"])
+        chat = found[0]["conversation"]
+        self.assertEqual(library_sync.timeline(self.lib, chat, {})[0]["text"], long)
+        page, total, offset = library_sync.copy_page(self.lib, chat, 0, 10, focus="q")
+        self.assertEqual((page[0]["text"], total, offset), (long, 1, 0))
+        weather = self.titles("rain")[1]["results"][0]["conversation"]
+        page, total, offset = library_sync.copy_page(self.lib, weather, 1, 1)
+        self.assertEqual(([m["id"] for m in page], total, offset), (["a"], 3, 1))
+
+    def test_a_large_transcript_is_stored_and_indexed_through_a_spilled_spool(self):
+        # A spool of 1 KiB spills at once: the same rows must come back from the file, in order, and the file
+        # must be gone afterwards, also when the library is opened after a crash left one behind.
+        from tablerond import library_store
+        messages = [SourceMessage(f"m{i}", i, f"Spooled line {i} NEEDLE-SP-{i} " + "filler words " * 40,
+                                  author="owner" if i % 2 == 0 else "codex:gpt-test",
+                                  role="user" if i % 2 == 0 else "assistant") for i in range(60)]
+        src = Messages("codex", "c4", [], [SourceChat("code-8", None, "Spooled", revision="1")])
+        src.read = lambda chat, cancel=None: iter(messages)
+        spools = []
+
+        def small():
+            spool = library_store.Spool(lambda: library_store.safeio.directory(
+                self.lib.folder / "spool", root=self.lib.folder, create=True), memory=1024)
+            spools.append(spool)
+            return spool
+        with mock.patch.object(self.lib, "spool", small), mock.patch.object(library_sync, "STREAM_PAGE", 7), \
+                mock.patch.object(search, "FTS_BATCH", 16), mock.patch.object(search, "INDEX_SLICE", 0):  # in slices
+            cid = library_sync.connect(self.lib, src, "Spooled", retention="snapshot")
+            library_sync.apply(self.lib, library_sync.preview(self.lib, cid, src), src, "all")
+            self.index()
+        self.assertTrue(spools and all(s.path is None for s in spools))
+        self.assertTrue(any(s.count >= 60 for s in spools))
+        self.assertEqual(list((self.lib.folder / "spool").glob("*.spool")), [])
+        found = self.titles("needle-sp-41")[1]["results"]
+        self.assertEqual([r["title"] for r in found], ["Spooled"])
+        chat = found[0]["conversation"]
+        self.assertEqual([m["text"] for m in library_sync.timeline(self.lib, chat, {})], [m.text for m in messages])
+        with self.lib.read() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM fragments WHERE conversation_id = ? AND body IS NOT "
+                                          "NULL AND kind != 'title'", (chat,)).fetchone()[0], 0)
+        with self.lib.read() as conn:
+            if search.ensure(self.lib)["delete"]:  # bulk replacement must not rewrite segments per batch
+                self.assertEqual(conn.execute("SELECT v FROM fragments_words_config WHERE k = 'deletemerge'"
+                                              ).fetchone(), (0,))
+        (self.lib.folder / "spool" / "left.spool").write_bytes(b"x")
+        self.lib.close()
+        self.lib = self.open()
+        self.assertFalse((self.lib.folder / "spool" / "left.spool").exists())
+
+    def test_substring_candidates_are_confirmed_on_the_passage(self):
+        self.assertEqual(self.titles("xer.py")[0], ["Chat code"])
+        # Every trigram of "there " occurs in the code chat ("the bug", "where "), but the string does not:
+        # the trigram index offers it as a candidate and the passage itself rejects it.
+        self.assertEqual(self.titles('"there "', mode="exact")[0], [])
+        self.assertEqual(self.titles('"parser/lexer"')[0], ["Chat code"])
+
+    def test_ranked_word_window_matches_the_full_query(self):
+        fts = search.ensure(self.lib)
+        q = search.parse("tool output")
+        with self.lib.read() as conn:
+            where, args = search._filters({})
+            fast, methods = search._text_hits(conn, q, where, args, fts, 3)
+            with mock.patch.object(search, "_word_hits", return_value=(None, False)):
+                full, _ = search._text_hits(conn, q, where, args, fts, 3)
+            self.assertEqual(methods, ["words"])
+            self.assertEqual(fast, full)
+            # A filter that leaves fewer passages than asked: the window grows, then the full query decides.
+            where, args = search._filters({"tool": False})
+            self.assertEqual(search._word_hits(conn, ["output"], where, args, 3, False), (None, False))
+            # A window smaller than the matches: newest first, and the search says it was cut short.
+            with mock.patch.object(search, "WINDOW", 2):
+                where, args = search._filters({})
+                ids, cut = search._word_hits(conn, ["output"], where, args, 2, False)
+                self.assertTrue(cut)
+                self.assertEqual(len(ids), 2)
+        with mock.patch.object(search, "WINDOW", 1), mock.patch.object(search, "MAX_RESULTS", 1):
+            self.assertIn(search.COMMON, search.search(self.lib, "output", mode="exact")["notes"])
+
+    def test_old_sqlite_without_contentless_delete(self):
+        real = search._probe
+        with mock.patch.object(search, "_probe", lambda conn, options="": "contentless_delete" not in options
+                               and real(conn, options)):
+            lib = self.open(folder=self.root / "old")
+            src = Messages("codex", "c4", [], [SourceChat("weather-1", None, "Old", revision="1")])
+            cid = library_sync.connect(lib, src, "Codex", retention="snapshot")
+            library_sync.apply(lib, library_sync.preview(lib, cid, src), src, "all")
+            search.index_pending(lib, lambda c: library_sync.timeline(lib, c, {}))
+            self.assertFalse(search.status(lib)["delete"])
+            chat = search.search(lib, "rain")["results"][0]["conversation"]
+            with lib.read() as conn:
+                revision = search._current_revision(conn, chat)
+            for n in range(3):  # each reindex leaves orphans behind in the index; they never match
+                search.index_conversation(lib, chat, [{"id": "x", "seq": 0, "role": "user", "author": "owner",
+                                                       "text": f"version {n} snowfall"}], revision)
+            self.assertEqual(search.search(lib, "rain")["results"], [])
+            self.assertEqual(len(search.search(lib, "snowfall")["results"]), 1)
+            with mock.patch.object(search, "max", lambda *a: 0, create=True):
+                self.assertTrue(search.compact(lib))
+            with lib.read() as conn:
+                self.assertEqual(conn.execute("SELECT count(*) FROM fragments_words_docsize").fetchone()[0],
+                                 conn.execute("SELECT count(*) FROM fragments").fetchone()[0])
+            self.assertEqual(len(search.search(lib, "snowfall")["results"]), 1)
+
     def test_segments_and_duplicates(self):
         text = "intro\n\n```\ncode line\n\nstill code\n```\n\n" + "word " * 600
         ranges = search.segments(text, limit=400, overlap=50)

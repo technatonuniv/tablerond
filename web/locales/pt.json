@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Foi usada apenas a correspondência de texto: o índice de significado ainda está a ser criado.",
     "Quoted phrases need Exact or Hybrid": "As frases entre aspas requerem Exata ou Ambas.",
     "Some chats matched by title only: their messages are not indexed": "Algumas conversas foram encontradas apenas pelo título: as respetivas mensagens não estão indexadas.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Palavras muito comuns: classificadas entre as correspondências mais recentes. Adicione uma palavra ou um filtro para refinar a pesquisa.",
     "indexing": "A indexar para a pesquisa…",
     "syncing": "A adicionar conversas…",
     "exporting": "A exportar…",

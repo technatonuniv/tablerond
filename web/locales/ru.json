@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Использован только поиск по тексту: индекс по смыслу ещё строится.",
     "Quoted phrases need Exact or Hybrid": "Фразы в кавычках ищутся в режимах «Точно» и «Оба».",
     "Some chats matched by title only: their messages are not indexed": "Некоторые чаты найдены только по названию: их сообщения не проиндексированы.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Очень частые слова: ранжированы среди самых новых совпадений. Добавьте слово или фильтр, чтобы сузить поиск.",
     "indexing": "Индексация для поиска…",
     "syncing": "Добавление чатов…",
     "exporting": "Экспорт…",

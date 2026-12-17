@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "נעשה שימוש בהתאמת טקסט בלבד: אינדקס המשמעות עדיין נבנה.",
     "Quoted phrases need Exact or Hybrid": "ביטויים במירכאות דורשים חיפוש מדויק או שניהם.",
     "Some chats matched by title only: their messages are not indexed": "חלק מהשיחות נמצאו לפי כותרת בלבד: הודעותיהן אינן באינדקס.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "מילים נפוצות מאוד: דורגו מבין ההתאמות החדשות ביותר. הוסיפו מילה או מסנן כדי לצמצם את החיפוש.",
     "indexing": "יוצר אינדקס לחיפוש…",
     "syncing": "מוסיף שיחות…",
     "exporting": "מייצא…",

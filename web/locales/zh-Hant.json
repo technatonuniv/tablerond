@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "僅使用文字比對：語意索引仍在建立中。",
     "Quoted phrases need Exact or Hybrid": "引號內的片語需使用「精確」或「兩者」。",
     "Some chats matched by title only: their messages are not indexed": "部分聊天僅依標題符合：其訊息未建立索引。",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "非常常見的詞：已在最新的符合結果中排序。新增一個詞或篩選條件以縮小搜尋範圍。",
     "indexing": "正在建立搜尋索引…",
     "syncing": "正在加入聊天…",
     "exporting": "正在匯出…",

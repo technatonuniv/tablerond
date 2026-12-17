@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Використано лише текстовий збіг: індекс за змістом ще створюється.",
     "Quoted phrases need Exact or Hybrid": "Фрази в лапках потребують режиму «Точно» або «Обидва».",
     "Some chats matched by title only: their messages are not indexed": "Деякі чати знайдено лише за назвою: їхні повідомлення не індексуються.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Дуже поширені слова: ранжовано серед найновіших збігів. Додайте слово або фільтр, щоб звузити пошук.",
     "indexing": "Індексування для пошуку…",
     "syncing": "Додавання чатів…",
     "exporting": "Експорт…",

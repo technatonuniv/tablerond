@@ -14,10 +14,11 @@ from dataclasses import dataclass, field
 import json
 import threading
 import time
+from collections.abc import Iterator
 
 from . import library_blobs, library_organize, library_projects, library_schema, library_versions
 from .library_sources import Adapter, Cancelled, Discovery, SourceChat, check, fingerprint
-from .library_store import Library, Priority, new_id
+from .library_store import Library, Priority, new_id, unpack_text
 
 RETENTION = ("index", "snapshot", "mirror")
 STORAGE = {"index": "index", "snapshot": "copy", "mirror": "mirror"}
@@ -161,7 +162,7 @@ def preview(lib: Library, connection_id: str, adapter: Adapter, cancel: threadin
 # -- apply -----------------------------------------------------------------------------------------
 
 def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
-          cancel: threading.Event | None = None) -> dict:
+          cancel: threading.Event | None = None, progress=None) -> dict:
     """Commit the confirmed plan for the chosen projects (native IDs, or "all" to subscribe to future ones)."""
     info = _connection(lib, plan.connection_id)
     if info["state"] == "disconnected":
@@ -194,10 +195,11 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
                 lib.write(lambda conn, p=project, r=roots: _upsert_project(conn, cid, info, p, r, created), key=key)
         if created:
             library_projects.suggest(lib, created)
-        for chat in plan.discovery.chats:
-            if (chat.project or "") not in chosen:
-                continue
+        todo = [c for c in plan.discovery.chats if (c.project or "") in chosen]
+        for position, chat in enumerate(todo):
             check(cancel)
+            if progress:
+                progress(position, len(todo), chat.title or chat.native_id, "items")
             action = actions.get((chat.scope, chat.native_id))
             if action in ("skipped", "unchanged"):
                 report[action] += 1
@@ -207,8 +209,13 @@ def apply(lib: Library, plan: Plan, adapter: Adapter, projects: list[str] | str,
                 if chat.availability == "readable" and (
                         (action == "add" and info["retention"] != "index") or
                         (action == "update" and _retention(lib, cid, info, chat) == "mirror")):
-                    messages = list(adapter.read(chat, cancel))  # outside the write transaction
-                lib.write(lambda conn, c=chat, m=messages: _upsert_chat(conn, cid, info, c, m), key=key)
+                    # Read, digest and pack outside the write transaction, in bounded memory.
+                    messages = library_versions.Prepared(adapter.read(chat, cancel), lib.spool())
+                try:
+                    lib.write(lambda conn, c=chat, m=messages: _upsert_chat(conn, cid, info, c, m), key=key)
+                finally:
+                    if messages is not None:
+                        messages.close()
                 report["added" if action == "add" else "updated"] += 1
             except Cancelled:
                 raise
@@ -376,13 +383,14 @@ def _mark_missing(conn, cid, missing):
                      "WHERE id = ? AND retention = 'index'", (row[0],))
 
 
-def refresh(lib: Library, connection_id: str, adapter: Adapter, cancel: threading.Event | None = None) -> dict:
+def refresh(lib: Library, connection_id: str, adapter: Adapter, cancel: threading.Event | None = None,
+            progress=None) -> dict:
     """Preview and apply with the stored selection. New projects join only under subscribe-all."""
     plan = preview(lib, connection_id, adapter, cancel)
     options = _connection(lib, connection_id)["options"]
     chosen = "all" if options.get("subscribe_all") else [
         p["native_id"] for p in plan.projects if p["native_id"] in set(options.get("projects") or [])]
-    return apply(lib, plan, adapter, chosen, cancel)
+    return apply(lib, plan, adapter, chosen, cancel, progress)
 
 
 # -- owner actions -----------------------------------------------------------------------------------
@@ -404,19 +412,66 @@ def hide(lib: Library, conversation_id: str) -> None:
 
 def timeline(lib: Library, conversation_id: str, adapters: dict[str, Adapter],
              cancel: threading.Event | None = None) -> list[dict]:
-    """Messages of one conversation: from the retained copy, or streamed from a connected source."""
+    """Messages of one conversation: from the retained copy, or read from a connected source."""
+    return list(stream(lib, conversation_id, adapters, cancel))
+
+
+STREAM_PAGE = 256
+
+
+def stream(lib: Library, conversation_id: str, adapters: dict[str, Adapter],
+           cancel: threading.Event | None = None) -> Iterator[dict]:
+    """The same messages one at a time, for work that must not hold a whole transcript in memory (indexing).
+    A copy is read in pages by sequence, each in its own short read, so the caller may read and write the
+    library in between; a revision arriving meanwhile is caught by the caller's revision check."""
+    with lib.read() as conn:
+        row = conn.execute("SELECT retention FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    if not row:
+        raise KeyError("unknown conversation")
+    if row[0] != "index":
+        after = -1
+        while True:
+            check(cancel)
+            with lib.read() as conn:
+                rows = conn.execute("SELECT native_id, seq, author, role, kind, t, text, state, superseded_by "
+                                    "FROM messages WHERE conversation_id = ? AND seq > ? ORDER BY seq LIMIT ?",
+                                    (conversation_id, after, STREAM_PAGE)).fetchall()
+            for r in rows:
+                yield {"id": r[0], "seq": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5],
+                       "text": unpack_text(r[6]), "state": r[7], "superseded": bool(r[8]), "origin": "copy"}
+            if len(rows) < STREAM_PAGE:
+                return
+            after = rows[-1][1]
+    adapter, chat, _ = _source(lib, conversation_id, adapters)
+    for m in adapter.read(chat, cancel):
+        yield {"id": m.native_id, "seq": m.seq, "author": m.author, "role": m.role, "kind": m.kind, "t": m.t,
+               "text": m.text, "state": m.state, "superseded": m.superseded, "origin": "source"}
+
+
+def copy_page(lib: Library, conversation_id: str, offset: int, limit: int,
+              focus: str | None = None) -> tuple[list[dict], int, int] | None:
+    """One page of a retained copy, straight from the catalogue: a 350 MiB transcript opens without being
+    read whole. `focus` (a message ID) opens the page holding it with some context before it. None for a
+    chat read from its source, which is streamed instead."""
     with lib.read() as conn:
         row = conn.execute("SELECT retention FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
         if not row:
             raise KeyError("unknown conversation")
-        if row[0] != "index":
-            rows = conn.execute("SELECT native_id, seq, author, role, kind, t, text, state, superseded_by "
-                                "FROM messages WHERE conversation_id = ? ORDER BY seq", (conversation_id,))
-            return [{"id": r[0], "seq": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": r[6],
-                     "state": r[7], "superseded": bool(r[8]), "origin": "copy"} for r in rows]
-    return [{"id": m.native_id, "seq": m.seq, "author": m.author, "role": m.role, "kind": m.kind, "t": m.t,
-             "text": m.text, "state": m.state, "superseded": m.superseded, "origin": "source"}
-            for m in _source_read(lib, conversation_id, adapters, cancel)[1]]
+        if row[0] == "index":
+            return None
+        total = conn.execute("SELECT count(*) FROM messages WHERE conversation_id = ?", (conversation_id,)).fetchone()[0]
+        if focus:
+            at = conn.execute("SELECT seq FROM messages WHERE conversation_id = ? AND native_id = ?",
+                              (conversation_id, focus)).fetchone()
+            if at:
+                offset = max(0, conn.execute("SELECT count(*) FROM messages WHERE conversation_id = ? AND seq < ?",
+                                             (conversation_id, at[0])).fetchone()[0] - 20)
+        offset = max(0, min(offset, max(0, total - 1)))
+        rows = conn.execute("SELECT native_id, seq, author, role, kind, t, text, state, superseded_by FROM messages "
+                            "WHERE conversation_id = ? ORDER BY seq LIMIT ? OFFSET ?",
+                            (conversation_id, limit, offset)).fetchall()
+    return ([{"id": r[0], "seq": r[1], "author": r[2], "role": r[3], "kind": r[4], "t": r[5], "text": unpack_text(r[6]),
+              "state": r[7], "superseded": bool(r[8]), "origin": "copy"} for r in rows], total, offset)
 
 
 def _source(lib: Library, conversation_id: str, adapters: dict[str, Adapter]) -> tuple[Adapter, SourceChat, str]:
@@ -436,8 +491,9 @@ def _source(lib: Library, conversation_id: str, adapters: dict[str, Adapter]) ->
 
 
 def _source_read(lib, conversation_id, adapters, cancel=None):
+    """The source timeline, prepared for storage in bounded memory; the caller closes it."""
     adapter, chat, connector = _source(lib, conversation_id, adapters)
-    return connector, list(adapter.read(chat, cancel))
+    return connector, library_versions.Prepared(adapter.read(chat, cancel), lib.spool())
 
 
 # -- retained copies ---------------------------------------------------------------------------------
@@ -471,7 +527,11 @@ def keep_copy(lib: Library, conversation_id: str, adapters: dict[str, Adapter], 
         conn.execute("UPDATE conversations SET retention = ?, availability = 'readable', revision = revision + 1 "
                      "WHERE id = ?", (mode, conversation_id))
         return revision
-    revision = lib.write(op, priority=Priority.HIGH, key=f"conversation:{conversation_id}")
+    try:
+        revision = lib.write(op, priority=Priority.HIGH, key=f"conversation:{conversation_id}")
+    finally:
+        if messages is not None:
+            messages.close()
     return {"retention": mode, "new_revision": revision}
 
 

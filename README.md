@@ -163,6 +163,7 @@ your selected CLI during a check.
 Open the **Library** tab to keep chats from Tablerond, Codex, Claude Code, Gemini CLI,
 Gemini Apps (a Takeout export) and Antigravity in one place. Tablerond only reads the sources.
 **Connect a source** shows a preview first. Nothing is added until you select projects and confirm.
+Reading a large source, adding chats and indexing show their progress with **Stop**.
 
 For each source choose how it is kept. **Index only** stores a pointer and reads the chat when you open it.
 **Copy** keeps a snapshot that stays readable after the source is gone. **Mirror** follows the source and
@@ -171,7 +172,8 @@ and Trash change only the library, never the source. The catalogue lives in `dat
 
 Search finds exact phrases and words and opens the chat at the matching message. Chats of a source read
 in place are found by title; their messages are searched once you allow a local text index for that
-source. Indexing starts by itself. **Export** saves a chat, a folder, a project, a source, search results
+source. Indexing starts by itself. A copy takes about twice the size of its text, both search indexes
+included, and a transcript of hundreds of MiB is read and indexed without loading it into memory. **Export** saves a chat, a folder, a project, a source, search results
 or the whole library as HTML, Markdown, JSON or a portable archive that **Restore an archive** brings back
 into new or existing projects.
 

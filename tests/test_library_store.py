@@ -288,6 +288,33 @@ class Recovery(Base):
             self.assertEqual(library_schema.version(copy), base)
             copy.close()
 
+    def test_a_first_catalogue_with_text_copies_in_its_index_is_compacted(self):
+        from tablerond import library_search
+        with patch.object(library_schema, "MIGRATIONS", library_schema.MIGRATIONS[:1]), \
+                patch.object(library_schema, "SCHEMA_VERSION", 1):
+            old = self.open()
+            old.write(add_project("kept"))
+
+            def fragment(conn):
+                conn.execute("INSERT INTO conversations(id, origin, title) VALUES ('c1', 'tablerond', 'T')")
+                conn.execute("INSERT INTO fragments(conversation_id, kind, start, end, text, norm, digest) VALUES "
+                             "('c1', 'title', 0, 1, 'T', 't', 'd')")
+                conn.execute("CREATE VIRTUAL TABLE fragments_words USING fts5(norm, content='fragments', "
+                             "content_rowid='id')")
+                conn.execute("INSERT INTO index_state VALUES ('c1', 'r', 'd', 1, 0)")
+            old.write(fragment)
+            old.close()
+        library_search._ENSURED.clear()
+        lib = self.open()
+        self.assertIsNotNone(lib.recovery_copy)
+        with lib.read() as conn:
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(fragments)")]
+            self.assertIn("body", columns)
+            self.assertNotIn("norm", columns)
+            self.assertEqual(conn.execute("SELECT count(*) FROM index_state").fetchone()[0], 0)  # reindexed
+            self.assertEqual(conn.execute("SELECT name FROM projects").fetchall(), [("kept",)])
+        self.assertTrue(library_search.ensure(lib)["fts5"])
+
     def test_interrupted_jobs_are_reconciled_not_replayed(self):
         lib = self.open()
 

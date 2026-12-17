@@ -606,6 +606,7 @@
     "Hybrid used text only: semantic index is still being built": "Yalnızca metin eşleştirme kullanıldı: anlam dizini hâlâ oluşturuluyor.",
     "Quoted phrases need Exact or Hybrid": "Tırnak içindeki ifadeler için Tam veya İkisi de gerekir.",
     "Some chats matched by title only: their messages are not indexed": "Bazı sohbetler yalnızca başlığa göre eşleşti: mesajları dizinlenmedi.",
+    "Very common words: ranked among the most recent matches. Add a word or a filter to narrow the search.": "Çok yaygın sözcükler: en yeni eşleşmeler arasında sıralandı. Aramayı daraltmak için bir sözcük veya filtre ekleyin.",
     "indexing": "Arama için dizinleniyor…",
     "syncing": "Sohbetler ekleniyor…",
     "exporting": "Dışa aktarılıyor…",

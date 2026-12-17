@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-12-17
 
 - Add the 0.11.0 specification for the chat library, native desktop client and project memory
   (`docs/CHAT_EXCHANGE.md`). Development rules now allow a reviewed dependency allowlist and
@@ -46,6 +46,29 @@
   Ctrl+K search, zoom, light and dark themes, tray notifications (off by default) and a saved layout, and
   mirrors for Arabic and Hebrew. Its labels are translated into all 18 languages. `--browser` keeps the
   page, and the builds fall back to it when Qt cannot start.
+- Redesign library storage after a performance run (`docs/PERFORMANCE.md`, `tools/bench_library.py`). The
+  text of a retained copy is stored once: search passages point into their messages instead of keeping two
+  more copies, long messages are compressed, the full-text tables are contentless, and the substring index
+  keeps no positions (candidates are confirmed on the passage itself). A catalogue went from several times
+  the size of its sources to about 1.85 times, while also holding a full copy and both search indexes. The
+  write-ahead log returns to 64 MiB after an import instead of growing to gigabytes. Search on common
+  words ranks inside SQLite before filtering and no longer recomputes the rank per match (from tens of
+  seconds to under one), and a retained copy opens one page at a time instead of reading a whole
+  transcript. Builds of SQLite older than 3.43 keep working, with periodic compaction of the index.
+- Stream large transcripts. Codex rollouts are decoded as they are read; a chat is read, digested and
+  packed before its write into a spool that spills to a temporary file in the library folder, and indexing
+  reads a copy in pages. Importing a 350 MiB transcript took about 900 MiB of memory and indexing it about
+  2 GB; both now stay under 100 MiB. A large transcript's index is replaced in short batches, so the
+  owner's own changes are not queued behind it, and the conversation leaves search until the new index
+  is complete.
+- Fix a refused request losing its answer on Windows: a POST refused before its body was read closed the
+  socket with unread data, which resets the connection; the server now reads a small body before refusing.
+- Fix Stop for library jobs: a sync, a refresh and indexing received the service-wide stop flag instead of
+  their own, so Stop did nothing and the job ran to its end. Every job now stops at its next item. A source
+  scan runs as a job with a count and Stop in both clients, and a stopped job ends as stopped, not failed.
+- Rank the most common words among their most recent matches when they occur in most of the library, and
+  say so with a hint to narrow the search; search excerpts are built in linear time and source coverage
+  is cached until the catalogue changes.
 - Fix a chat that stopped on Windows when its file was read at the moment of a save (the window's poll
   or an antivirus scan): the save now waits briefly for the reader, and a save that still fails pauses
   the chat with the reason instead of leaving it silently idle.
