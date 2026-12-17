@@ -71,6 +71,8 @@ def main(argv: list[str] | None = None, *, desktop=None) -> None:
         print(json.dumps(result, indent=1, ensure_ascii=False))
         return
     packages.activate()
+    if args.window_smoke and not desktop_available():
+        raise SystemExit("window smoke: the desktop component (PySide6) cannot be imported")
     if not args.browser and not desktop and desktop_available():
         try:
             providers.reload_profiles()

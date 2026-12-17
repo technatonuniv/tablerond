@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import base64
 import mimetypes
+import os
 import re
 from pathlib import Path
 
@@ -857,7 +858,19 @@ def save_bytes(ctx: Context, parent, name: str, data: bytes) -> None:
     """Write bytes only where the owner chose; nothing is opened afterwards."""
     path = save_file(parent, ctx.dt("chat.saveAs"), name)
     if path:
-        ctx.run(lambda: Path(path).write_bytes(data), lambda _: ctx.toast(path, 4000), owner=parent)
+        ctx.run(lambda: write_whole(Path(path), data), lambda _: ctx.toast(path, 4000), owner=parent)
+
+
+def write_whole(path: Path, data: bytes) -> None:
+    """Write next to the target and replace it in one step: the chosen file is never seen half-written, and
+    an interrupted save leaves the previous file as it was."""
+    part = path.with_name("." + path.name + ".part")
+    try:
+        part.write_bytes(data)
+        os.replace(part, path)
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def export_chat(ctx: Context, parent, chat_key: str, fmt: str) -> None:

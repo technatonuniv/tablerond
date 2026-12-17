@@ -869,6 +869,11 @@ def create(room: Room, *, single: bool = True, detect: bool = True):
 def run(room: Room, args) -> int:
     """Create the window and run the event loop until Quit. Returns the exit code."""
     smoke = bool(getattr(args, "window_smoke", False))
+    if smoke:
+        # A hang anywhere (start, event loop, shutdown) prints every thread's stack and fails the check,
+        # instead of running until the caller gives up without a clue.
+        import faulthandler
+        faulthandler.dump_traceback_later(120, exit=True)
     created = create(room, single=not smoke, detect=not smoke)
     if created is None:
         return 0
