@@ -81,6 +81,9 @@ jobs:
           cp out/notices.txt LICENSE out/AppDir/
           ARCH=x86_64 ./appimagetool --appimage-extract-and-run --runtime-file runtime out/AppDir "out/stage/Tablerond-$VERSION-Linux-x64.AppImage"
           cp out/stage/*.AppImage "$RUNNER_TEMP/"
+          # A desktop has the graphics libraries the window needs; a bare runner does not. They come from the
+          # system (they must match its drivers) and are not bundled; without them the page opens instead.
+          sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libxcb-cursor0
           xvfb-run -a python -I desktop/smoke.py "$RUNNER_TEMP"/*.AppImage "$VERSION" --discovery
       - shell: bash
         run: cp out/notices.txt out/stage/
@@ -94,7 +97,7 @@ jobs:
       - name: Regression tests
         run: |
           node tests/test_web.cjs
-          python -m unittest discover -s tests -v
+          python -X faulthandler -m unittest discover -s tests -v  # a native crash prints its stack
   combine:
     needs: build
     runs-on: ubuntu-latest
@@ -148,5 +151,6 @@ jobs:
           case "$RUNNER_OS" in
             Windows) python -I desktop/smoke.py "$dir/Tablerond.exe" "$VERSION" --discovery ;;
             macOS) python -I desktop/smoke.py "$dir/Tablerond-macOS.command" "$VERSION" --discovery ;;
-            Linux) xvfb-run -a python -I desktop/smoke.py "$dir/Tablerond-Linux" "$VERSION" --discovery ;;
+            Linux) sudo apt-get update -qq && sudo apt-get install -y -qq libegl1 libxcb-cursor0
+                   xvfb-run -a python -I desktop/smoke.py "$dir/Tablerond-Linux" "$VERSION" --discovery ;;
           esac

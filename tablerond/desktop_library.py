@@ -5,10 +5,9 @@ from __future__ import annotations
 
 import html
 
-import shiboken6
 from PySide6.QtCore import QDateTime, QLocale, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QLineEdit, QMenu, QPlainTextEdit, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+                               QTreeWidgetItemIterator, QVBoxLayout, QWidget)
 
 from .desktop_library_dialogs import (connect_dialog, continue_dialog, export_dialog, lib, move_dialog,
                                       open_in_dialog, restore_dialog, run_job, sync_preview)
@@ -209,9 +208,14 @@ class LibraryNavigator(QWidget):
         if offset == 0 and item.childCount() and item.child(0).data(0, Qt.ItemDataRole.UserRole) != "…":
             return  # already loaded
 
+        ident = node["node"]
+
         def loaded(r):
-            if not shiboken6.isValid(item):
-                return  # the tree was redrawn meanwhile; it expands its open nodes again by itself
+            # The reply may come after a refresh redrew the tree and deleted `item`; never touch a kept
+            # reference then. Find the node's current item; a redrawn tree reopens open nodes by itself.
+            item = self.find_item(ident)
+            if item is None:
+                return
             if offset == 0:
                 item.takeChildren()
             else:
@@ -229,6 +233,15 @@ class LibraryNavigator(QWidget):
                 item.addChild(more)
         lib(self.ctx, "tree", {"view": self.section.view, "node": node["node"], "offset": offset}, loaded, owner=self,
             get=True)
+
+    def find_item(self, ident: str) -> QTreeWidgetItem | None:
+        found = QTreeWidgetItemIterator(self.tree)
+        while found.value():
+            node = found.value().data(0, Qt.ItemDataRole.UserRole)
+            if isinstance(node, dict) and node.get("node") == ident:
+                return found.value()
+            found += 1
+        return None
 
     def click(self, item: QTreeWidgetItem, _column: int) -> None:
         node = item.data(0, Qt.ItemDataRole.UserRole)

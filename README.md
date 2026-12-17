@@ -21,7 +21,7 @@ the desktop downloads. Choose the file for your computer or take one portable ZI
 | --- | --- |
 | Windows x64 | Run the setup file. Leave the desktop shortcut selected if you want one. |
 | macOS | Pick Apple silicon (arm64) or Intel (x64). Open the DMG, copy Tablerond to a writable folder and open the app. |
-| Linux x64 | Make the AppImage executable and run it. If your system lacks FUSE, use the ZIP instead. |
+| Linux x64 | Make the AppImage executable and run it. If your system lacks FUSE, use the ZIP instead. The window needs the system's `libEGL` and `libxcb-cursor` (packages `libegl1` and `libxcb-cursor0` on Debian and Ubuntu); without them the page opens in your browser. |
 | Portable ZIP | Extract the whole folder. Open `Tablerond.exe`, `Tablerond-macOS.command` or `Tablerond-Linux`. Keep the `runtime` folder with them. |
 
 The Tablerond window opens. Choose **Add project**, pick a folder, then **New chat** and write your
