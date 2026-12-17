@@ -105,13 +105,17 @@ class Desktop:
         root.mainloop()
 
 
+WHY_NOT = []  # why the window cannot start, for the packaged window check
+
+
 def window_wanted() -> bool:
     """The bundled Qt window is the normal client; the page stays for --browser and the packaged smoke test."""
     if any(flag in sys.argv for flag in ("--browser", "--no-browser")):
         return False
     try:
         import PySide6.QtWidgets  # noqa: F401  (bundled by the build)
-    except ImportError:
+    except ImportError as exc:
+        WHY_NOT.append(f"PySide6 cannot be imported: {exc}")
         return False
     if sys.platform.startswith("linux") and "--probe-window" not in sys.argv:
         # Qt aborts the process when no platform plugin can start (for example a missing libxcb-cursor0).
@@ -119,8 +123,12 @@ def window_wanted() -> bool:
         import subprocess
         try:
             probe = subprocess.run([sys.executable, "--probe-window"], capture_output=True, timeout=30)
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            WHY_NOT.append(f"window probe: {exc}")
             return False
+        if probe.returncode != 0:
+            WHY_NOT.append(f"window probe exited with {probe.returncode}: "
+                           + (probe.stderr or probe.stdout or b"").decode("utf-8", "replace")[-3000:])
         return probe.returncode == 0
     return True
 
@@ -149,7 +157,12 @@ def run_window():
 
 if __name__ == "__main__":
     restore_search_paths()
-    if window_wanted():
+    wanted = window_wanted()
+    if "--window-smoke" in sys.argv and not wanted:
+        # The packaged check must fail with the reason, not fall back to the page and run until it times out.
+        print("window smoke: the window cannot start. " + " ".join(WHY_NOT), file=sys.stderr, flush=True)
+        raise SystemExit(3)
+    if wanted:
         try:
             run_window()
         except SystemExit:

@@ -35,9 +35,9 @@ class Library(DesktopCase):
         self.window.show_section("library")
         nav.refresh()
         self.assertTrue(self.pump(lambda: nav.tree.topLevelItemCount() > 0, 5))
-        top = nav.tree.topLevelItem(0)
-        top.setExpanded(True)
-        self.assertTrue(self.pump(lambda: top.childCount() > 0, 5))
+        nav.tree.topLevelItem(0).setExpanded(True)
+        # A refresh may redraw the tree meanwhile (it keeps the node open): look the item up each time.
+        self.assertTrue(self.pump(lambda: nav.tree.topLevelItem(0).childCount() > 0, 5))
         self.assertTrue(self.pump(lambda: nav.lists.topLevelItemCount() == 6, 5))
 
     def test_conversation_opens_and_can_be_hidden_and_restored(self):

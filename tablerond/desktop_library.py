@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 
+import shiboken6
 from PySide6.QtCore import QDateTime, QLocale, Qt, QTimer
 from PySide6.QtWidgets import (QAbstractItemView, QLineEdit, QMenu, QPlainTextEdit, QTreeWidget, QTreeWidgetItem,
                                QVBoxLayout, QWidget)
@@ -209,6 +210,8 @@ class LibraryNavigator(QWidget):
             return  # already loaded
 
         def loaded(r):
+            if not shiboken6.isValid(item):
+                return  # the tree was redrawn meanwhile; it expands its open nodes again by itself
             if offset == 0:
                 item.takeChildren()
             else:
