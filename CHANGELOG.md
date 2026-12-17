@@ -65,6 +65,12 @@
   ended. Every step of a chat now pauses it with the reason. A link in place of a data folder is refused
   with the same message on every system. A standalone build's guide names its own launcher in every
   command.
+- Fix the desktop window found by its tests on macOS and Linux: an export is written beside the chosen file
+  and replaces it in one step, and a library tree reply finds its node again after a redraw instead of
+  touching a deleted item. The packaged window check reports why the window cannot start instead of
+  waiting on the page, and fractional display scaling now also applies in standalone builds. The window's
+  tests pass on Windows, macOS and Linux, so every parity row is verified (`docs/PARITY.md`). On Linux the
+  window needs the system's `libEGL` and `libxcb-cursor`; without them the page opens.
 - Fix a refused request losing its answer on Windows: a POST refused before its body was read closed the
   socket with unread data, which resets the connection; the server now reads a small body before refusing.
 - Fix Stop for library jobs: a sync, a refresh and indexing received the service-wide stop flag instead of

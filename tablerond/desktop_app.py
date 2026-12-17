@@ -818,8 +818,10 @@ def create(room: Room, *, single: bool = True, detect: bool = True):
     from .clis import detect_all
     QApplication.setApplicationName("Tablerond")
     QApplication.setOrganizationName("Tablerond")
-    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
-    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app = QApplication.instance()
+    if app is None:  # the policy only applies before the application exists (the launcher may create it)
+        QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+        app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)  # the main window decides when to quit
     server = None
     if single:

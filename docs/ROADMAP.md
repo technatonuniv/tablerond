@@ -24,8 +24,7 @@ storage and review design. See the [operating limits](REFERENCE.md#working-copie
 
 ## Next
 
-- After 0.11.0 ([specification](CHAT_EXCHANGE.md), [performance](PERFORMANCE.md)): mark the parity rows
-  verified once the desktop window's tests pass on macOS and Linux (`docs/PARITY.md`); repeat the
+- After 0.11.0 ([specification](CHAT_EXCHANGE.md), [performance](PERFORMANCE.md)): repeat the
   performance run on macOS and Linux; store a very large transcript without holding the writer for
   seconds, while keeping a copy from ever being half-written.
 - Extend project test and build profiles only where process, file, network and resource

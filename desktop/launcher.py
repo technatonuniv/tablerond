@@ -138,6 +138,9 @@ def run_window():
     if "--probe-window" in sys.argv:
         QApplication(sys.argv[:1])
         raise SystemExit(0)
+    from PySide6.QtCore import Qt
+    # Fractional scaling as in the source version; it only applies before the application exists.
+    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv[:1])
     if not (os.environ.get("TABLEROND_HOME") or any(a == "--data" or a.startswith("--data=") for a in sys.argv)):
         try:
