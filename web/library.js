@@ -618,7 +618,7 @@ function openInDialog(conversations) {
           if (p.size.too_large) { out.replaceChildren(packetSummary(p)); return; }
           const prepared = await libPost('open-prepare', { conversations, destination: destination.value, result: 'context', packet: p.token, digest: p.digest });
           const send = o.send ? libBtn(lt('sendFirst'), async () => {
-            out.replaceChildren(h('p', { class: 'error' }, lt('sendWarn')), h('pre', { class: 'lib-outline' }, p.text),
+            out.replaceChildren(h('p', { class: 'error' }, lt('sendWarn')), h('pre', { class: 'lib-outline' }, wsVisible(p.text)),
               libBtn(lt('approveSend'), async () => {
                 const sent = await libPost('open-send', { launch: prepared.launch, packet: p.token, digest: p.digest, approved: p.digest });
                 if (sent.state === 'conversation_verified') return launchView(prepared, null);

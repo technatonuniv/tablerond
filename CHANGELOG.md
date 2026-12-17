@@ -46,6 +46,17 @@
   Ctrl+K search, zoom, light and dark themes, tray notifications (off by default) and a saved layout, and
   mirrors for Arabic and Hebrew. Its labels are translated into all 18 languages. `--browser` keeps the
   page, and the builds fall back to it when Qt cannot start.
+- Harden both clients after a security review: a repeated Answer now no longer queues a second paid turn;
+  the desktop window shows chat titles, paths and file names in tooltips and fallback labels as plain text,
+  opens only http and https addresses from messages, CLI sign-in and release notes, escapes tray
+  notifications on Linux, marks search words without touching escaped text, and disables Approve and send
+  while the request runs; the text approved for Send as the first request shows invisible and
+  direction-changing characters on the page and in the window.
+- Rewrite the offline guide in all 18 languages for the desktop window: fifteen chapters cover the window,
+  connections, access, discussions, materials, costs, plans and export, proposed changes, Teams, team records,
+  the Library, optional components, where data lives and troubleshooting. Every label it names is checked
+  against the interface. The window shows the guide with a chapter list, and the API profile and project
+  access dialogs open their chapter, as on the page.
 - Translate the Library, Teams and the team simulation into all 18 interface languages. Their labels moved
   from en/ru tables in the scripts into the shared locale packs, and a team now accepts any interface language
   for its reports (demo answers included).

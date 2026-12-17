@@ -15,9 +15,9 @@ from .desktop_chat_tools import (AttachBar, Budget, NewChatDoc, SearchDoc, add_p
                                  export_chat, open_implement, open_tasks, open_verdict, resolve_work,
                                  review_changes, save_bytes, segmented, spent_text)
 from .desktop_participants import BUILTIN, ApiRequests, ParticipantsPanel, allow_api, base_of, visible_controls
-from .desktop_widgets import (Context, Debounce, Document, Fold, MarkdownView, Scroll, Section, ask_text, button,
-                              card, checkbox, column, confirm, copy_text, heading, label, mono_font, row, start_side,
-                              tone, tool, when, who, ago)
+from .desktop_widgets import (Context, Document, Fold, MarkdownView, Scroll, Section, ago, ask_text, button, card,
+                              checkbox, column, confirm, copy_text, heading, label, mono_font, open_external, plain_tip,
+                              row, start_side, tone, tool, when, who)
 
 
 STATUS_COLORS = {"running": "#2f9e5b", "busy": "#2f9e5b", "paused": "#d08a00", "waiting": "#d08a00",
@@ -92,18 +92,14 @@ class Attachments(QWidget):
                 chip = button(name, None, icon_name="link", tip=url)
                 chip.setFlat(True)
 
-                def open_url(_=False, u=url):
-                    from PySide6.QtCore import QUrl
-                    from PySide6.QtGui import QDesktopServices
-                    if confirm(self, ctx.dt("openLink", url=u)):
-                        QDesktopServices.openUrl(QUrl(u))
-                chip.clicked.connect(open_url)
+                chip.clicked.connect(lambda _=False, u=url: open_external(ctx, self, u))
                 layout.addWidget(chip)
                 continue
             query = {"chat": chat_key, "f": a.get("file", "")}
             if a.get("kind") == "image":
                 thumb = QLabel("…")
-                thumb.setToolTip(name)
+                thumb.setTextFormat(Qt.TextFormat.PlainText)  # the fallback text is the attachment's own name
+                thumb.setToolTip(plain_tip(name))
                 thumb.setCursor(Qt.CursorShape.PointingHandCursor)
                 layout.addWidget(thumb)
 
@@ -428,10 +424,10 @@ class ChatDoc(Document):
         projects = {p["id"]: p for p in getattr(ctx.window, "tree_projects", {}).values()} if ctx.window else {}
         project = projects.get(self.project) or {}
         self.title_label.setText(c.get("title") or "")
-        self.title_label.setToolTip(c.get("title") or "")
+        self.title_label.setToolTip(plain_tip(c.get("title") or ""))
         self.sub_label.setText(" · ".join(x for x in (project.get("name"), ctx.t("mode_" + c.get("mode", "discuss")),
                                                      c.get("web") and ctx.t("web"), c.get("brief") and ctx.t("brief")) if x))
-        self.sub_label.setToolTip(project.get("path") or "")
+        self.sub_label.setToolTip(plain_tip(project.get("path") or ""))
         status = c.get("status", "idle")
         waiting = bool(c.get("api_requests"))
         self.status_label.setText("● " + (ctx.t("requestPending") if waiting else status_text(ctx, status, c.get("busy"))))
@@ -665,7 +661,7 @@ class ChatPanel(QTabWidget):
         path = QLineEdit(folder)
         path.setReadOnly(True)
         path.setCursorPosition(0)
-        path.setToolTip(folder)
+        path.setToolTip(plain_tip(folder))
         page.add(row(path, tool("copy", ctx.t("copy"), lambda: copy_text(ctx, folder)), stretch=False))
         page.add(label(ctx.t("budget"), muted=True))
         page.add(Budget(ctx, view.get("budget"), lambda v: setting({"budget": v})))
@@ -786,7 +782,7 @@ class ChatTree(QWidget):
         for p in projects:
             top = QTreeWidgetItem([p["name"], ""])
             top.setData(0, Qt.ItemDataRole.UserRole + 1, p["id"])
-            top.setToolTip(0, p["path"] if p.get("exists") else f"{ctx.t('missing')}: {p['path']}")
+            top.setToolTip(0, plain_tip(p["path"] if p.get("exists") else f"{ctx.t('missing')}: {p['path']}"))
             font = top.font(0)
             font.setBold(True)
             top.setFont(0, font)
@@ -800,8 +796,8 @@ class ChatTree(QWidget):
                 item = QTreeWidgetItem([text, spend + ago(ctx, c["updated"])])
                 item.setData(0, Qt.ItemDataRole.UserRole, c["key"])
                 item.setIcon(0, dot(STATUS_COLORS.get(status, "#9aa0a6")))
-                item.setToolTip(0, c["title"] + "\n" + (ctx.t("requestPending") if c.get("waiting") else
-                                                        status_text(ctx, status, c.get("busy"))))
+                item.setToolTip(0, plain_tip(c["title"] + "\n" + (ctx.t("requestPending") if c.get("waiting") else
+                                                                   status_text(ctx, status, c.get("busy")))))
                 item.setForeground(1, QColor("#8a8f96"))
                 top.addChild(item)
                 if c["key"] == active:

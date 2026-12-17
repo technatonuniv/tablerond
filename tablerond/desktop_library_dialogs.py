@@ -2,12 +2,11 @@
 archive), restore, continue in a new chat and Open in. Same routes, tokens and digests as web/library.js."""
 from __future__ import annotations
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget
 
-from .desktop_participants import component_offer, found
-from .desktop_widgets import (Context, Dialog, Fold, JobWatch, Progress, Scroll, button, card, combo, confirm,
-                              copy_text, label, mono_font, pick_file, pick_folder, row, size_text, who)
+from .desktop_participants import component_offer, found, visible_controls
+from .desktop_widgets import (Context, Dialog, Fold, JobWatch, Progress, Scroll, button, card, combo, copy_text, label,
+                              mono_font, pick_file, pick_folder, row, size_text, who)
 
 CONNECTORS = [("tablerond", "Tablerond"), ("codex", "Codex"), ("claude", "Claude Code"), ("gemini_cli", "Gemini CLI"),
               ("gemini_apps", "Gemini Apps (Takeout)"), ("antigravity", "Antigravity")]
@@ -215,7 +214,7 @@ def export_dialog(ctx: Context, parent, scope: dict) -> None:
             switches[key] = box
             form.addRow("", box)
         folder, folder_box = path_row(ctx, dialog, ctx.lt("folder"))
-        prefs = ctx.settings or QSettings()
+        prefs = ctx.settings  # desktop.ini in the data folder, never the user profile
         folder.setText(prefs.value("libraryExportFolder", ""))  # the last folder used, a convenience only
         form.addRow(ctx.lt("folder"), folder_box)
         password = QLineEdit()
@@ -514,12 +513,15 @@ def open_in_dialog(ctx: Context, parent, conversations: list) -> None:
         warn = label(ctx.lt("sendWarn"))
         warn.setStyleSheet("color: #c62828")
         out.add(warn)
-        text = QPlainTextEdit(p.get("text") or "")
+        # Invisible and direction-changing characters shown as ⟦U+xxxx⟧: the owner approves exactly what is sent.
+        text = QPlainTextEdit(visible_controls(p.get("text") or ""))
         text.setReadOnly(True)
         text.setMinimumHeight(180)
         out.add(text)
 
         def approve():  # the owner approves after reading the exact text above, as on the page
+            send.setEnabled(False)  # one paid request per click; the page disables its button the same way
+
             def sent(result):
                 if result.get("state") == "conversation_verified":
                     launch_view(prepared, None)
@@ -533,8 +535,10 @@ def open_in_dialog(ctx: Context, parent, conversations: list) -> None:
                     lambda r: ctx.toast(ctx.lt("done"))))))
                 out.finish()
             lib(ctx, "open-send", {"launch": prepared["launch"], "packet": p["token"], "digest": p["digest"],
-                                   "approved": p["digest"]}, sent, owner=dialog)
-        out.add(row(button(ctx.lt("approveSend"), approve, primary=True)))
+                                   "approved": p["digest"]}, sent, lambda e: (send.setEnabled(True), ctx.error(e)),
+                owner=dialog)
+        send = button(ctx.lt("approveSend"), approve, primary=True)
+        out.add(row(send))
         out.finish()
 
     def review():

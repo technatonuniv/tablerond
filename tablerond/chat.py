@@ -410,6 +410,9 @@ class Chat:
         if who not in self.members:
             raise ValueError("not a participant of this chat")
         with self.lock:
+            # A second click (or a second client) while the same turn still waits must not buy a second reply.
+            if {"who": who, "kind": "turn"} in self.state["queue"]:
+                return
             self.state["queue"].append({"who": who, "kind": "turn"})
             self.save()
             self.lock.notify_all()

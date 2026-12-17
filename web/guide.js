@@ -12,7 +12,9 @@ const guideButton = section => h('button', { class: 'btn small ghost', type: 'bu
   onclick: () => openGuide(section) }, icon('doc'), t('guide'));
 
 async function openGuide(section = 'start') {
-  const ids = ['start', 'providers', 'sharing', 'talk', 'files', 'costs', 'work', 'teams', 'history', 'help'];
+  // Chapter names in file order; the desktop window uses the same list (desktop_widgets.GUIDE_CHAPTERS).
+  const ids = ['start', 'window', 'providers', 'sharing', 'talk', 'files', 'costs', 'tasks', 'work', 'teams',
+    'records', 'library', 'components', 'history', 'help'];
   const lang = LANG;
   try {
     const { text } = await api('/api/guide?lang=' + encodeURIComponent(lang));

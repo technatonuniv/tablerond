@@ -9,13 +9,13 @@ import mimetypes
 import re
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLineEdit,
                                QListWidget, QListWidgetItem, QPlainTextEdit, QSpinBox, QVBoxLayout, QWidget)
 
 from . import languages
-from .desktop_participants import (BUILTIN, allow_api, api_consent, api_notice, api_rule, base_of, can_choose_cli,
-                                   edit_cli_path, edit_profile, found, info_of, model_select, visible_controls)
+from .desktop_participants import (BUILTIN, api_consent, api_notice, api_rule, base_of, can_choose_cli, edit_cli_path,
+                                   edit_profile, found, info_of, model_select, visible_controls)
 from .desktop_widgets import (Context, Debounce, Dialog, Document, Fold, Scroll, ask_text, button, card, checkbox,
                               column, combo, confirm, heading, label, mono_font, pick_file, row, save_file, tone,
                               tool, when, who)
@@ -871,10 +871,17 @@ def highlighted(text: str, query: str) -> QWidget:
     """The snippet with the query words marked. The text is escaped first, so content never becomes markup."""
     import html
     words = [w for w in query.lower().split() if w][:8]
-    escaped = html.escape(text)
     if words:
-        pattern = re.compile("|".join(re.escape(html.escape(w)) for w in words), re.I)
-        escaped = pattern.sub(lambda m: "<b><u>" + m.group(0) + "</u></b>", escaped)
+        # Matches are found in the original text and every piece is escaped on its own, so a query word can
+        # never land inside an entity such as &amp;.
+        pattern = re.compile("|".join(re.escape(w) for w in words), re.I)
+        parts, at = [], 0
+        for m in pattern.finditer(text):
+            parts += [html.escape(text[at:m.start()]), "<b><u>", html.escape(m.group(0)), "</u></b>"]
+            at = m.end()
+        escaped = "".join(parts) + html.escape(text[at:])
+    else:
+        escaped = html.escape(text)
     widget = label("")
     widget.setTextFormat(Qt.TextFormat.RichText)
     widget.setText(escaped)

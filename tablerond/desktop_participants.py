@@ -9,14 +9,13 @@ import json
 import re
 import time
 
-from PySide6.QtCore import QDateTime, QLocale, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFormLayout, QHBoxLayout,
-                               QLineEdit, QPlainTextEdit, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtCore import QDateTime, QLocale, Qt, QTimer
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox,
+                               QFormLayout, QLineEdit, QPlainTextEdit, QRadioButton, QSpinBox, QVBoxLayout, QWidget)
 
 from .desktop_widgets import (Context, Dialog, Fold, JobWatch, Meter, Progress, Scroll, button, card, checkbox, column,
-                              combo, confirm, duration, has_focus_inside, heading, inform, label, mono_font,
-                              pick_file, pick_folder, row, size_text, tokens, tone, tool, who)
+                              combo, confirm, duration, guide_button, has_focus_inside, heading, label, mono_font,
+                              open_external, pick_file, pick_folder, plain_tip, row, size_text, tokens, tone, tool, who)
 
 
 BUILTIN = ("claude", "codex")
@@ -178,7 +177,7 @@ MODEL_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.\-\[\]:/@]{0,79}")
 def model_select(ctx: Context, parent, info: dict, cfg: dict, save) -> QComboBox:
     current = cfg.get("model") or ""
     box = combo(model_options(ctx, info, current) + [("@manual", ctx.t("manualModel"))], current)
-    box.setToolTip(box.currentText())
+    box.setToolTip(plain_tip(box.currentText()))
 
     def changed(value):
         if value != "@manual":
@@ -219,7 +218,8 @@ def auth_block(ctx: Context, parent, ident: str) -> QWidget | None:
         parts = [label(ctx.t("loginWait"))]
         if login.get("url"):
             url = login["url"]
-            parts.append(button(ctx.t("loginOpen"), lambda: QDesktopServices.openUrl(QUrl(url)), primary=True))
+            parts.append(button(ctx.t("loginOpen"), lambda: open_external(ctx, parent, url, ask=False, schemes=("https",)),
+                                primary=True))
         parts.append(row(code, button(ctx.t("loginSend"), send), stretch=False))
         parts.append(button(ctx.t("cancel"), lambda: ctx.call("/api/auth/cancel", {"agent": ident},
                                                               lambda r: refresh_all(ctx))))
@@ -274,7 +274,7 @@ def card_head(ctx: Context, seat: str, state: str = "") -> QWidget:
     parts = [swatch, label(who(ctx, seat), wrap=False, bold=True)]
     if info.get("version"):
         version = label("v" + str(info["version"]), wrap=False, muted=True)
-        version.setToolTip(str(info.get("exe") or ""))
+        version.setToolTip(plain_tip(str(info.get("exe") or "")))
         parts.append(version)
     if info.get("custom"):
         parts.append(label(ctx.t("custom") if info.get("verified") else ctx.t("unverified"), wrap=False, muted=True))
@@ -634,6 +634,7 @@ def edit_profile(ctx: Context, parent, profile: dict | None = None) -> None:
     refresh_limits()
     dialog.buttons(ctx.t("apiSave"))
     dialog.box.accepted.disconnect()
+    dialog.box.addButton(guide_button(ctx, "providers"), QDialogButtonBox.ButtonRole.HelpRole)
 
     def save():
         entry = options.get(provider.currentData()) or {}
@@ -758,6 +759,7 @@ def edit_access(ctx: Context, parent, profile: dict, project: str) -> None:
     dialog.body.addWidget(error)
     dialog.buttons(ctx.t("accessSave"))
     dialog.box.accepted.disconnect()
+    dialog.box.addButton(guide_button(ctx, "sharing"), QDialogButtonBox.ButtonRole.HelpRole)
 
     def save():
         level = group.checkedButton().property("level")
@@ -991,7 +993,7 @@ class UpdatesView(Scroll):
                 controls += [channel, check]
             if item.get("notes"):
                 url = item["notes"]
-                controls.append(button(ctx.tt("notes"), lambda u=url: QDesktopServices.openUrl(QUrl(u))))
+                controls.append(button(ctx.tt("notes"), lambda u=url: open_external(ctx, self, u, schemes=("https",))))
             if controls:
                 parts.append(row(*controls))
             self.add(card(*parts))

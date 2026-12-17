@@ -15,6 +15,23 @@ def unique(pairs):
     return dict(pairs)
 
 
+# The chapter names in file order (desktop_widgets.GUIDE_CHAPTERS, web/guide.js); kept here so the test runs
+# without Qt.
+GUIDE_CHAPTERS = ("start", "window", "providers", "sharing", "talk", "files", "costs", "tasks", "work", "teams",
+                  "records", "library", "components", "history", "help")
+
+
+def strings(value):
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from strings(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from strings(item)
+    elif isinstance(value, str):
+        yield value.strip()
+
+
 def fields(s):
     return sorted(re.findall(r"\{(\w+)\}", s))
 
@@ -37,6 +54,13 @@ class LanguagePacks(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     get[route]({"lang": value})
 
+    def test_guide_chapter_names_match_both_clients(self):
+        page = (config.WEB / "guide.js").read_text("utf8")
+        window = (config.HOME / "tablerond" / "desktop_widgets.py").read_text("utf8")
+        for source, start in ((page, "const ids = ["), (window, "GUIDE_CHAPTERS = (")):
+            block = source[source.index(start):source.index("]" if start.endswith("[") else ")", source.index(start))]
+            self.assertEqual(tuple(re.findall(r"['\"](\w+)['\"]", block)), GUIDE_CHAPTERS)
+
     def test_all_strings_and_guide_chapters(self):
         base = languages.pack("en")
         for code in languages.LANGUAGES:
@@ -54,15 +78,22 @@ class LanguagePacks(unittest.TestCase):
                         if group == "text":
                             self.assertTrue(value.format(**dict.fromkeys(fields(english), "sample")))
                 doc = languages.guide(code)
-                chapters = re.split("^## ", doc, flags=re.M)
-                self.assertEqual(len(chapters), 11)
-                self.assertIn("UTF-8", chapters[7])
-                self.assertIn("ZIP", chapters[7])
-                self.assertIn("CLI", chapters[8])
-                for term in ("API", "S1", "ZIP"):
-                    self.assertIn(term, chapters[8])
-                self.assertIn("Teams" if code != "ru" else "Команды", chapters[8])
-                self.assertTrue(all(len(s.strip().split("\n", 1)) == 2 for s in chapters[1:]))
+                chapters = dict(zip(GUIDE_CHAPTERS, re.split("^## ", doc, flags=re.M)[1:]))
+                self.assertEqual(len(re.split("^## ", doc, flags=re.M)), len(GUIDE_CHAPTERS) + 1)
+                self.assertIn("UTF-8", chapters["work"])
+                self.assertIn("ZIP", chapters["work"])
+                for term in ("CLI", "API", "S1", "ZIP"):
+                    self.assertIn(term, chapters["teams"])
+                self.assertIn("--browser", chapters["window"])
+                self.assertIn("--components", chapters["components"])
+                labels = set(strings(data))
+                for name, chapter in chapters.items():
+                    if name == "help":
+                        continue  # symptoms, not labels
+                    for term in re.findall(r"\*\*(.+?)\*\*", chapter):
+                        for part in term.split(" → "):
+                            self.assertIn(part, labels, f"{name}: **{term}** is not a label of the interface")
+                self.assertTrue(all(len(s.strip().split("\n", 1)) == 2 for s in chapters.values()))
                 self.assertIn("python run.py --demo --open", doc)
                 self.assertIn(".tablerond/", doc)
                 self.assertNotIn("\ufffd", doc)

@@ -25,7 +25,8 @@ the desktop downloads. Choose the file for your computer or take one portable ZI
 | Portable ZIP | Extract the whole folder. Open `Tablerond.exe`, `Tablerond-macOS.command` or `Tablerond-Linux`. Keep the `runtime` folder with them. |
 
 The Tablerond window opens. Choose **Add project**, pick a folder, then **New chat** and write your
-question. Chats, the Library, Teams and Settings are tabs at the top of the left panel; **Details** on the
+question. Chats, the Library and Teams are tabs
+at the top of the left panel, with Settings below them; **Details** on the
 right holds the participants and tools of the open chat. Press Ctrl+K to search all conversations. Choose
 **View → Split view** to see two chats at once, or right-click a tab to open it in a new window. If work is
 still running when you close the window, Tablerond asks whether to keep it running in the tray.
@@ -108,8 +109,9 @@ or discard them. [Review and recovery](docs/REFERENCE.md#reviewing-changes-and-r
 
 ## Help in your language
 
-Open **?** for the offline guide. Choose the interface language at the bottom of the sidebar.
-You can set a different discussion language under **More options**.
+**Help → Guide** (F1) opens the offline guide: fifteen chapters that walk through every part of the app.
+On the page it is the **?** button. Choose the interface language in **Settings → General** (on the page,
+at the bottom of the sidebar). You can set a different discussion language under **More options**.
 
 [Arabic](guides/ar.md) · [Chinese, simplified](guides/zh-Hans.md) · [Chinese, traditional](guides/zh-Hant.md) ·
 [Dutch](guides/nl.md) · [English](guides/en.md) · [French](guides/fr.md) · [German](guides/de.md) ·
@@ -158,7 +160,7 @@ your selected CLI during a check.
 
 ## Chat library
 
-Open **Library** in the sidebar to keep chats from Tablerond, Codex, Claude Code, Gemini CLI,
+Open the **Library** tab to keep chats from Tablerond, Codex, Claude Code, Gemini CLI,
 Gemini Apps (a Takeout export) and Antigravity in one place. Tablerond only reads the sources.
 **Connect a source** shows a preview first. Nothing is added until you select projects and confirm.
 
@@ -196,7 +198,7 @@ what the installed client supports. By default it opens an unsent draft with the
 
 ## Team simulation
 
-Start Tablerond with `--demo` and choose **Team simulation** in the sidebar. No project
+Start Tablerond with `--demo` and choose **Team simulation** in the **Teams** tab. No project
 or account is needed. Try a solo report or a sample edit. Set the dispatch allowance to 3
 to see a pending edit pause before execution. Select review level 4 to try a split vote
 or a critical finding. The two examples use in-memory files and simulated participants,

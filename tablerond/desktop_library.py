@@ -6,14 +6,14 @@ from __future__ import annotations
 import html
 
 from PySide6.QtCore import QDateTime, QLocale, Qt, QTimer
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLineEdit, QMenu, QPlainTextEdit, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QLineEdit, QMenu, QPlainTextEdit, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from .desktop_library_dialogs import (connect_dialog, continue_dialog, export_dialog, lib, move_dialog,
                                       open_in_dialog, restore_dialog, run_job, sync_preview)
 from .desktop_participants import component_offer
-from .desktop_widgets import (Context, Document, Fold, MarkdownView, Scroll, Section, ask_text, button, card,
-                              checkbox, column, combo, confirm, heading, label, mono_font, row, tool)
+from .desktop_widgets import (Context, Document, Fold, MarkdownView, Scroll, Section, ask_text, button, card, checkbox,
+                              column, combo, confirm, heading, label, mono_font, plain_tip, row)
 
 
 LISTS = ("recent", "pinned", "unassigned", "attention", "archived", "trash")
@@ -178,7 +178,7 @@ class LibraryNavigator(QWidget):
         item = QTreeWidgetItem([title + (f"  · {node['origin']}" if node.get("kind") == "chat" and node.get("origin")
                                          else ""), "" if count is None else str(count)])
         item.setData(0, Qt.ItemDataRole.UserRole, node)
-        item.setToolTip(0, title)
+        item.setToolTip(0, plain_tip(title))
         if node.get("kind") != "chat" or node.get("children"):
             item.setChildIndicatorPolicy(QTreeWidgetItem.ChildIndicatorPolicy.ShowIndicator)
         if node.get("kind") != "chat":

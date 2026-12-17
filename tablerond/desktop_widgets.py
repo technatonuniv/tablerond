@@ -124,6 +124,91 @@ class Document(QWidget):
         """The tab is closing. Never confirms or stops work; save a draft if needed."""
 
 
+# The guide's chapters in file order; the page uses the same names (web/guide.js).
+GUIDE_CHAPTERS = ("start", "window", "providers", "sharing", "talk", "files", "costs", "tasks", "work", "teams",
+                  "records", "library", "components", "history", "help")
+
+
+def guide_chapters(text: str) -> list[tuple[str, str]]:
+    """(title, Markdown body) per "## " chapter, like the page."""
+    chapters = []
+    for part in text.split("\n## ")[1:]:
+        title, _, body = part.strip().partition("\n")
+        chapters.append((title.strip(), body.strip()))
+    return chapters
+
+
+class Guide(Document):
+    """The offline guide: chapters on the start side, the open chapter beside them."""
+
+    def __init__(self, ctx: Context):
+        super().__init__(ctx, "guide")
+        from PySide6.QtWidgets import QListWidget, QSplitter
+        from . import languages
+        self.chapters = guide_chapters(languages.guide(ctx.text.lang))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        split = QSplitter()
+        self.index = QListWidget()
+        self.index.setAccessibleName(ctx.dt("guide"))
+        self.index.setWordWrap(True)
+        self.index.addItems([title for title, _ in self.chapters])
+        self.index.setMinimumWidth(160)
+        self.view = MarkdownView(ctx)
+        self.view.setContentsMargins(24, 12, 24, 12)
+        split.addWidget(self.index)
+        split.addWidget(self.view)
+        split.setStretchFactor(1, 1)
+        split.setSizes([240, 760])
+        layout.addWidget(split)
+        self.index.currentRowChanged.connect(self._show)
+        self.show_chapter("start")
+
+    def _show(self, row: int) -> None:
+        if 0 <= row < len(self.chapters):
+            title, body = self.chapters[row]
+            self.view.set_markdown("## " + title + "\n\n" + body)
+            self.view.verticalScrollBar().setValue(0)
+
+    def show_chapter(self, name: str) -> None:
+        row = GUIDE_CHAPTERS.index(name) if name in GUIDE_CHAPTERS else 0
+        self.index.setCurrentRow(min(row, max(0, len(self.chapters) - 1)))
+
+    def title(self) -> str:
+        return self.ctx.dt("guide")
+
+    def icon_name(self) -> str:
+        return "help"
+
+
+def open_guide(ctx: Context, chapter: str = "start") -> Guide:
+    doc = ctx.find("guide") or Guide(ctx)
+    ctx.open(doc)
+    doc.show_chapter(chapter)
+    return doc
+
+
+def guide_button(ctx: Context, chapter: str) -> QPushButton:
+    """The "Guide" button of a dialog (the page's guideButton). A modal dialog blocks the main window, so the
+    chapter opens in a small window of its own that belongs to the dialog."""
+    def show():
+        from . import languages
+        chapters = dict(guide_chapters(languages.guide(ctx.text.lang)))
+        titles = list(chapters)
+        index = GUIDE_CHAPTERS.index(chapter) if chapter in GUIDE_CHAPTERS else 0
+        title = titles[min(index, len(titles) - 1)]
+        popup = Dialog(widget.window(), title, width=560)
+        popup.setModal(False)
+        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        view = MarkdownView(ctx, chapters[title])
+        view.setMinimumHeight(380)
+        popup.body.addWidget(view, 1)
+        popup.buttons(None)
+        popup.show()
+    widget = button(ctx.dt("guide"), show, icon_name="help")
+    return widget
+
+
 class Section:
     """A top-level area: its navigator page and how it reopens its documents after a restart."""
 
@@ -185,10 +270,7 @@ class MarkdownView(QTextBrowser):
         return None  # no images or other resources from content
 
     def _link(self, url: QUrl) -> None:
-        if url.scheme() not in ("http", "https", "mailto"):
-            return
-        if self.ctx is None or confirm(self, self.ctx.dt("openLink", url=url.toString())):
-            QDesktopServices.openUrl(url)
+        open_external(self.ctx, self, url.toString(), ask=True, schemes=("http", "https", "mailto"))
 
     def sizeHint(self):
         if not self.fit:
@@ -203,6 +285,27 @@ class MarkdownView(QTextBrowser):
         super().resizeEvent(event)
         if self.fit:
             self.updateGeometry()
+
+
+def open_external(ctx: Context | None, parent: QWidget | None, url: str, *, ask: bool = True,
+                  schemes: tuple[str, ...] = ("http", "https")) -> bool:
+    """Open a web address in the system browser. Addresses come from messages, CLI output and release metadata,
+    so only the given schemes are opened (never file:, custom protocol handlers or programs), after a question
+    with the full address unless the user's click already named the destination."""
+    target = QUrl(url or "")
+    if not target.isValid() or target.scheme().lower() not in schemes or (target.scheme() != "mailto" and
+                                                                          not target.host()):
+        return False
+    if ask and not (ctx is None or confirm(parent, ctx.dt("openLink", url=target.toString()))):
+        return False
+    return QDesktopServices.openUrl(target)
+
+
+def plain_tip(text: str) -> str:
+    """Tooltip text shown as written. Qt renders a tooltip as rich text when it looks like markup, and tooltips
+    carry chat titles, paths and file names, so every dynamic tooltip goes through here."""
+    import html
+    return "<p style='white-space:pre-wrap'>" + html.escape(text) + "</p>" if text else ""
 
 
 def label(text: str = "", *, wrap: bool = True, muted: bool = False, bold: bool = False,
@@ -242,14 +345,14 @@ def button(text: str, handler: Callable | None = None, *, icon_name: str | None 
     if danger:
         widget.setProperty("danger", True)
     if tip:
-        widget.setToolTip(tip)
+        widget.setToolTip(plain_tip(tip))
     return widget
 
 
 def tool(icon_name: str, tip: str, handler: Callable | None = None, *, checkable: bool = False) -> QToolButton:
     widget = QToolButton()
     widget.setIcon(icon(icon_name))
-    widget.setToolTip(tip)
+    widget.setToolTip(plain_tip(tip))
     widget.setAccessibleName(tip)
     widget.setAutoRaise(True)
     widget.setCheckable(checkable)

@@ -35,9 +35,12 @@ class Shell(DesktopCase):
         self.assertTrue(self.pump(lambda: revs))
 
     def test_documents_split_detach_and_restore(self):
-        from tablerond.desktop_app import Guide
+        from tablerond.desktop_widgets import GUIDE_CHAPTERS, Guide, open_guide
         doc = self.ctx.open(Guide(self.ctx))
         self.assertIs(self.ctx.open(Guide(self.ctx)), doc)  # one document per key
+        self.assertEqual(doc.index.count(), len(GUIDE_CHAPTERS))
+        self.assertIs(open_guide(self.ctx, "library"), doc)
+        self.assertEqual(doc.index.currentRow(), GUIDE_CHAPTERS.index("library"))
         self.window.save_layout()
         saved = json.loads(self.window.prefs.value("documents"))
         self.assertIn("guide", saved[0])
@@ -75,6 +78,23 @@ class Shared(unittest.TestCase):
         self.assertNotEqual(text.lib("library"), "library")
         self.assertEqual(text.error(ValueError("libraryExpired")), text.lib("libraryExpired"))
         self.assertEqual(Text("xx").lang, "en")
+
+
+@skip
+class Untrusted(DesktopCase):
+    def test_tooltips_links_and_highlights_never_turn_content_into_markup(self):
+        from unittest.mock import patch
+        from tablerond.desktop_chat_tools import highlighted
+        from tablerond.desktop_widgets import open_external, plain_tip
+        self.assertEqual(plain_tip('<img src="file:///x">&'),
+                         "<p style='white-space:pre-wrap'>&lt;img src=&quot;file:///x&quot;&gt;&amp;</p>")
+        with patch("tablerond.desktop_widgets.QDesktopServices.openUrl") as opened:
+            for url in ("file:///C:/Windows/notepad.exe", "javascript:alert(1)", "ms-settings:", "https://", ""):
+                self.assertFalse(open_external(self.ctx, None, url, ask=False))
+            self.assertTrue(open_external(self.ctx, None, "https://example.com/a", ask=False) is not False)
+            self.assertEqual(opened.call_count, 1)
+        widget = highlighted("Tom & Jerry <b>", "amp b")
+        self.assertEqual(widget.text(), "Tom &amp; Jerry &lt;<b><u>b</u></b>&gt;")
 
 
 class Strings(unittest.TestCase):

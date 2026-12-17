@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
@@ -246,6 +247,20 @@ class FeatureTest(Base):
         chat, _ = self.start()
         self.assertTrue(wait(lambda: chat.paused and not chat.busy))
         self.assertEqual(chat.state["messages"][-1]["key"], "no_progress")
+
+    def test_a_repeated_answer_now_queues_one_turn(self):
+        chat, _ = self.start()
+        self.assertTrue(wait(lambda: chat.paused and not chat.busy))
+        gate, seen = threading.Event(), []
+        runners.AGENTS["codex"] = lambda c, p: (seen.append(p), gate.wait(5), "Answer.")[2]
+        runners.AGENTS["claude"] = lambda c, p: (seen.append(p), gate.wait(5), "Answer.")[2]
+        chat.ask("claude")
+        self.assertTrue(wait(lambda: len(seen) == 1))
+        chat.ask("codex")
+        chat.ask("codex")  # a double click while codex still waits in the queue
+        self.assertEqual(chat.state["queue"].count({"who": "codex", "kind": "turn"}), 1)
+        gate.set()
+        self.assertTrue(wait(lambda: len(seen) == 2 and not chat.busy))
 
     def test_summary_on_request(self):
         chat, key = self.start()

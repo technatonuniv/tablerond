@@ -14,15 +14,15 @@ import threading
 from PySide6.QtCore import QByteArray, QSettings, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QGuiApplication, QIcon, QKeySequence
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
-from PySide6.QtWidgets import (QApplication, QDockWidget, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMainWindow, QMenu, QPushButton, QSplitter, QStackedWidget,
-                               QStyleFactory, QSystemTrayIcon, QTabBar, QTabWidget, QToolBar, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QDockWidget, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+                               QMenu, QSplitter, QStackedWidget, QStyleFactory, QSystemTrayIcon, QTabBar, QTabWidget,
+                               QToolBar, QVBoxLayout, QWidget)
 
 from . import config, languages
 from .config import CFG, VERSION
 from .desktop_core import Backend, ChangeWatcher, Requests, Text, icon, storage_file
-from .desktop_widgets import (Context, Dialog, Document, MarkdownView, Section, button, column, confirm, heading,
-                              label)
+from .desktop_widgets import (Context, Dialog, Document, Guide, Section, button, column, heading, label, open_guide,
+                              plain_tip)
 from .room import Room
 
 
@@ -150,7 +150,7 @@ class Documents(QWidget):
         if target is self.groups[1]:
             target.show()
         index = target.addTab(doc, icon(doc.icon_name()), doc.title())
-        target.setTabToolTip(index, doc.tooltip())
+        target.setTabToolTip(index, plain_tip(doc.tooltip()))
         doc.title_changed.connect(lambda d=doc: self._retitle(d))
         if focus:
             target.setCurrentIndex(index)
@@ -163,7 +163,7 @@ class Documents(QWidget):
             index = group.indexOf(doc)
             if index >= 0:
                 group.setTabText(index, doc.title())
-                group.setTabToolTip(index, doc.tooltip())
+                group.setTabToolTip(index, plain_tip(doc.tooltip()))
 
     def show_doc(self, doc: Document) -> None:
         for group in self.groups:
@@ -262,23 +262,6 @@ class Welcome(Document):
 
     def icon_name(self) -> str:
         return "check"
-
-
-class Guide(Document):
-    def __init__(self, ctx: Context):
-        super().__init__(ctx, "guide")
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        view = MarkdownView(ctx)
-        view.setContentsMargins(24, 12, 24, 12)
-        view.set_markdown(languages.guide(ctx.text.lang))
-        layout.addWidget(view)
-
-    def title(self) -> str:
-        return self.ctx.dt("guide")
-
-    def icon_name(self) -> str:
-        return "help"
 
 
 # --- settings -----------------------------------------------------------------------------------------------
@@ -576,7 +559,7 @@ class MainWindow(QMainWindow):
         Settings(self, page).exec()
 
     def open_guide(self) -> None:
-        self.ctx.open(Guide(self.ctx))
+        open_guide(self.ctx)
 
     def about(self) -> None:
         from .desktop_widgets import inform
@@ -614,7 +597,12 @@ class MainWindow(QMainWindow):
             return
         QApplication.beep()  # the page plays a short tone too; the system sound is the native equivalent
         if self.tray:
-            self.tray.showMessage(title, message if mode == "full" else "", app_icon(), 6000)
+            text = message if mode == "full" else ""
+            if sys.platform.startswith("linux"):
+                # Linux notification daemons may read <b>, <a> and <img> in the text; titles come from chats.
+                import html
+                title, text = html.escape(title), html.escape(text)
+            self.tray.showMessage(title, text, app_icon(), 6000)
 
     def bring_up(self) -> None:
         self.show()
