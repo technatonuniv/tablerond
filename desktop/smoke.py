@@ -145,7 +145,7 @@ def check(executable, version, root, *, discovery=False):
         for code in meta["languages"]:
             guide = json.loads(request("/api/guide?lang=" + code))["text"]
             assert guide.startswith("# ") and "--demo" in guide and "python run.py" not in guide
-            assert guide.count("\n## ") == 10 and "ZIP" in guide
+            assert guide.count("\n## ") == 15 and "ZIP" in guide
             assert json.loads(request("/api/locale?lang=" + code))["ui"]["desktopOpen"]
         for file in ("app.js", "session.js", "providers.js", "guide.js", "features.js", "app.css", "icon.svg",
                      "teams.js", "team-controls.js", "team-insights.js", "team-records.js", "team-governance.js",

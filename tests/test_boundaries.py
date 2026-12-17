@@ -129,6 +129,20 @@ class ProjectBoundaries(Base):
         self.assertEqual(c.state["messages"][-1]["key"], "failed")
         self.assertEqual(c.status(), "paused")
 
+    def test_a_failed_save_of_the_automatic_pause_keeps_the_chat_alive(self):
+        c, _ = self.start(max_run=1)
+        real = c.save
+
+        def full(*args, **kw):
+            if any(m.get("key") == "auto_pause" for m in c.state["messages"]):
+                raise OSError(28, "No space left on device")
+            return real(*args, **kw)
+        with patch.object(c, "save", full):
+            self.assertTrue(wait(lambda: c.paused and not c.busy
+                                 and c.state["messages"][-1].get("key") == "failed", 10))
+        self.assertTrue(c.thread.is_alive())
+        self.assertEqual(c.status(), "paused")
+
     @unittest.skipUnless(os.name == "nt", "Windows handle sharing")
     def test_directory_pins_last_until_operation_completes(self):
         parent = self.project / "one" / "two"

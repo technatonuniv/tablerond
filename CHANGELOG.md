@@ -61,6 +61,10 @@
   2 GB; both now stay under 100 MiB. A large transcript's index is replaced in short batches, so the
   owner's own changes are not queued behind it, and the conversation leaves search until the new index
   is complete.
+- Fix a chat whose save failed outside a reply, such as while writing its automatic pause: its thread
+  ended. Every step of a chat now pauses it with the reason. A link in place of a data folder is refused
+  with the same message on every system. A standalone build's guide names its own launcher in every
+  command.
 - Fix a refused request losing its answer on Windows: a POST refused before its body was read closed the
   socket with unread data, which resets the connection; the server now reads a small body before refusing.
 - Fix Stop for library jobs: a sync, a refresh and indexing received the service-wide stop flag instead of

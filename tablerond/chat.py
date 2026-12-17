@@ -789,51 +789,56 @@ class Chat:
 
     def loop(self) -> None:
         while True:
-            with self.lock:
-                while not self.stopped and not self.has_work():
-                    self.lock.wait()
-                if self.stopped:
+            try:
+                if self._step():
                     return
-                try:
-                    turns = self.plan()
-                except (ValueError, KeyError, TypeError, OSError) as exc:
-                    self.paused = True
-                    self.cancel_pending()
-                    if (self.state.get("work") or {}).get("status") == "running":
-                        self.state["work"]["status"] = "interrupted"
-                        self._grant = None
-                    self.system("failed", who="Tablerond", error=str(exc)[:400])
-                    continue
-                if not turns:
-                    continue
-                self.busy = [t["who"] for t in turns]
-                self.live = {t["who"]: {"text": "", "activity": [], "t": time.time(), "kind": t["kind"]} for t in turns}
-            self.on_change()
-            if len(turns) == 1:
-                results = [self.call(turns[0])]
-            else:
-                with ThreadPoolExecutor(max_workers=len(turns)) as pool:
-                    results = list(pool.map(self.call, turns))
-            with self.lock:
-                self.busy, self.live = [], {}
-                if self.stopped:
-                    return
-                try:
-                    self.apply(results)
-                except OSError as exc:
-                    # A failed save (a full disk, a locked file) must pause the chat with a reason, not end
-                    # its thread and leave it looking idle.
+            except OSError as exc:
+                # A failed save (a full disk, a locked file) anywhere in a step, in a reply or in a status
+                # message such as the automatic pause, pauses the chat with a reason instead of ending its
+                # thread and leaving it looking idle.
+                with self.lock:
+                    self.busy, self.live = [], {}
                     self.paused = True
                     self.cancel_pending()
                     try:
                         self.system("failed", who="Tablerond", error=str(exc)[:400])
                     except OSError:
-                        pass
-                    failed = True
-                else:
-                    failed = False
-            if failed:
+                        pass  # the message stays in memory and is shown; the next save writes it
                 self.on_change()
+
+    def _step(self) -> bool:
+        """One round: wait for work, run the planned turns, apply the replies. True when the chat stopped."""
+        with self.lock:
+            while not self.stopped and not self.has_work():
+                self.lock.wait()
+            if self.stopped:
+                return True
+            try:
+                turns = self.plan()
+            except (ValueError, KeyError, TypeError, OSError) as exc:
+                self.paused = True
+                self.cancel_pending()
+                if (self.state.get("work") or {}).get("status") == "running":
+                    self.state["work"]["status"] = "interrupted"
+                    self._grant = None
+                self.system("failed", who="Tablerond", error=str(exc)[:400])
+                return False
+            if not turns:
+                return False
+            self.busy = [t["who"] for t in turns]
+            self.live = {t["who"]: {"text": "", "activity": [], "t": time.time(), "kind": t["kind"]} for t in turns}
+        self.on_change()
+        if len(turns) == 1:
+            results = [self.call(turns[0])]
+        else:
+            with ThreadPoolExecutor(max_workers=len(turns)) as pool:
+                results = list(pool.map(self.call, turns))
+        with self.lock:
+            self.busy, self.live = [], {}
+            if self.stopped:
+                return True
+            self.apply(results)
+        return False
 
     def apply(self, results: list) -> None:
         failed = False

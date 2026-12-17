@@ -80,5 +80,6 @@ def guide(code: str) -> str:
         if sys.platform == "darwin":
             command = ("open Tablerond.app --args" if Path(sys.executable).parent.name == "MacOS"
                        else "./Tablerond-macOS.command")
-        text = text.replace("python run.py --demo --open", command + " --demo")
+        # A standalone build has no Python: every command in the guide names its own launcher.
+        text = text.replace("python run.py --demo --open", command + " --demo").replace("python run.py", command)
     return text

@@ -112,6 +112,16 @@ class LanguagePacks(unittest.TestCase):
 
 
 class LanguageFlow(Base):
+    def test_a_standalone_guide_names_its_launcher_not_python(self):
+        from unittest import mock
+        with mock.patch.object(languages, "BUNDLED", True), mock.patch.object(languages, "IS_WIN", True), \
+                mock.patch.object(languages.sys, "platform", "win32"):
+            for code in languages.LANGUAGES:
+                doc = languages.guide(code)
+                self.assertNotIn("python run.py", doc, code)
+                self.assertIn("Tablerond.exe --demo", doc, code)
+                self.assertIn("Tablerond.exe --components", doc, code)
+
     def test_guide_prompts_exports_and_loading(self):
         get, _ = routes(self.room)
         for code, marks in i18n.MARKS.items():

@@ -1,6 +1,7 @@
 """File boundaries for data in a project. A checked filename alone does not protect its parent directories."""
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -122,7 +123,14 @@ def _create_directories(base, parts, stack):
                 os.mkdir(part, mode=0o700, dir_fd=fd)
             except FileExistsError:
                 pass
-            fd = os.open(part, flags, dir_fd=fd)
+            try:
+                fd = os.open(part, flags, dir_fd=fd)
+            except (NotADirectoryError, OSError) as exc:
+                # A link or a file in place of the directory: O_NOFOLLOW refuses it (ENOTDIR or ELOOP).
+                # Report it as the same refusal as on Windows, not as a raw system error.
+                if isinstance(exc, NotADirectoryError) or exc.errno == errno.ELOOP:
+                    raise ValueError("unsafe directory") from exc
+                raise
             stack.callback(os.close, fd)
     return base
 
