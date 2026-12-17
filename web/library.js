@@ -378,19 +378,25 @@ function connectDialog() {
 
 async function syncPreview(connection) {
   const plan = await libPost('preview', { connection });
-  const boxes = plan.projects.map(p => { const [box, label] = libCheck(`${p.name || p.native_id} (${p.chats ?? 0} ${lt('chatsWord')})`, !!p.selected); box.value = p.native_id; return [box, label]; });
+  // On a first connection nothing is chosen yet: offer every project found rather than an empty choice.
+  const fresh = !plan.projects.some(p => p.selected);
+  const boxes = plan.projects.map(p => { const [box, label] = libCheck(`${p.name || p.native_id} (${p.chats ?? 0} ${lt('chatsWord')})`, fresh || !!p.selected); box.value = p.native_id; return [box, label]; });
   const [all, allLabel] = libCheck(lt('all'), !plan.projects.length);
   const counts = Object.entries(plan.counts).map(([k, v]) => `${lt(k)}: ${v}`).join(' · ');
   const problems = plan.problems.length ? h('details', {}, h('summary', {}, `${lt('problems')}: ${plan.problems.length}`),
     h('ul', {}, plan.problems.slice(0, 50).map(p => h('li', {}, typeof p === 'string' ? p
       : [p.item || p.path || p.kind, p.reason || p.problem || p.message].filter(Boolean).join(': '))))) : '';
+  const apply = libBtn(lt('apply'), async () => {
+    const projects = all.checked ? 'all' : boxes.filter(b => b[0].checked).map(b => b[0].value);
+    const report = await libJob(await libPost('apply', { token: plan.token, projects }));
+    dialog.close(); toast(`${lt('done')}: +${report.added} · ${report.updated}`); renderLibrary();
+  }, 'primary');
+  // Adding nothing is never what the owner meant: the button waits for a choice.
+  const ready = () => { apply.disabled = !all.checked && !boxes.some(b => b[0].checked); };
+  [all, ...boxes.map(b => b[0])].forEach(box => box.addEventListener('change', ready));
+  ready();
   const dialog = libDialog(lt('previewSync'), h('p', {}, counts), problems,
-    h('div', { class: 'lib-checks' }, boxes.map(b => b[1])), allLabel,
-    libBtn(lt('apply'), async () => {
-      const projects = all.checked ? 'all' : boxes.filter(b => b[0].checked).map(b => b[0].value);
-      const report = await libJob(await libPost('apply', { token: plan.token, projects }));
-      dialog.close(); toast(`${lt('done')}: +${report.added} · ${report.updated}`); renderLibrary();
-    }, 'primary'));
+    h('div', { class: 'lib-checks' }, boxes.map(b => b[1])), allLabel, apply);
 }
 
 // --- one conversation -----------------------------------------------------------------------------------

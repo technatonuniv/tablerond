@@ -6,6 +6,7 @@ import math
 import os
 import re
 import secrets
+import time
 import stat
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -218,7 +219,7 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
                 if not os.path.samestat(before, directory(path.parent, root=root).lstat()):
                     raise ValueError("directory changed")
                 if replace:
-                    os.replace(target, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+                    _replace(target, name, parent_fd)
                 else:
                     # Only Windows reaches this branch. POSIX rename would overwrite an existing entry.
                     os.rename(target, name)
@@ -226,6 +227,19 @@ def write_bytes(path: Path, data: bytes, *, root: Path | None = None, replace: b
             if staged and (parent_fd is not None or os.path.samestat(before, path.parent.lstat())):
                 os.unlink(target, dir_fd=parent_fd)
             raise
+
+
+def _replace(target, name, parent_fd) -> None:
+    """Windows refuses to replace a file while another thread or process reads it (a poll of the window, an
+    antivirus scan): the reader holds it for milliseconds, so wait briefly instead of losing the write."""
+    for attempt in range(40):
+        try:
+            os.replace(target, name, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
+            return
+        except PermissionError:
+            if os.name != "nt" or attempt == 39:
+                raise
+            time.sleep(0.025)
 
 
 @contextmanager

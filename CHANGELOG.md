@@ -46,6 +46,13 @@
   Ctrl+K search, zoom, light and dark themes, tray notifications (off by default) and a saved layout, and
   mirrors for Arabic and Hebrew. Its labels are translated into all 18 languages. `--browser` keeps the
   page, and the builds fall back to it when Qt cannot start.
+- Fix a chat that stopped on Windows when its file was read at the moment of a save (the window's poll
+  or an antivirus scan): the save now waits briefly for the reader, and a save that still fails pauses
+  the chat with the reason instead of leaving it silently idle.
+- Fix friction found in a walk through both clients: a source preview offers every project found on the
+  first connection and keeps Add selected unavailable while nothing is chosen (it used to add nothing and
+  report success); a CLI card names its update check instead of a bare "Unknown" before the first check;
+  window dialogs keep their fields together at the top when made taller.
 - Harden both clients after a security review: a repeated Answer now no longer queues a second paid turn;
   the desktop window shows chat titles, paths and file names in tooltips and fallback labels as plain text,
   opens only http and https addresses from messages, CLI sign-in and release notes, escapes tray

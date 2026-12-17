@@ -920,7 +920,10 @@ def custom_form(ctx: Context, parent) -> QWidget:
 def release_summary(ctx: Context, item: dict | None) -> str:
     if not item:
         return ""
-    status = ctx.tt("changed") if item.get("changed") else ctx.tt("busy") if item.get("busy") else ctx.tt(item.get("status", ""))
+    # Before the first check the status is only "unknown": name the action instead of a bare word, as the page does.
+    status = (ctx.tt("changed") if item.get("changed") else ctx.tt("busy") if item.get("busy") else
+              ctx.tt("updates") if item.get("status") == "unknown" and not item.get("latest") else
+              ctx.tt(item.get("status", "")))
     return " · ".join(x for x in (status, item.get("latest") and not item.get("changed") and "v" + item["latest"],
                                   item.get("stale") and ctx.tt("stale")) if x)
 

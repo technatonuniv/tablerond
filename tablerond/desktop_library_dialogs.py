@@ -118,9 +118,11 @@ def sync_preview(ctx: Context, parent, connection: str, refresh) -> None:
             dialog.body.addWidget(Fold(f"{ctx.lt('problems')}: {len(problems)}", box))
         page = Scroll(dialog)
         boxes = []
+        # On a first connection nothing is chosen yet: offer every project found rather than an empty choice.
+        fresh = not any(p.get("selected") for p in plan.get("projects") or [])
         for p in plan.get("projects") or []:
             check = QCheckBox(f"{p.get('name') or p.get('native_id')} ({p.get('chats') or 0} {ctx.lt('chatsWord')})")
-            check.setChecked(bool(p.get("selected")))
+            check.setChecked(fresh or bool(p.get("selected")))
             boxes.append((p["native_id"], check))
             page.add(check)
         page.finish()
@@ -134,6 +136,12 @@ def sync_preview(ctx: Context, parent, connection: str, refresh) -> None:
         dialog.body.addLayout(slot)
         dialog.buttons(ctx.lt("apply"))
         dialog.box.accepted.disconnect()
+
+        def ready():  # adding nothing is never what the owner meant: the button waits for a choice
+            dialog.ok_button.setEnabled(everything.isChecked() or any(b.isChecked() for _, b in boxes))
+        for box in [everything] + [b for _, b in boxes]:
+            box.toggled.connect(ready)
+        ready()
 
         def apply():
             projects = "all" if everything.isChecked() else [n for n, b in boxes if b.isChecked()]

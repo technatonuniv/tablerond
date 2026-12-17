@@ -3,7 +3,9 @@
 
 function releaseSummary(row) {
   if (!row) return '';
-  const status = row.changed ? tt('changed') : row.busy ? tt('busy') : tt(row.status);
+  // Before the first check the status is only "unknown": name the action instead of a bare word.
+  const status = row.changed ? tt('changed') : row.busy ? tt('busy') :
+    row.status === 'unknown' && !row.latest ? tt('updates') : tt(row.status);
   return [status, row.latest && !row.changed && 'v' + row.latest, row.stale && tt('stale')].filter(Boolean).join(' · ');
 }
 

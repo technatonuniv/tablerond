@@ -474,6 +474,9 @@ class Dialog(QDialog):
         return form
 
     def buttons(self, ok: str | None, cancel: str | None = None, *, danger: bool = False) -> QPushButton | None:
+        # Fields stay together at the top when the dialog is made taller, unless a part (a list, a text) stretches.
+        if not any(self.body.stretch(i) for i in range(self.body.count())):
+            self.body.addStretch(1)
         if ok:
             self.ok_button = self.box.addButton(ok, QDialogButtonBox.ButtonRole.AcceptRole)
             self.ok_button.setDefault(not danger)

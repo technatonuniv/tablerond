@@ -99,6 +99,37 @@ class ProjectBoundaries(Base):
         self.assertFalse(self.calls or self.room.chats or self.room.chat_folders(self.pid))
 
     @unittest.skipUnless(os.name == "nt", "Windows handle sharing")
+    def test_a_reader_holding_the_file_delays_a_replace_instead_of_losing_it(self):
+        path = self.project / "state.json"
+        safeio.write_bytes(path, b"old", root=self.project)
+        real, calls = os.replace, []
+
+        def busy(*args, **kw):  # the first attempts meet a reader's open handle
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError(5, "Access is denied")
+            return real(*args, **kw)
+        with patch("tablerond.safeio.os.replace", busy):
+            safeio.write_bytes(path, b"new", root=self.project)
+        self.assertEqual(path.read_bytes(), b"new")
+        self.assertEqual(len(calls), 3)
+
+    def test_a_failed_save_pauses_the_chat_with_a_reason(self):
+        c, _ = self.start(max_run=4)
+        self.assertTrue(wait(lambda: len(c.state["messages"]) >= 2))
+        real = c.save
+
+        def full(*args, **kw):
+            if any(m.get("who") == "codex" for m in c.state["messages"]):
+                raise OSError(28, "No space left on device")
+            return real(*args, **kw)
+        with patch.object(c, "save", full):
+            self.assertTrue(wait(lambda: c.paused and not c.busy, 10))
+        self.assertTrue(c.thread.is_alive())
+        self.assertEqual(c.state["messages"][-1]["key"], "failed")
+        self.assertEqual(c.status(), "paused")
+
+    @unittest.skipUnless(os.name == "nt", "Windows handle sharing")
     def test_directory_pins_last_until_operation_completes(self):
         parent = self.project / "one" / "two"
         safeio.directory(parent, root=self.project, create=True)

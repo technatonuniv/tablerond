@@ -47,7 +47,8 @@ class Chats(DesktopCase):
     def test_messages_arrive_live_and_the_owner_can_send(self):
         chat, key = self.start(max_run=2)
         doc = self.open_chat(key)
-        self.assertTrue(wait(lambda: chat.status() == "paused", 10))
+        ok = wait(lambda: chat.status() == "paused", 10)
+        self.assertTrue(ok, (chat.status(), chat.busy, chat.paused, [m.get("who") for m in chat.state["messages"]], chat.state["queue"]))
         self.assertTrue(self.pump(lambda: len(doc.widgets) >= 3, 5))
         doc.input.setPlainText("Owner note")
         doc.send()

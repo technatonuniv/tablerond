@@ -818,7 +818,22 @@ class Chat:
                 self.busy, self.live = [], {}
                 if self.stopped:
                     return
-                self.apply(results)
+                try:
+                    self.apply(results)
+                except OSError as exc:
+                    # A failed save (a full disk, a locked file) must pause the chat with a reason, not end
+                    # its thread and leave it looking idle.
+                    self.paused = True
+                    self.cancel_pending()
+                    try:
+                        self.system("failed", who="Tablerond", error=str(exc)[:400])
+                    except OSError:
+                        pass
+                    failed = True
+                else:
+                    failed = False
+            if failed:
+                self.on_change()
 
     def apply(self, results: list) -> None:
         failed = False
