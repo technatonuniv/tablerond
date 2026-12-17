@@ -115,31 +115,29 @@ class ProjectBoundaries(Base):
         self.assertEqual(len(calls), 3)
 
     def test_a_failed_save_pauses_the_chat_with_a_reason(self):
-        c, _ = self.start(max_run=4)
-        self.assertTrue(wait(lambda: len(c.state["messages"]) >= 2))
-        real = c.save
+        # Saves start failing once the first reply is in, before any later step can run: not timed.
+        real = chat.Chat.save
 
-        def full(*args, **kw):
-            if any(m.get("who") == "codex" for m in c.state["messages"]):
+        def full(self, *args, **kw):
+            if any(m.get("who") == "codex" for m in self.state["messages"]):
                 raise OSError(28, "No space left on device")
-            return real(*args, **kw)
-        # The pause flag is set a moment before the reason is written (the automatic pause may come first):
-        # wait for the reason itself.
-        with patch.object(c, "save", full):
+            return real(self, *args, **kw)
+        with patch.object(chat.Chat, "save", full):
+            c, _ = self.start(max_run=4)
             self.assertTrue(wait(lambda: c.paused and not c.busy
                                  and c.state["messages"][-1].get("key") == "failed", 10))
         self.assertTrue(c.thread.is_alive())
         self.assertEqual(c.status(), "paused")
 
     def test_a_failed_save_of_the_automatic_pause_keeps_the_chat_alive(self):
-        c, _ = self.start(max_run=1)
-        real = c.save
+        real = chat.Chat.save
 
-        def full(*args, **kw):
-            if any(m.get("key") == "auto_pause" for m in c.state["messages"]):
+        def full(self, *args, **kw):
+            if any(m.get("key") == "auto_pause" for m in self.state["messages"]):
                 raise OSError(28, "No space left on device")
-            return real(*args, **kw)
-        with patch.object(c, "save", full):
+            return real(self, *args, **kw)
+        with patch.object(chat.Chat, "save", full):
+            c, _ = self.start(max_run=1)
             self.assertTrue(wait(lambda: c.paused and not c.busy
                                  and c.state["messages"][-1].get("key") == "failed", 10))
         self.assertTrue(c.thread.is_alive())
